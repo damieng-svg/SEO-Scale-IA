@@ -177,6 +177,8 @@ def test_director_delegates_missions_and_proposes_plan(env):
     meta = db.list_proposals(status="pending", kind="meta_update")[0]
     assert meta["payload"]["mission"]["critere_succes"]
     assert meta["payload"]["note_director"]
+    assert meta["payload"]["mission"]["score_priorite"] == 17.6
+    assert result["director"]["actions_prioritaires"][0]["score"] == 17.6
     plan = db.list_proposals(status="pending", kind="strategy_update")[0]
     publisher.apply(db, settings, db.decide(plan["id"], "approve"))
     assert "Plan SEO T1" in db.get_kv("seo_plan")
@@ -201,11 +203,15 @@ def test_mission_limits():
     missions = []
     h = _handlers(ctx, missions)
     base = {"agent": "technical_seo", "type": "meta", "cible": SITE, "requete": "x", "consigne": "",
-            "intention_commerciale": "forte", "justification_business": "", "impact_attendu": "", "critere_succes": "y"}
+            "intention_commerciale": "forte", "justification_business": "", "impact_attendu": "", "critere_succes": "y",
+            "impact_commercial": 9, "impact_seo": 3, "urgence": 4, "facilite": 5, "confiance": 0,
+            "risques": "", "cout_estime": "", "recommandation": ""}
     assert "refus" in h["confier_mission"](base | {"critere_succes": ""})
     for _ in range(3):
         assert "ok" in h["confier_mission"](base)
     assert "refus" in h["confier_mission"](base)
+    # notes ramenées entre 1 et 5 : (5×2 + 3 + 4 + 5) × 1 / 5
+    assert missions[0]["score_priorite"] == 4.4
     ctx.db.set_kv("last_audit", "2026-12-07")
     assert "refus" in _handlers(ctx, [])["confier_mission"](base | {"type": "audit"})
 

@@ -91,6 +91,10 @@ class FakeLLM:
                                       "CTR gagné se traduit directement en demandes d'analyse offerte.",
             "impact_attendu": "CTR de 1,3 % à 5 % environ, soit +40 clics par mois.",
             "critere_succes": "CTR ≥ 4 % sur « agence seo avocat » à J+28, position stable.",
+            "impact_commercial": 5, "impact_seo": 3, "urgence": 4, "facilite": 5, "confiance": 4,
+            "risques": "Faible : seul le title change, retour arrière immédiat possible.",
+            "cout_estime": "Quelques centimes d'API, 2 minutes de validation.",
+            "recommandation": "Valider : gain rapide sur la requête qui amène des clients.",
         })
         handlers["confier_mission"]({
             "agent": "content_strategist", "type": "brief", "cible": "référencement avocat",
@@ -101,6 +105,10 @@ class FakeLLM:
                                       "phase de comparaison, proches de l'analyse offerte.",
             "impact_attendu": "Position 22 → 10 en 8 semaines.",
             "critere_succes": "Position moyenne ≤ 15 sur « référencement avocat » à J+28.",
+            "impact_commercial": 3, "impact_seo": 5, "urgence": 3, "facilite": 3, "confiance": 4,
+            "risques": "Moyen : refonte d'un article déjà indexé, à garder sur la même URL.",
+            "cout_estime": "≈0,50 € d'API, 10 minutes de relecture de l'article.",
+            "recommandation": "Valider le brief, l'article suivra au prochain passage.",
         })
         return {
             "diagnostic": "La page d'accueil capte la requête la plus commerciale mais convertit mal l'impression en "
@@ -233,15 +241,27 @@ def _director_daily(schema, prompt):
     ids = sorted({int(x) for x in _re.findall(r'"proposal_id": (\d+)', prompt)})
     return schema.model_validate({
         "titre_du_jour": "Convertir la position acquise avant de chercher du volume",
-        "resume": "Le Director a analysé la Search Console et la page d'accueil, puis confié deux missions : "
-                  "un nouveau title pour « agence seo avocat » et la mise à jour du pilier « référencement "
-                  "avocat ». Il propose aussi un premier plan trimestriel.",
+        "situation_generale": "Les impressions progressent mais la position moyenne recule, surtout sur « seo "
+                              "avocat ». La requête la plus commerciale (« agence seo avocat ») est en position 2,8 "
+                              "avec un CTR anormalement bas.",
         "point_objectifs": "Objectif : 9 analyses offertes par mois. Les rendez-vous cal.com ne sont pas encore "
                            "connectés : impossible de mesurer l'écart pour l'instant.",
-        "alertes": ["L'annonce « 2 places restantes pour 2026 » sera périmée dans 3 semaines."],
-        "priorites": [{"titre": "Title de la page d'accueil", "pourquoi": "Gain de clics immédiat sur la requête la plus commerciale."},
-                      {"titre": "Valider le plan T1", "pourquoi": "Il fixe le cap des 3 prochains mois."}],
-        "decisions_attendues": ["Valider le plan SEO T1", "Valider le nouveau title de la page d'accueil"],
+        "actions_realisees": ["Analyse Search Console 28 j vs 28 j", "Lecture de la page d'accueil",
+                              "Nouveau title / meta proposé pour la page d'accueil",
+                              "Brief de mise à jour du pilier « référencement avocat »",
+                              "Proposition de plan SEO T1 2027"],
+        "problemes": ["Fait : CTR 1,3 % en position 2,8 sur « agence seo avocat ».",
+                      "Hypothèse : le title actuel ne met pas en avant l'exclusivité ni la garantie."],
+        "opportunites": ["« référencement avocat » : ≈930 impressions en page 3, réserve de trafic qualifié.",
+                         "Visibilité IA : aucune agence citée de façon stable sur « agence SEO avocat »."],
+        "actions_prioritaires": [
+            {"action": "Nouveau title de la page d'accueil", "pourquoi": "Gain de clics immédiat sur la requête la plus commerciale.", "score": 17.6},
+            {"action": "Mise à jour du pilier « référencement avocat »", "pourquoi": "Principale réserve de visibilité qualifiée.", "score": 13.6},
+            {"action": "Valider le plan T1", "pourquoi": "Il fixe le cap des 3 prochains mois.", "score": 12.0}],
+        "validations": ["Plan SEO T1 (~5 min)", "Title de la page d'accueil (~2 min)",
+                        "Brief « référencement avocat » (~4 min)"],
+        "objectifs_demain": ["Rédiger l'article si le brief est validé",
+                             "Mesurer le CTR de la page d'accueil 14 jours après publication du title"],
         "revue": [{"proposal_id": i, "garder": True, "note": "Utile : appuyé sur les données et aligné sur le plan.",
                    "minutes": 3} for i in ids],
     })

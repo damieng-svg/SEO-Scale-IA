@@ -13,7 +13,6 @@ from ..profile import get_profile, objectives, profile_block
 from ..sources.gsc import period
 from . import content_strategist, content_writer, seo_analyst, technical_seo
 from .base import Context
-from .schemas import Priority
 
 AGENT = "seo_director"
 MAX_MISSIONS = 3
@@ -28,13 +27,23 @@ class Review(BaseModel):
     minutes: int = Field(description="Temps estimé pour que Damien le valide")
 
 
+class ActionPrioritaire(BaseModel):
+    action: str
+    pourquoi: str = Field(description="Justification business en une phrase")
+    score: float = Field(description="Score de priorité sur 25 (repris de la mission quand elle existe)")
+
+
 class DirectorDaily(BaseModel):
+    """Rapport quotidien au format de Damien : 7 rubriques, lisible en 15 minutes."""
     titre_du_jour: str
-    resume: str = Field(description="Ce qui a été fait et ce qui a évolué, en 4 à 6 phrases")
+    situation_generale: str = Field(description="1. Situation générale en 2 à 4 phrases, chiffres à l'appui")
     point_objectifs: str = Field(description="Où en est-on par rapport à l'objectif d'analyses offertes ; dis si la donnée manque")
-    alertes: list[str]
-    priorites: list[Priority]
-    decisions_attendues: list[str]
+    actions_realisees: list[str] = Field(description="2. Uniquement ce qui a réellement été exécuté aujourd'hui")
+    problemes: list[str] = Field(description="3. Problèmes détectés, en distinguant fait et hypothèse")
+    opportunites: list[str] = Field(description="4. Opportunités identifiées, business d'abord")
+    actions_prioritaires: list[ActionPrioritaire] = Field(description="5. Cinq au maximum, triées par score décroissant")
+    validations: list[str] = Field(description="6. Ce que Damien doit valider aujourd'hui, avec le temps estimé")
+    objectifs_demain: list[str] = Field(description="7. Ce que l'équipe fera au prochain passage")
     revue: list[Review]
 
 
@@ -85,9 +94,18 @@ TOOLS = [
             "justification_business": {"type": "string"},
             "impact_attendu": {"type": "string"},
             "critere_succes": {"type": "string", "description": "Mesurable à 28 jours"},
+            "impact_commercial": {"type": "integer", "description": "1 à 5 : rapproche-t-elle d'une analyse offerte ?"},
+            "impact_seo": {"type": "integer", "description": "1 à 5"},
+            "urgence": {"type": "integer", "description": "1 à 5"},
+            "facilite": {"type": "integer", "description": "1 à 5 (5 = très facile)"},
+            "confiance": {"type": "integer", "description": "1 à 5 : solidité des données qui fondent la mission"},
+            "risques": {"type": "string"},
+            "cout_estime": {"type": "string", "description": "Temps agent / API et minutes de Damien"},
+            "recommandation": {"type": "string"},
         },
         ["agent", "type", "cible", "requete", "consigne", "intention_commerciale", "justification_business",
-         "impact_attendu", "critere_succes"],
+         "impact_attendu", "critere_succes", "impact_commercial", "impact_seo", "urgence", "facilite",
+         "confiance", "risques", "cout_estime", "recommandation"],
     ),
     _tool(
         "terminer_journee",
@@ -101,6 +119,15 @@ TOOLS = [
         ["diagnostic", "signaux", "nouveau_plan", "justification_plan"],
     ),
 ]
+
+
+SCORE_FIELDS = ("impact_commercial", "impact_seo", "urgence", "facilite", "confiance")
+
+
+def priority_score(m: dict) -> float:
+    """(commercial × 2 + SEO + urgence + facilité) × confiance / 5, sur 25. Chaque note est ramenée entre 1 et 5."""
+    n = {k: max(1, min(int(m.get(k) or 1), 5)) for k in SCORE_FIELDS}
+    return round((n["impact_commercial"] * 2 + n["impact_seo"] + n["urgence"] + n["facilite"]) * n["confiance"] / 5, 1)
 
 
 def _handlers(ctx: Context, missions: list[dict]) -> dict:
@@ -141,8 +168,10 @@ def _handlers(ctx: Context, missions: list[dict]) -> dict:
                 return {"refus": f"Audit déjà fait le {last} : un par semaine au plus."}
         elif not args.get("cible") or not args.get("critere_succes"):
             return {"refus": "Mission incomplète : cible et critère de succès obligatoires."}
-        missions.append(args)
-        return {"ok": f"Mission {len(missions)} enregistrée pour {args['agent']}."}
+        mission = dict(args) | {"score_priorite": priority_score(args)}
+        missions.append(mission)
+        return {"ok": f"Mission {len(missions)} enregistrée pour {args['agent']}, "
+                      f"score de priorité {mission['score_priorite']}/25."}
 
     return {"search_console": search_console, "lire_page": lire_page, "historique": historique,
             "confier_mission": confier_mission}
@@ -177,7 +206,7 @@ def investigate(ctx: Context, analysis, analyst_report) -> tuple[dict, list[dict
 
 def execute_missions(ctx: Context, missions: list[dict], analysis) -> list[int]:
     created: list[int] = []
-    for m in missions:
+    for m in sorted(missions, key=lambda x: -x.get("score_priorite", 0)):
         pid = None
         if m["type"] == "meta":
             pid = technical_seo.mission_meta(ctx, m)
@@ -277,7 +306,9 @@ def run_day(ctx: Context) -> dict:
         lambda: ctx.llm.structured(
             system=ctx.system_prompt(AGENT),
             prompt="Contrôle les livrables du jour (garder ou écarter, avec une note) puis rédige ton rapport à "
-                   "Damien. Respecte son temps quotidien.\n\n" + json.dumps(material, ensure_ascii=False, indent=1),
+                   "Damien en 7 rubriques, lisible en moins de 5 minutes : phrases courtes, pas de jargon inutile. "
+                   "N'annonce comme réalisé que ce qui figure dans `travail_effectue` ou `missions_confiees`. "
+                   "Reprends le `score_priorite` des missions dans tes actions prioritaires.\n\n" + json.dumps(material, ensure_ascii=False, indent=1),
             schema=DirectorDaily, effort="high", max_tokens=16000,
         ),
     )

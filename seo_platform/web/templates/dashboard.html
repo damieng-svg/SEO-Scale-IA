@@ -33,12 +33,24 @@
 
 {% if brief %}
 <h2>Rapport du SEO Director</h2>
-<div class="card">
+<div class="card report">
+  {% if brief.situation_generale %}
+  <p style="margin-top:0"><strong>1. Situation générale.</strong> {{ brief.situation_generale }}</p>
+  {% if brief.point_objectifs %}<p><strong>Objectifs :</strong> {{ brief.point_objectifs }}</p>{% endif %}
+  {% if brief.validations %}<div style="background:#fff7e6;border-radius:8px;padding:10px 14px;margin:12px 0"><strong>6. À valider aujourd'hui</strong><ul class="tight">{% for d in brief.validations %}<li>{{ d }}</li>{% endfor %}</ul></div>{% endif %}
+  {% if brief.actions_prioritaires %}<strong>5. Actions prioritaires</strong>
+  <table>{% for a in brief.actions_prioritaires %}<tr><td style="width:70px"><span class="badge score">{{ a.score }}/25</span></td><td><strong>{{ a.action }}</strong><br><span class="muted">{{ a.pourquoi }}</span></td></tr>{% endfor %}</table>{% endif %}
+  <details style="margin-top:10px"><summary><strong>Détails : réalisé, problèmes, opportunités, demain</strong></summary>
+    {% if brief.actions_realisees %}<strong>2. Actions réalisées</strong><ul class="tight">{% for x in brief.actions_realisees %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+    {% if brief.problemes %}<strong>3. Problèmes détectés</strong><ul class="tight">{% for x in brief.problemes %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+    {% if brief.opportunites %}<strong>4. Opportunités</strong><ul class="tight">{% for x in brief.opportunites %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+    {% if brief.objectifs_demain %}<strong>7. Objectifs pour demain</strong><ul class="tight">{% for x in brief.objectifs_demain %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+  </details>
+  {% else %}{# rapport d'avant la v0.3 #}
   <p style="margin-top:0">{{ brief.resume }}</p>
   {% if brief.point_objectifs %}<p><strong>Objectifs :</strong> {{ brief.point_objectifs }}</p>{% endif %}
-  {% if brief.alertes %}<strong>Alertes</strong><ul class="tight">{% for a in brief.alertes %}<li>{{ a }}</li>{% endfor %}</ul>{% endif %}
-  {% if brief.priorites %}<strong>Priorités</strong><ul class="tight">{% for p in brief.priorites %}<li><strong>{{ p.titre }}</strong> — {{ p.pourquoi }}</li>{% endfor %}</ul>{% endif %}
   {% if brief.decisions_attendues %}<strong>Tes décisions du jour</strong><ul class="tight">{% for d in brief.decisions_attendues %}<li>{{ d }}</li>{% endfor %}</ul>{% endif %}
+  {% endif %}
 </div>
 {% endif %}
 
@@ -61,7 +73,7 @@
     <span class="badge">{{ kind_labels.get(p.kind, p.kind) }}</span>
     {% if p.compliance %}<span class="badge {{ p.compliance.verdict }}">Déontologie : {{ p.compliance.verdict.replace('_', ' ') }}</span>{% endif %}
     <div class="t">{{ p.title }}</div>
-    <div class="muted">{{ agent_names.get(p.agent, p.agent) }}{% if p.payload.minutes %} · ~{{ p.payload.minutes }} min{% endif %} · {{ (p.payload.note_director or p.summary)[:200] }}</div>
+    <div class="muted">{% if p.payload.mission and p.payload.mission.score_priorite %}<span class="badge score">{{ p.payload.mission.score_priorite }}/25</span> {% endif %}{{ agent_names.get(p.agent, p.agent) }}{% if p.payload.minutes %} · ~{{ p.payload.minutes }} min{% endif %} · {{ (p.payload.note_director or p.summary)[:200] }}</div>
   </div>
   <div class="btn ghost">Examiner</div>
 </a>
@@ -74,7 +86,7 @@
 <div class="card">
   <p style="margin-top:0">{{ run.brief.diagnostic.diagnostic }}</p>
   {% if run.brief.diagnostic.signaux %}<ul class="tight">{% for x in run.brief.diagnostic.signaux %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
-  {% if run.brief.missions %}<strong>Missions du jour</strong><ul class="tight">{% for m in run.brief.missions %}<li><strong>{{ agent_names.get(m.agent, m.agent) }}</strong> · {{ m.type }} « {{ m.cible or m.requete }} » — {{ m.justification_business }}</li>{% endfor %}</ul>{% endif %}
+  {% if run.brief.missions %}<strong>Missions du jour</strong><ul class="tight">{% for m in run.brief.missions %}<li>{% if m.score_priorite %}<span class="badge score">{{ m.score_priorite }}/25</span> {% endif %}<strong>{{ agent_names.get(m.agent, m.agent) }}</strong> · {{ m.type }} « {{ m.cible or m.requete }} » — {{ m.justification_business }}</li>{% endfor %}</ul>{% endif %}
 </div>
 {% endif %}
 

@@ -11,11 +11,20 @@
 </div>
 <p>{{ p.summary }}</p>
 {% if d.note_director %}<div class="card" style="border-left:4px solid var(--accent)"><strong>SEO Director :</strong> {{ d.note_director }}{% if d.minutes %} <span class="muted">· ~{{ d.minutes }} min</span>{% endif %}</div>{% endif %}
-{% if d.mission %}<div class="card" style="font-size:14px">
-  <strong>Mission confiée par le SEO Director</strong> · intention commerciale <span class="badge">{{ d.mission.intention_commerciale }}</span><br>
-  <strong>Pourquoi :</strong> {{ d.mission.justification_business }}<br>
-  <strong>Impact attendu :</strong> {{ d.mission.impact_attendu }}<br>
-  <strong>Critère de succès à 28 jours :</strong> {{ d.mission.critere_succes }}
+{% if d.mission %}{% set m = d.mission %}<div class="card" style="font-size:14px">
+  <strong>Mission confiée par le SEO Director</strong>
+  {% if m.score_priorite %}<span class="badge score">Priorité {{ m.score_priorite }}/25</span>{% endif %}
+  · intention commerciale <span class="badge">{{ m.intention_commerciale }}</span>
+  <table style="margin-top:8px">
+    <tr><th style="width:170px">Action</th><td>{{ m.consigne }}</td></tr>
+    <tr><th>Objectif business</th><td>{{ m.justification_business }}</td></tr>
+    <tr><th>Impact attendu</th><td>{{ m.impact_attendu }}</td></tr>
+    {% if m.risques %}<tr><th>Risques</th><td>{{ m.risques }}</td></tr>{% endif %}
+    {% if m.cout_estime %}<tr><th>Coût estimé</th><td>{{ m.cout_estime }}</td></tr>{% endif %}
+    {% if m.recommandation %}<tr><th>Recommandation</th><td><strong>{{ m.recommandation }}</strong></td></tr>{% endif %}
+    <tr><th>Critère de succès (J+28)</th><td>{{ m.critere_succes }}</td></tr>
+    {% if m.score_priorite %}<tr><th>Détail du score</th><td class="muted">commercial {{ m.impact_commercial }}×2 + SEO {{ m.impact_seo }} + urgence {{ m.urgence }} + facilité {{ m.facilite }}, × confiance {{ m.confiance }}/5</td></tr>{% endif %}
+  </table>
 </div>{% endif %}
 
 {% if p.kind == "meta_update" %}
