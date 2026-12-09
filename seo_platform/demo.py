@@ -19,7 +19,8 @@ class FakeSearchConsole:
     def __init__(self, seed: int = 1):
         self.seed = seed
 
-    def query(self, start: date, end: date, dimensions: list[str], row_limit: int = 1000) -> list[Row]:
+    def query(self, start: date, end: date, dimensions: list[str], row_limit: int = 1000,
+              filters: dict | None = None) -> list[Row]:
         rnd = random.Random(f"{self.seed}-{start}")
         recent = end >= date.today().replace(day=1) or (date.today() - end).days < 10
         base = [
@@ -37,7 +38,17 @@ class FakeSearchConsole:
         rows = []
         for q, path, imp, pos, ctr in base:
             imp = int(imp * rnd.uniform(0.85, 1.15))
+            if filters and filters.get("page") and filters["page"] not in SITE + path:
+                continue
             rows.append(Row([q, SITE + path], round(imp * ctr), imp, ctr, pos))
+        if dimensions == ["page"]:
+            by_page: dict[str, list] = {}
+            for r in rows:
+                by_page.setdefault(r.keys[1], []).append(r)
+            rows = [Row([page], sum(x.clicks for x in rs), sum(x.impressions for x in rs),
+                        sum(x.clicks for x in rs) / max(1, sum(x.impressions for x in rs)),
+                        sum(x.position * x.impressions for x in rs) / max(1, sum(x.impressions for x in rs)))
+                    for page, rs in by_page.items()]
         return rows
 
 
@@ -60,7 +71,48 @@ class FakeLLM:
 
     def structured(self, *, system, prompt, schema, effort="high", max_tokens=32000):
         self.calls.append((schema.__name__, prompt))
+        if schema.__name__ == "DirectorDaily":
+            return _director_daily(schema, prompt)
         return CANNED[schema]()
+
+    def run_agent(self, *, system, prompt, tools, handlers, finish_tool, max_turns=25, effort="high",
+                  web_search=True):
+        """Simule une enquête : quelques appels d'outils puis deux missions."""
+        self.calls.append(("run_agent", prompt))
+        handlers["search_console"]({"dimensions": ["query", "page"], "jours": 28, "filtre_requete": "avocat",
+                                    "filtre_page": "", "limite": 50})
+        handlers["lire_page"]({"url": SITE})
+        handlers["historique"]({})
+        handlers["confier_mission"]({
+            "agent": "technical_seo", "type": "meta", "cible": SITE, "requete": "agence seo avocat",
+            "consigne": "Mettre « agence SEO avocat » en tête et la promesse des dossiers signés.",
+            "intention_commerciale": "forte",
+            "justification_business": "Requête la plus commerciale du site, déjà en position 2,8 : chaque point de "
+                                      "CTR gagné se traduit directement en demandes d'analyse offerte.",
+            "impact_attendu": "CTR de 1,3 % à 5 % environ, soit +40 clics par mois.",
+            "critere_succes": "CTR ≥ 4 % sur « agence seo avocat » à J+28, position stable.",
+        })
+        handlers["confier_mission"]({
+            "agent": "content_strategist", "type": "brief", "cible": "référencement avocat",
+            "requete": "référencement avocat",
+            "consigne": "Mise à jour du pilier existant, angle coût par dossier signé, pas de nouvelle page.",
+            "intention_commerciale": "moyenne",
+            "justification_business": "≈930 impressions en page 3 : le passage en page 1 amènerait des avocats en "
+                                      "phase de comparaison, proches de l'analyse offerte.",
+            "impact_attendu": "Position 22 → 10 en 8 semaines.",
+            "critere_succes": "Position moyenne ≤ 15 sur « référencement avocat » à J+28.",
+        })
+        return {
+            "diagnostic": "La page d'accueil capte la requête la plus commerciale mais convertit mal l'impression en "
+                          "clic ; le pilier « référencement avocat » est la principale réserve de visibilité. "
+                          "Aucune donnée de rendez-vous n'est encore connectée.",
+            "signaux": ["CTR 1,3 % en position 2,8 sur « agence seo avocat »",
+                        "« référencement avocat » bloqué en page 3",
+                        "Annonce « 2 places restantes pour 2026 » à mettre à jour avant le 1er janvier"],
+            "nouveau_plan": DEMO_PLAN,
+            "justification_plan": "Aucun plan n'était validé : ce plan concentre l'effort sur les requêtes qui "
+                                  "amènent des cabinets prêts à réserver.",
+        }
 
 
 def _analyst():
@@ -159,20 +211,43 @@ def _audit():
     ])
 
 
-def _director():
-    return s.DirectorBrief(
-        titre_du_jour="Mercredi : 2 leviers rapides sur la page d'accueil et le pilier",
-        resume="Les agents ont analysé 28 jours de Search Console. Les impressions montent, mais la position moyenne "
-               "recule sur « seo avocat ». Deux actions à fort impact sont prêtes : un nouveau title pour la page "
-               "d'accueil et la refonte de l'article « référencement avocat ».",
-        alertes=["Recul de « seo avocat » : position 6,0 → 9,5"],
-        priorites=[s.Priority(titre="Page d'accueil : title et meta", pourquoi="CTR 1,3 % en position 2,8."),
-                   s.Priority(titre="Pilier « référencement avocat »", pourquoi="Plus gros volume d'impressions non exploité.")],
-        decisions_attendues=["Valider le nouveau title de la page d'accueil", "Valider le brief du pilier"],
-    )
+
+DEMO_PLAN = """# Plan SEO T1 2027 — seo-avocat.fr
+
+## Objectif business
+9 analyses offertes qualifiées par mois → 3 signatures (capacité actuelle).
+
+## Priorités
+1. **Requêtes « agence / consultant SEO avocat »** : convertir la position déjà acquise (CTR, preuves, exclusivité).
+2. **Pilier « référencement avocat »** : passer de la page 3 à la page 1 (mise à jour, pas de nouvelle page).
+3. **Visibilité IA** : être cité quand un avocat demande « quelle agence SEO pour avocat ».
+
+## Indicateurs
+- Analyses offertes / mois, clics sur requêtes commerciales, position du pilier, citations IA.
+"""
+
+
+def _director_daily(schema, prompt):
+    import re as _re
+
+    ids = sorted({int(x) for x in _re.findall(r'"proposal_id": (\d+)', prompt)})
+    return schema.model_validate({
+        "titre_du_jour": "Convertir la position acquise avant de chercher du volume",
+        "resume": "Le Director a analysé la Search Console et la page d'accueil, puis confié deux missions : "
+                  "un nouveau title pour « agence seo avocat » et la mise à jour du pilier « référencement "
+                  "avocat ». Il propose aussi un premier plan trimestriel.",
+        "point_objectifs": "Objectif : 9 analyses offertes par mois. Les rendez-vous cal.com ne sont pas encore "
+                           "connectés : impossible de mesurer l'écart pour l'instant.",
+        "alertes": ["L'annonce « 2 places restantes pour 2026 » sera périmée dans 3 semaines."],
+        "priorites": [{"titre": "Title de la page d'accueil", "pourquoi": "Gain de clics immédiat sur la requête la plus commerciale."},
+                      {"titre": "Valider le plan T1", "pourquoi": "Il fixe le cap des 3 prochains mois."}],
+        "decisions_attendues": ["Valider le plan SEO T1", "Valider le nouveau title de la page d'accueil"],
+        "revue": [{"proposal_id": i, "garder": True, "note": "Utile : appuyé sur les données et aligné sur le plan.",
+                   "minutes": 3} for i in ids],
+    })
 
 
 CANNED = {
     s.AnalystReport: _analyst, s.MetaProposal: _meta, s.ContentPlan: _plan, s.ArticleDraft: _article,
-    s.ComplianceReport: _compliance, s.TechAudit: _audit, s.DirectorBrief: _director,
+    s.ComplianceReport: _compliance, s.TechAudit: _audit,
 }

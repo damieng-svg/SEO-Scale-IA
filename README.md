@@ -9,21 +9,22 @@ Les agents analysent, proposent, rédigent et contrôlent. **Damien valide.** Ri
 06:00  GitHub Actions réveille l'application
        │
        ├─ 1. Corrections : les agents reprennent ce que tu as renvoyé avec un commentaire
-       ├─ 2. SEO Analyst : Search Console (28 j vs 28 j précédents), opportunités, reculs, cannibalisation
-       ├─ 3. Content Writer : rédige les articles des briefs que tu as validés
-       ├─ 4. Technical SEO : nouveaux titles/metas pour les pages au CTR anormalement bas
-       ├─ 5. Content Strategist (le lundi, ou si la file est vide) : briefs de contenus
-       ├─ 6. Technical SEO (le lundi) : audit des pages du sitemap
-       │     └─ Legal Reviewer contrôle chaque contenu (RIN, publicité des avocats, allégations)
-       └─ 7. SEO Director : rapport du jour + décisions attendues
+       ├─ 2. Mesure d'impact des actions appliquées (J+14, J+28)
+       ├─ 3. SEO Analyst : Search Console (28 j vs 28 j précédents)
+       ├─ 4. Content Writer : rédige les briefs que tu as validés
+       ├─ 5. SEO Director enquête avec ses outils (Search Console filtrée, lecture de pages,
+       │     recherche Google, historique et impact), puis confie au plus 3 missions justifiées
+       │     (requête, intention commerciale, impact attendu, critère de succès à 28 jours)
+       ├─ 6. Technical SEO / Content Strategist exécutent ; Legal Reviewer contrôle
+       └─ 7. SEO Director : contrôle qualité (écarte les livrables faibles) + rapport du jour
        
 Matin  Tu ouvres le tableau de bord → Valider / Demander une correction / Refuser (+ commentaire)
-       ├─ Title/meta validé → modifié dans Webflow (tu publies le site toi-même)
-       ├─ Brief validé → rédigé le lendemain par le Content Writer
-       └─ Article validé → créé en brouillon dans le CMS Webflow
 ```
 
-Au maximum 5 nouvelles propositions par jour (réglable), pour que la validation prenne 10 minutes.
+Le Director connaît le profil de l'agence (page « Agence & plan » : capacité, conversion, exclusivités
+prises, concurrents, temps de validation) et suit le plan trimestriel que tu as validé.
+
+
 
 ## L'équipe
 

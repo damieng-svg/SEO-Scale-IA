@@ -167,3 +167,97 @@ def test_agent_prompt_editable_from_dashboard(env):
     client.post("/equipe/content_writer", data={"prompt": "", "action": "reset"}, auth=auth)
     assert "Rôle : Content Writer" in factory().system_prompt("content_writer")
     assert client.get("/equipe/inconnu", auth=auth).status_code == 404
+
+
+def test_director_delegates_missions_and_proposes_plan(env):
+    settings, db, llm, factory = env
+    result = run_once(factory())
+    assert result["errors"] == []
+    assert len(result["missions"]) == 2
+    meta = db.list_proposals(status="pending", kind="meta_update")[0]
+    assert meta["payload"]["mission"]["critere_succes"]
+    assert meta["payload"]["note_director"]
+    plan = db.list_proposals(status="pending", kind="strategy_update")[0]
+    publisher.apply(db, settings, db.decide(plan["id"], "approve"))
+    assert "Plan SEO T1" in db.get_kv("seo_plan")
+    # le plan validé est fourni au Director le lendemain
+    llm.calls.clear()
+    run_once(factory())
+    director_prompt = next(p for name, p in llm.calls if name == "run_agent")
+    assert "Plan SEO T1" in director_prompt and "analyses offertes" in director_prompt
+
+
+def test_mission_limits():
+    from datetime import date as d
+
+    from seo_platform.agents.seo_director import _handlers
+
+    class C:  # contexte minimal
+        pass
+
+    settings = Settings(database_path=":memory:")
+    ctx = build_context(settings, Database(":memory:"), llm=FakeLLM(), gsc=FakeSearchConsole(), site=FakeSite())
+    ctx.today = d(2026, 12, 9)
+    missions = []
+    h = _handlers(ctx, missions)
+    base = {"agent": "technical_seo", "type": "meta", "cible": SITE, "requete": "x", "consigne": "",
+            "intention_commerciale": "forte", "justification_business": "", "impact_attendu": "", "critere_succes": "y"}
+    assert "refus" in h["confier_mission"](base | {"critere_succes": ""})
+    for _ in range(3):
+        assert "ok" in h["confier_mission"](base)
+    assert "refus" in h["confier_mission"](base)
+    ctx.db.set_kv("last_audit", "2026-12-07")
+    assert "refus" in _handlers(ctx, [])["confier_mission"](base | {"type": "audit"})
+
+
+def test_director_can_filter_weak_deliverable(env, monkeypatch):
+    settings, db, llm, factory = env
+    import seo_platform.demo as demo
+
+    original = demo._director_daily
+
+    def strict(schema, prompt):
+        report = original(schema, prompt)
+        for r in report.revue:
+            r.garder = False
+            r.note = "Trop générique."
+        return report
+
+    monkeypatch.setattr(demo, "_director_daily", strict)
+    run_once(factory())
+    assert db.list_proposals(status="pending") == []
+    filtered = db.list_proposals(status="filtered")
+    assert filtered and "Trop générique" in filtered[0]["apply_result"]
+
+
+def test_impact_tracking(env):
+    from datetime import timedelta
+
+    from seo_platform import impact
+
+    settings, db, llm, factory = env
+    run_once(factory())
+    meta = db.list_proposals(status="pending", kind="meta_update")[0]
+    publisher.apply(db, settings, db.decide(meta["id"], "approve"))
+    gsc = FakeSearchConsole()
+    today = date.today()
+    impact.track(db, gsc, SITE, today)
+    rows = impact.summary(db)
+    assert rows[0]["avant_14j"]["impressions"] > 0 and rows[0]["j14_sur_14j"] == "pas encore mesuré"
+    measured = impact.track(db, gsc, SITE, today + timedelta(days=32))
+    assert {m["jours"] for m in measured} == {14, 28}
+
+
+def test_agency_profile_page(env):
+    settings, db, llm, factory = env
+    client = TestClient(create_app(settings, db, context_factory=factory))
+    auth = ("damien", "pw")
+    assert "analyses offertes" in client.get("/agence", auth=auth).text
+    client.post("/agence", auth=auth, data={
+        "capacite_mensuelle": 4, "taux_conversion": 25, "panier": "p", "places_annoncees": "1 place",
+        "creneaux_pris": "Droit pénal — Paris\n", "conversions": "cal", "concurrents": "A\nB",
+        "visibilite_ia": "1", "temps_quotidien_min": 15, "notes": ""})
+    from seo_platform.profile import get_profile, objectives
+    prof = get_profile(db)
+    assert prof["creneaux_pris"] == ["Droit pénal — Paris"] and prof["taux_conversion"] == 0.25
+    assert objectives(prof)["analyses_offertes_necessaires_par_mois"] == 16

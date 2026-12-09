@@ -5,9 +5,10 @@
 Clique sur un agent pour voir sa fiche complète et modifier ses consignes.</p>
 <div class="card" style="font-size:14px">
   <strong>Chaque matin à 6 h :</strong>
-  SEO Analyst lit la Search Console → Technical SEO propose des titles/metas → Content Writer rédige les briefs que tu as validés →
-  Content Strategist propose de nouveaux sujets (le lundi) → Legal Reviewer contrôle tout → SEO Director rédige ton rapport.
-  <br><span class="muted">Au plus 5 propositions par jour. Rien n'est publié sans ton clic.</span>
+  SEO Analyst lit la Search Console → le <strong>SEO Director</strong> enquête (Search Console, pages, Google, concurrents),
+  décide au plus 3 missions justifiées et les confie à Technical SEO ou Content Strategist → Content Writer rédige les briefs
+  que tu as validés → Legal Reviewer contrôle → le Director écarte les livrables faibles et rédige ton rapport.
+  <br><span class="muted">Au plus 3 missions par jour. Rien n'est publié sans ton clic.</span>
 </div>
 {% for key, name, role in agents %}
   {% set s = stats.get(key, {}) %}{% set f = fiches[key] %}

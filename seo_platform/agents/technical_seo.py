@@ -111,3 +111,47 @@ def audit_pages(ctx: Context, max_pages: int = 40) -> TechAudit | None:
     prompt = "Relevé des pages du sitemap :\n" + json.dumps(rows, ensure_ascii=False, indent=1)
     return ctx.llm.structured(system=ctx.system_prompt(AGENT), prompt=prompt, schema=TechAudit,
                               effort="medium", max_tokens=16000)
+
+
+def mission_meta(ctx: Context, mission: dict) -> int | None:
+    """Mission confiée par le SEO Director : retravailler le title/meta d'une page précise."""
+    from urllib.parse import urlparse
+
+    from ..sources.gsc import period
+
+    url = mission["cible"]
+    path = urlparse(url).path or "/"
+    key = f"meta:{path}"
+    if ctx.db.has_open_dedup(key):
+        ctx.log(f"Technical SEO : mission meta {path} ignorée (déjà en cours ou traitée récemment).")
+        return None
+    page = {"page": url, "path": path, "clicks": 0, "impressions": 0, "ctr": 0, "position": 0, "top_queries": []}
+    if ctx.gsc is not None:
+        start, end = period(28, today=ctx.today)
+        rows = ctx.gsc.query(start, end, ["query", "page"], row_limit=200,
+                             filters={"page": path if path != "/" else url})
+        rows = [r for r in rows if (urlparse(r.keys[1]).path or "/").rstrip("/") == path.rstrip("/")]
+        if rows:
+            imps = sum(r.impressions for r in rows)
+            clicks = sum(r.clicks for r in rows)
+            pos = sum(r.position * r.impressions for r in rows) / imps if imps else 0
+            from ..analysis import expected_ctr
+            page.update(clicks=round(clicks), impressions=round(imps), ctr=round(clicks / imps, 4) if imps else 0,
+                        position=round(pos, 1), expected_ctr=expected_ctr(pos),
+                        top_queries=[r.keys[0] for r in sorted(rows, key=lambda r: -r.impressions)[:8]])
+    info = ctx.site.page(url)
+    extra = (
+        f"\n\nMission confiée par le SEO Director. Requête visée : « {mission.get('requete', '')} ».\n"
+        f"Consigne : {mission.get('consigne', '')}\nEnjeu business : {mission.get('justification_business', '')}"
+    )
+    proposal = _ask(ctx, page, info, extra)
+    payload = _meta_payload(page, info, proposal) | {"mission": mission}
+    compliance = review(ctx, "balise title et meta description", payload)
+    label = "la page d'accueil" if path == "/" else path
+    pid = ctx.db.add_proposal(
+        agent=AGENT, kind="meta_update", run_id=ctx.run_id, dedup_key=key,
+        title=f"Nouveau title / meta pour {label}",
+        summary=mission.get("justification_business", ""), payload=payload, compliance=compliance,
+    )
+    ctx.log(f"Technical SEO : mission meta #{pid} ({path})")
+    return pid

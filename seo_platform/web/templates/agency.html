@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Agence & plan</h1>
+<p class="muted">Ce que le SEO Director sait de ton entreprise. Tiens-le à jour : c'est ce qui lui permet d'arbitrer.
+Ces informations restent privées dans la base de l'application.</p>
+
+<div class="grid" style="margin:16px 0">
+  <div class="card kpi"><div class="v">{{ obj.signatures_visees_par_mois|int }}</div><div class="l">signatures visées / mois</div></div>
+  <div class="card kpi"><div class="v">{{ obj.analyses_offertes_necessaires_par_mois }}</div><div class="l">analyses offertes nécessaires / mois</div></div>
+</div>
+
+{% if saved %}<div class="card" style="border-color:var(--ok)">Profil enregistré.</div>{% endif %}
+<form method="post" action="/agence" class="card">
+  <div class="grid">
+    <label>Capacité (nouveaux cabinets / mois)<br><input name="capacite_mensuelle" type="number" min="0" value="{{ p.capacite_mensuelle }}" style="width:100%;padding:8px"></label>
+    <label>Conversion analyse → signature (%)<br><input name="taux_conversion" type="number" step="1" min="1" max="100" value="{{ (p.taux_conversion * 100)|round|int }}" style="width:100%;padding:8px"></label>
+    <label>Temps quotidien de validation (min)<br><input name="temps_quotidien_min" type="number" min="5" value="{{ p.temps_quotidien_min }}" style="width:100%;padding:8px"></label>
+  </div>
+  <p><label>Offre / panier<br><textarea name="panier" style="min-height:50px">{{ p.panier }}</textarea></label></p>
+  <p><label>Annonce de places restantes sur le site (doit rester vraie)<br><textarea name="places_annoncees" style="min-height:40px">{{ p.places_annoncees }}</textarea></label></p>
+  <p><label>Créneaux d'exclusivité déjà pris — une ligne par « matière — ressort »<br><textarea name="creneaux_pris" placeholder="Droit de la famille — Lyon">{{ p.creneaux_pris|join('\n') }}</textarea></label></p>
+  <p><label>Conversions comptées<br><textarea name="conversions" style="min-height:40px">{{ p.conversions }}</textarea></label></p>
+  <p><label>Concurrents — un par ligne<br><textarea name="concurrents">{{ p.concurrents|join('\n') }}</textarea></label></p>
+  <p><label><input type="checkbox" name="visibilite_ia" value="1" {{ 'checked' if p.visibilite_ia }}> Suivre aussi la visibilité dans les IA (ChatGPT, Perplexity, AI Overviews)</label></p>
+  <p><label>Notes pour le Director (priorités du moment, contexte commercial…)<br><textarea name="notes">{{ p.notes }}</textarea></label></p>
+  <button class="btn">Enregistrer</button>
+</form>
+
+<h2>Plan SEO trimestriel en vigueur</h2>
+<div class="card">
+{% if plan %}
+  <div class="muted">Validé le {{ plan_date[:10] }}</div>
+  <pre style="white-space:pre-wrap;font-family:inherit">{{ plan }}</pre>
+{% else %}
+  <p class="muted">Pas encore de plan validé. Le SEO Director en proposera un à son prochain passage ; tu le valideras dans la file.</p>
+{% endif %}
+</div>
+{% endblock %}

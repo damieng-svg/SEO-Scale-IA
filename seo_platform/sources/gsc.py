@@ -24,7 +24,8 @@ class Row:
 
 
 class SearchConsole(Protocol):
-    def query(self, start: date, end: date, dimensions: list[str], row_limit: int = 1000) -> list[Row]: ...
+    def query(self, start: date, end: date, dimensions: list[str], row_limit: int = 1000,
+              filters: dict[str, str] | None = None) -> list[Row]: ...
 
 
 def period(days: int, offset_days: int = 0, today: date | None = None) -> tuple[date, date]:
@@ -46,7 +47,9 @@ class GoogleSearchConsole:
         self.service = build("searchconsole", "v1", credentials=creds, cache_discovery=False)
         self.site_url = site_url
 
-    def query(self, start: date, end: date, dimensions: list[str], row_limit: int = 1000) -> list[Row]:
+    def query(self, start: date, end: date, dimensions: list[str], row_limit: int = 1000,
+              filters: dict[str, str] | None = None) -> list[Row]:
+        """filters : {"query": "texte contenu", "page": "texte contenu"} (opérateur « contains »)."""
         rows: list[Row] = []
         start_row = 0
         while True:
@@ -57,6 +60,11 @@ class GoogleSearchConsole:
                 "rowLimit": min(row_limit - len(rows), 25000),
                 "startRow": start_row,
             }
+            if filters:
+                body["dimensionFilterGroups"] = [{"filters": [
+                    {"dimension": dim, "operator": "contains", "expression": expr}
+                    for dim, expr in filters.items() if expr
+                ]}]
             resp = self.service.searchanalytics().query(siteUrl=self.site_url, body=body).execute()
             batch = resp.get("rows", [])
             rows += [

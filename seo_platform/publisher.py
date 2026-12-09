@@ -23,6 +23,11 @@ def apply(db: Database, settings: Settings, proposal: dict, webflow: Webflow | N
     kind = proposal["kind"]
     if kind == "content_brief":
         return "Brief validé : le Content Writer le rédigera au prochain passage."
+    if kind == "strategy_update":
+        db.set_kv("seo_plan", proposal["payload"]["plan"])
+        db.set_kv("seo_plan_validated_at", now_iso())
+        db.set_status(proposal["id"], APPLIED, applied_at=now_iso(), apply_result="Nouveau plan SEO en vigueur.")
+        return "Nouveau plan SEO en vigueur."
     if kind == "tech_fix":
         db.set_status(proposal["id"], APPLIED, applied_at=now_iso(), apply_result="À corriger dans Webflow.")
         return "Correction technique notée."

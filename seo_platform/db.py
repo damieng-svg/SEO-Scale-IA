@@ -186,6 +186,11 @@ class Database:
         ).fetchone()
         return row is not None
 
+    def update_payload(self, pid: int, payload: dict) -> None:
+        with self.tx() as c:
+            c.execute("UPDATE proposals SET payload_json = ? WHERE id = ?",
+                      (json.dumps(payload, ensure_ascii=False), pid))
+
     def set_status(self, pid: int, status: str, **fields: Any) -> None:
         sets, args = ["status = ?"], [status]
         for key in ("feedback", "decided_at", "applied_at", "apply_result"):

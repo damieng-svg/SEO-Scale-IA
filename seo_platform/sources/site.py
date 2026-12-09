@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from html import unescape
 from typing import Protocol
 
@@ -18,6 +18,8 @@ class PageInfo:
     meta_description: str
     h1: str
     word_count: int
+    headings: list[str] = field(default_factory=list)
+    text: str = ""
 
 
 class SiteReader(Protocol):
@@ -37,8 +39,12 @@ def parse_page(url: str, html: str) -> PageInfo:
     )
     h1 = _first(r"<h1[^>]*>(.*?)</h1>", html)
     body = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", html, flags=re.I | re.S)
-    text = re.sub(r"<[^>]+>", " ", body)
-    return PageInfo(url, title, meta, h1, len(text.split()))
+    headings = [
+        f"{m.group(1).upper()} {unescape(re.sub(r'<[^>]+>', '', m.group(2))).strip()}"
+        for m in re.finditer(r"<(h[23])[^>]*>(.*?)</\1>", body, re.I | re.S)
+    ][:40]
+    text = re.sub(r"\s+", " ", unescape(re.sub(r"<[^>]+>", " ", body))).strip()
+    return PageInfo(url, title, meta, h1, len(text.split()), headings, text[:6000])
 
 
 class HttpSiteReader:

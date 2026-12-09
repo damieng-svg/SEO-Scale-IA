@@ -10,6 +10,13 @@
   <strong>{{ status_labels.get(p.status, p.status) }}</strong>
 </div>
 <p>{{ p.summary }}</p>
+{% if d.note_director %}<div class="card" style="border-left:4px solid var(--accent)"><strong>SEO Director :</strong> {{ d.note_director }}{% if d.minutes %} <span class="muted">· ~{{ d.minutes }} min</span>{% endif %}</div>{% endif %}
+{% if d.mission %}<div class="card" style="font-size:14px">
+  <strong>Mission confiée par le SEO Director</strong> · intention commerciale <span class="badge">{{ d.mission.intention_commerciale }}</span><br>
+  <strong>Pourquoi :</strong> {{ d.mission.justification_business }}<br>
+  <strong>Impact attendu :</strong> {{ d.mission.impact_attendu }}<br>
+  <strong>Critère de succès à 28 jours :</strong> {{ d.mission.critere_succes }}
+</div>{% endif %}
 
 {% if p.kind == "meta_update" %}
 <div class="card">
@@ -48,6 +55,14 @@
   </details>
   {% if d.points_a_verifier %}<p><strong>Points à vérifier par toi :</strong></p><ul class="tight">{% for x in d.points_a_verifier %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
   {% if d.sources %}<p><strong>Sources citées :</strong></p><ul class="tight">{% for x in d.sources %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+</div>
+
+{% elif p.kind == "strategy_update" %}
+<div class="card">
+  <p><strong>Pourquoi ce plan :</strong> {{ d.justification }}</p>
+  <pre style="white-space:pre-wrap;font-family:inherit;background:#faf9f6;border:1px solid var(--line);border-radius:8px;padding:14px">{{ d.plan }}</pre>
+  {% if d.ancien_plan %}<details><summary class="muted">Plan précédent</summary><pre style="white-space:pre-wrap;font-family:inherit">{{ d.ancien_plan }}</pre></details>{% endif %}
+  <p class="muted">Si tu valides, ce plan devient la feuille de route que le Director suit chaque jour.</p>
 </div>
 
 {% elif p.kind == "tech_fix" %}

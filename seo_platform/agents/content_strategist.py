@@ -87,3 +87,30 @@ def revise_brief(ctx: Context, old: dict) -> int:
     )
     ctx.db.set_status(old["id"], SUPERSEDED)
     return pid
+
+
+def mission_brief(ctx: Context, mission: dict, analysis: Analysis | None = None) -> int | None:
+    """Mission confiée par le SEO Director : un brief sur un mot-clé précis, avec son enjeu business."""
+    key = keyword_key(mission.get("requete") or mission.get("cible", ""))
+    if ctx.db.has_open_dedup(key):
+        ctx.log(f"Content Strategist : mission « {mission.get('requete')} » ignorée (déjà en cours).")
+        return None
+    prompt = (
+        "Le SEO Director te confie une mission. Renvoie un plan contenant exactement une idée : le brief.\n\n"
+        f"Mission : {json.dumps(mission, ensure_ascii=False, indent=1)}\n\n"
+        f"Données :\n{_context_block(ctx, analysis)}"
+    )
+    plan = ctx.llm.structured(system=ctx.system_prompt(AGENT), prompt=prompt, schema=ContentPlan, effort="high",
+                              max_tokens=16000)
+    if not plan.idees:
+        return None
+    idea = plan.idees[0]
+    label = "Mise à jour" if idea.type == "mise_a_jour" else "Nouvel article"
+    pid = ctx.db.add_proposal(
+        agent=AGENT, kind="content_brief", run_id=ctx.run_id, dedup_key=key,
+        title=f"{label} : {idea.titre}",
+        summary=mission.get("justification_business") or idea.justification,
+        payload=_idea_payload(idea) | {"mission": mission},
+    )
+    ctx.log(f"Content Strategist : mission brief #{pid} « {idea.mot_cle_principal} »")
+    return pid

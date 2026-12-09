@@ -14,6 +14,7 @@ from fastapi.templating import Jinja2Templates
 from .. import publisher
 from ..agents.base import load_prompt
 from ..config import Settings, load_settings
+from ..profile import get_profile, objectives, save_profile
 from ..db import PENDING, Database
 from ..runner import build_context, run_once
 
@@ -31,30 +32,34 @@ AGENTS = [
 # Fiche de poste de chaque agent : quand il travaille, ce qu'il lit, ce qu'il produit, ce que tu fais.
 FICHES = {
     "seo_director": {
-        "quand": "Chaque matin, en dernier, une fois que les autres ont fini.",
-        "lit": "Le travail de la nuit, les chiffres Search Console, l'analyse du SEO Analyst, la file de validation.",
-        "produit": "Le rapport du jour en haut du tableau de bord : résumé, alertes, 3 priorités, tes décisions.",
-        "toi": "Tu lis le rapport (2 minutes). Rien à valider : il oriente ta journée.",
-        "limites": "Il ne crée pas de propositions lui-même.",
+        "quand": "Chaque matin, après l'analyse de la Search Console.",
+        "lit": "Le profil de l'agence (objectifs, capacité, exclusivités), le plan trimestriel validé, la Search Console "
+               "(qu'il interroge lui-même), nos pages et celles des concurrents, les résultats Google, tes décisions "
+               "passées et l'impact mesuré des actions à 14 et 28 jours.",
+        "produit": "Un diagnostic, au plus 3 missions justifiées confiées aux agents, le contrôle qualité de leurs "
+                   "livrables (il écarte les faibles) et ton rapport du jour. Il propose le plan trimestriel.",
+        "toi": "Tu lis son rapport et tu valides le plan trimestriel quand il le propose.",
+        "limites": "Raisonne business → SEO → utilisateur → rentabilité → conformité. Pas d'objectif de volume. "
+                   "Toute mission a un critère de succès à 28 jours. Il ne publie rien et n'engage aucun budget.",
     },
     "seo_analyst": {
         "quand": "Chaque matin, en premier.",
         "lit": "Search Console : 28 derniers jours comparés aux 28 précédents, par requête et par page.",
         "produit": "3 à 6 enseignements chiffrés (requêtes en position 4-20, CTR anormalement bas, reculs, cannibalisation).",
-        "toi": "Tu lis ses enseignements sur le tableau de bord. Ils alimentent les autres agents.",
+        "toi": "Tu lis ses enseignements sur le tableau de bord. Ils servent de point de départ au Director.",
         "limites": "Les requêtes de marque (SEO Scale, Valérie Cama…) sont exclues des opportunités.",
     },
     "technical_seo": {
-        "quand": "Chaque matin (titles/metas) et chaque lundi (audit des pages du sitemap).",
-        "lit": "Les pages au CTR anormalement bas d'après la Search Console, leur title, meta et H1 actuels.",
-        "produit": "Au plus 2 propositions de title + meta par jour ; le lundi, les problèmes techniques importants.",
+        "quand": "Sur mission du SEO Director (title/meta d'une page précise, audit hebdomadaire au plus).",
+        "lit": "Les données Search Console de la page visée, son title, sa meta et son H1 actuels, la consigne du Director.",
+        "produit": "Un nouveau title + meta justifiés, ou la liste des problèmes techniques importants.",
         "toi": "Tu valides : le title et la meta sont modifiés dans Webflow (tu publies le site toi-même).",
-        "limites": "Il ne repropose pas une page déjà traitée depuis moins de 30 jours.",
+        "limites": "Il ne retravaille pas une page déjà traitée depuis moins de 30 jours.",
     },
     "content_strategist": {
-        "quand": "Chaque lundi, ou dès qu'il n'y a plus de brief en attente.",
-        "lit": "Les requêtes Search Console, les pages existantes du site, les briefs déjà faits.",
-        "produit": "Jusqu'à 3 briefs : mot-clé, intention, angle, plan, maillage interne, justification.",
+        "quand": "Sur mission du SEO Director.",
+        "lit": "La requête et l'angle fixés par le Director, la Search Console, les pages existantes du site.",
+        "produit": "Un brief : mot-clé, intention, angle, plan, maillage interne, justification.",
         "toi": "Tu valides le sujet et l'angle. Le Content Writer rédige l'article le lendemain.",
         "limites": "Il ne repropose pas un mot-clé déjà en cours ou refusé depuis moins de 30 jours.",
     },
@@ -79,6 +84,7 @@ KIND_LABELS = {
     "content_brief": "Brief de contenu",
     "article_draft": "Article",
     "tech_fix": "Correction technique",
+    "strategy_update": "Plan SEO",
 }
 STATUS_LABELS = {
     "pending": "À valider",
@@ -88,6 +94,7 @@ STATUS_LABELS = {
     "applied": "Appliqué",
     "apply_failed": "Échec d'application",
     "superseded": "Remplacé",
+    "filtered": "Écarté par le Director",
 }
 
 
@@ -225,6 +232,32 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
         else:
             db.set_kv(f"prompt:{agent}", prompt.replace("\r\n", "\n"))
         return RedirectResponse(f"/equipe/{agent}?ok=1", status_code=303)
+
+    @app.get("/agence", response_class=HTMLResponse)
+    def agency(request: Request, user: str = Depends(auth)):
+        prof = get_profile(db)
+        return TEMPLATES.TemplateResponse(request, "agency.html", {
+            "p": prof, "obj": objectives(prof), "saved": request.query_params.get("ok"),
+            "plan": db.get_kv("seo_plan"), "plan_date": db.get_kv("seo_plan_validated_at"),
+        })
+
+    @app.post("/agence")
+    def save_agency(
+        capacite_mensuelle: int = Form(...), taux_conversion: float = Form(...), panier: str = Form(""),
+        places_annoncees: str = Form(""), creneaux_pris: str = Form(""), conversions: str = Form(""),
+        concurrents: str = Form(""), visibilite_ia: str = Form(""), temps_quotidien_min: int = Form(15),
+        notes: str = Form(""), user: str = Depends(auth),
+    ):
+        lines = lambda t: [x.strip() for x in t.splitlines() if x.strip()]  # noqa: E731
+        save_profile(db, {
+            "capacite_mensuelle": capacite_mensuelle,
+            "taux_conversion": taux_conversion / 100 if taux_conversion > 1 else taux_conversion,
+            "panier": panier.strip(), "places_annoncees": places_annoncees.strip(),
+            "creneaux_pris": lines(creneaux_pris), "conversions": conversions.strip(),
+            "concurrents": lines(concurrents), "visibilite_ia": bool(visibilite_ia),
+            "temps_quotidien_min": temps_quotidien_min, "notes": notes.strip(),
+        })
+        return RedirectResponse("/agence?ok=1", status_code=303)
 
     @app.get("/guide", response_class=HTMLResponse)
     def guide(request: Request, user: str = Depends(auth)):

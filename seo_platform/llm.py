@@ -16,6 +16,9 @@ class LLM(Protocol):
     def structured(self, *, system: str, prompt: str, schema: type[T], effort: str = "high",
                    max_tokens: int = 32000) -> T: ...
 
+    def run_agent(self, *, system: str, prompt: str, tools: list[dict], handlers: dict, finish_tool: str,
+                  max_turns: int = 25, effort: str = "high", web_search: bool = True) -> dict: ...
+
 
 class ClaudeLLM:
     """Client Claude (API Anthropic) avec sorties structurées.
@@ -59,3 +62,71 @@ class ClaudeLLM:
             raise LLMError("Réponse tronquée (max_tokens atteint).")
         text = "".join(b.text for b in message.content if b.type == "text")
         return schema.model_validate_json(text)
+
+    def run_agent(self, **kwargs) -> dict:
+        """Agent avec outils : voir `_run_agent`."""
+        return _run_agent(self, **kwargs)
+
+
+# ---- Boucle d'agent avec outils (utilisée par le SEO Director) ----------------
+
+WEB_SEARCH_TOOL = {
+    "type": "web_search_20260318",
+    "name": "web_search",
+    "max_uses": 8,
+    "user_location": {"type": "approximate", "country": "FR", "timezone": "Europe/Paris"},
+}
+
+
+def _run_agent(llm: "ClaudeLLM", *, system: str, prompt: str, tools: list[dict], handlers: dict,
+               finish_tool: str, max_turns: int = 25, effort: str = "high", web_search: bool = True) -> dict:
+    """Boucle manuelle : Claude appelle nos outils jusqu'à appeler `finish_tool`, dont on renvoie l'entrée.
+
+    Les erreurs d'un outil sont renvoyées à Claude (is_error) au lieu d'arrêter la boucle.
+    """
+    import json as _json
+
+    all_tools = list(tools) + ([WEB_SEARCH_TOOL] if web_search else [])
+    messages: list[dict] = [{"role": "user", "content": prompt}]
+    container_id = None
+    for _ in range(max_turns):
+        kwargs = dict(
+            model=llm.model, max_tokens=16000, system=system, tools=all_tools, messages=messages,
+            output_config={"effort": effort}, betas=["server-side-fallback-2026-07-01"], fallbacks="default",
+        )
+        if container_id:
+            kwargs["container"] = container_id
+        try:
+            response = llm.client.beta.messages.create(**kwargs)
+        except llm._anthropic.APIStatusError as exc:
+            raise LLMError(f"Erreur API Claude ({exc.status_code}) : {exc}") from exc
+        except llm._anthropic.APIConnectionError as exc:
+            raise LLMError(f"Connexion à Claude impossible : {exc}") from exc
+        if getattr(response, "container", None):
+            container_id = response.container.id
+        if response.stop_reason == "refusal":
+            raise LLMError("Claude a refusé la demande.")
+        messages.append({"role": "assistant", "content": response.content})
+        if response.stop_reason == "pause_turn":
+            continue
+        calls = [b for b in response.content if b.type == "tool_use"]
+        if not calls:
+            messages.append({"role": "user", "content": f"Continue ton travail et termine en appelant l'outil {finish_tool}."})
+            continue
+        results = []
+        for call in calls:
+            if call.name == finish_tool:
+                return dict(call.input)
+            handler = handlers.get(call.name)
+            try:
+                if handler is None:
+                    raise ValueError(f"outil inconnu : {call.name}")
+                output = handler(dict(call.input))
+                results.append({"type": "tool_result", "tool_use_id": call.id,
+                                "content": _json.dumps(output, ensure_ascii=False, default=str)[:30000]})
+            except Exception as exc:  # renvoyé à Claude pour qu'il corrige son appel
+                results.append({"type": "tool_result", "tool_use_id": call.id, "is_error": True,
+                                "content": f"Erreur : {exc}"})
+        messages.append({"role": "user", "content": results})
+    raise LLMError(f"L'agent n'a pas terminé en {max_turns} tours.")
+
