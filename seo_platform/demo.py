@@ -90,7 +90,7 @@ class FakeEngine:
         return Answer(text, sources)
 
 
-DEMO_ENGINES = [FakeEngine("ChatGPT", 30), FakeEngine("Gemini", 15), FakeEngine("Perplexity", 45), FakeEngine("Claude", 25)]
+DEMO_ENGINES = [FakeEngine("ChatGPT", 30), FakeEngine("Gemini", 15), FakeEngine("Mistral", 45), FakeEngine("Claude", 25)]
 
 
 class FakeLLM:

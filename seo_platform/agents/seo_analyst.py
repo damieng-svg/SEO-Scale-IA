@@ -87,7 +87,7 @@ def report(ctx: Context, analysis: Analysis) -> AnalystReport:
         "## Tes analyses précédentes (hypothèses à faire évoluer)\n"
         + (json.dumps(previous, ensure_ascii=False) if previous else "Aucune : c'est ta première analyse."),
         "## Registre des rendez-vous\n" + json.dumps(leads.summary(ctx.db, ctx.today), ensure_ascii=False),
-        "## Visibilité dans les IA (relevé hebdomadaire ChatGPT / Gemini / Perplexity / Claude)\n"
+        "## Visibilité dans les IA (relevé hebdomadaire ChatGPT / Gemini / Mistral / Claude)\n"
         + json.dumps(ai_visibility.summary(ctx.db), ensure_ascii=False),
         "## Concurrents\n" + ", ".join(profile.get("concurrents") or []),
         ("## Veille hebdomadaire : OUI aujourd'hui\nUtilise la recherche web pour regarder ce qui apparaît "

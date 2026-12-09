@@ -11,7 +11,7 @@ from .db import Database, now_iso
 
 SOURCES = {
     "google": "Google (recherche)",
-    "ia": "IA (ChatGPT, Perplexity…)",
+    "ia": "IA (ChatGPT, Mistral…)",
     "reseau": "Bouche-à-oreille / réseau",
     "linkedin": "LinkedIn",
     "autre": "Autre",

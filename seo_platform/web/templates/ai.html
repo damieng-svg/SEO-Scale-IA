@@ -2,7 +2,7 @@
 {% block title %}Visibilité IA · SEO Scale IA{% endblock %}
 {% block content %}
 <h1>Visibilité dans les IA</h1>
-<p class="muted">Chaque semaine, le panel de questions ci-dessous est posé deux fois à ChatGPT, Gemini, Perplexity et Claude,
+<p class="muted">Chaque semaine, le panel de questions ci-dessous est posé deux fois à ChatGPT, Gemini, Mistral et Claude,
 recherche web activée. Baromètre de tendance : l'API n'est pas exactement l'application grand public, et les AI Overviews
 de Google n'ont pas d'API (Gemini + Google Search en est le substitut).</p>
 
@@ -37,7 +37,7 @@ de Google n'ont pas d'API (Gemini + Google Search en est le substitut).</p>
 {% else %}
 <div class="card">Aucun relevé pour l'instant. Il se fait au prochain passage des agents, puis une fois par semaine.
 Il interroge les IA dont la clé est configurée dans Railway : <code>OPENAI_API_KEY</code>, <code>GEMINI_API_KEY</code>,
-<code>PERPLEXITY_API_KEY</code> (Claude utilise déjà <code>ANTHROPIC_API_KEY</code>).</div>
+<code>MISTRAL_API_KEY</code> (Claude utilise déjà <code>ANTHROPIC_API_KEY</code>).</div>
 {% endif %}
 
 <h2>Panel de questions</h2>

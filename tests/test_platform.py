@@ -348,7 +348,7 @@ def test_ai_visibility_panel(env):
     summ = ai_visibility.summary(db)
     d = summ["dernier"]
     assert d["reponses"] == len(ai_visibility.DEFAULT_PROMPTS) * 2 * 4
-    assert set(d["par_ia"]) == {"ChatGPT", "Gemini", "Perplexity", "Claude"}
+    assert set(d["par_ia"]) == {"ChatGPT", "Gemini", "Mistral", "Claude"}
     assert d["sources_les_plus_citees"][0]["domaine"] in ("village-justice.com", "ourama.fr")
     run_once(with_engines())  # pas de nouveau relevé avant 7 jours
     assert ai_visibility.summary(db)["precedent"] is None

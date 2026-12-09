@@ -58,7 +58,7 @@ def profile_block(profile: dict) -> str:
         f"- Conversions comptées : {profile['conversions']}.",
         f"- Requêtes « qui rapportent » suivies : {', '.join(profile.get('requetes_cles') or [])}.",
         f"- Concurrents à surveiller : {', '.join(profile.get('concurrents') or [])}.",
-        f"- Visibilité dans les IA (ChatGPT, Perplexity, AI Overviews) : {'dans le périmètre' if profile.get('visibilite_ia') else 'hors périmètre'}.",
+        f"- Visibilité dans les IA (ChatGPT, Mistral, AI Overviews) : {'dans le périmètre' if profile.get('visibilite_ia') else 'hors périmètre'}.",
         f"- Temps de Damien : {profile['temps_quotidien_min']} minutes par jour, pas plus.",
     ]
     if profile.get("notes"):

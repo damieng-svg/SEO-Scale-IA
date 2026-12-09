@@ -35,7 +35,7 @@ analyse chaque matin. Un bon analyste évite au Director de courir après du bru
 ## Veille hebdomadaire (quand elle est demandée)
 - Regarde 2 ou 3 requêtes qui rapportent : qui apparaît, quels éléments occupent le haut de la page.
 - Visibilité IA : analyse le relevé hebdomadaire (panel de questions posé 2 fois à ChatGPT, Gemini,
-  Perplexity et Claude). Résume dans `visibilite_ia` : part de voix et évolution, IA où SEO Scale est absent,
+  Mistral et Claude). Résume dans `visibilite_ia` : part de voix et évolution, IA où SEO Scale est absent,
   concurrents qui dominent, et surtout les **sources que les IA citent** (ce sont les pages où SEO Scale
   doit apparaître). Un écart de moins de 10 points d'une semaine à l'autre est du bruit.
 - Précise que la recherche web donne une indication, pas une capture exacte de Google.

@@ -1,4 +1,4 @@
-"""Suivi de visibilité dans les IA : ChatGPT, Gemini, Perplexity, Claude.
+"""Suivi de visibilité dans les IA : ChatGPT, Gemini, Mistral (Le Chat), Claude.
 
 Chaque semaine, un panel de questions réalistes (comme un avocat les pose) est envoyé à chaque IA,
 recherche web activée, deux fois (les réponses varient). On mesure dans chaque réponse :
@@ -116,22 +116,31 @@ class GeminiEngine:
         return Answer(text, sources)
 
 
-class PerplexityEngine:
-    name = "Perplexity"
+class MistralEngine:
+    """Le Chat de Mistral : API Conversations avec l'outil de recherche web intégré."""
+    name = "Mistral"
 
-    def __init__(self, key: str, effort: str = "fast"):
-        self.key, self.effort = key, effort
+    def __init__(self, key: str, model: str):
+        self.key, self.model = key, model
 
     def ask(self, question: str) -> Answer:
-        data = _post("https://api.perplexity.ai/v1/agent", {"Authorization": f"Bearer {self.key}"},
-                     {"effort": self.effort, "input": question})
+        data = _post("https://api.mistral.ai/v1/conversations", {"Authorization": f"Bearer {self.key}"},
+                     {"inputs": question, "model": self.model, "tools": [{"type": "web_search"}],
+                      "stream": False, "store": False})
         text, sources = [], []
-        for item in data.get("output", []):
-            if item.get("type") == "message":
-                text += [c.get("text", "") for c in item.get("content", []) if c.get("type") == "output_text"]
-            elif item.get("type") == "search_results":
-                sources += [{"url": r.get("url", ""), "title": r.get("title", "")} for r in item.get("results", [])]
-        return Answer("\n".join(text), sources)
+        for entry in data.get("outputs", []):
+            if entry.get("type") != "message.output":
+                continue
+            content = entry.get("content")
+            if isinstance(content, str):
+                text.append(content)
+                continue
+            for chunk in content or []:
+                if chunk.get("type") == "text":
+                    text.append(chunk.get("text", ""))
+                elif chunk.get("type") == "tool_reference" and chunk.get("url"):
+                    sources.append({"url": chunk["url"], "title": chunk.get("title", "")})
+        return Answer("".join(text), sources)
 
 
 class ClaudeEngine:
@@ -168,8 +177,8 @@ def engines_from_env(settings=None) -> list[Engine]:
         out.append(OpenAIEngine(env["OPENAI_API_KEY"], env.get("OPENAI_MODEL", "gpt-6.2-sol")))
     if env.get("GEMINI_API_KEY"):
         out.append(GeminiEngine(env["GEMINI_API_KEY"], env.get("GEMINI_MODEL", "gemini-3.8-flash")))
-    if env.get("PERPLEXITY_API_KEY"):
-        out.append(PerplexityEngine(env["PERPLEXITY_API_KEY"], env.get("PERPLEXITY_EFFORT", "fast")))
+    if env.get("MISTRAL_API_KEY"):
+        out.append(MistralEngine(env["MISTRAL_API_KEY"], env.get("MISTRAL_MODEL", "mistral-medium-latest")))
     if env.get("ANTHROPIC_API_KEY"):
         out.append(ClaudeEngine(env.get("AI_CLAUDE_MODEL", "claude-sonnet-5-5")))
     return out
