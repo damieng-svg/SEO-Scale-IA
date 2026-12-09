@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Visibilité IA · SEO Scale IA{% endblock %}
+{% block content %}
+<h1>Visibilité dans les IA</h1>
+<p class="muted">Chaque semaine, le panel de questions ci-dessous est posé deux fois à ChatGPT, Gemini, Perplexity et Claude,
+recherche web activée. Baromètre de tendance : l'API n'est pas exactement l'application grand public, et les AI Overviews
+de Google n'ont pas d'API (Gemini + Google Search en est le substitut).</p>
+
+{% if s.disponible %}{% set d, p = s.dernier, s.precedent %}
+<div class="grid" style="margin:16px 0">
+  <div class="card kpi"><div class="v">{{ d.part_de_voix }} %</div><div class="l">part de voix (réponses citant SEO Scale)
+    {% if p %}<span class="delta {{ 'up' if d.part_de_voix >= p.part_de_voix else 'down' }}">{{ '%+d'|format(d.part_de_voix - p.part_de_voix) }} pts</span>{% endif %}</div></div>
+  <div class="card kpi"><div class="v">{{ d.lien_vers_le_site }} %</div><div class="l">réponses avec un lien vers le site</div></div>
+  <div class="card kpi"><div class="v">{{ d.rang_moyen_quand_cite or '—' }}</div><div class="l">rang moyen quand cité</div></div>
+  <div class="card kpi"><div class="v">{{ d.reponses }}</div><div class="l">réponses analysées le {{ d.jour }}{% if d.erreurs %} ({{ d.erreurs }} erreurs){% endif %}</div></div>
+</div>
+
+<div class="grid">
+  <div class="card"><strong>Par IA</strong><table>{% for k, v in d.par_ia.items() %}<tr><td>{{ k }}</td><td>{{ v }} %{% if p and p.par_ia.get(k) is not none %} <span class="muted">({{ p.par_ia[k] }} %)</span>{% endif %}</td></tr>{% endfor %}</table></div>
+  <div class="card"><strong>Par famille de questions</strong><table>{% for k, v in d.par_famille.items() %}<tr><td>{{ k }}</td><td>{{ v }} %</td></tr>{% endfor %}</table></div>
+  <div class="card"><strong>Concurrents cités</strong><table>{% for k, v in d.concurrents.items() %}<tr><td>{{ k }}</td><td>{{ v }} % des réponses</td></tr>{% else %}<tr><td class="muted">Aucun concurrent suivi n'est cité.</td></tr>{% endfor %}</table></div>
+</div>
+
+<h2>Sources sur lesquelles les IA s'appuient</h2>
+<div class="card"><p class="muted" style="margin-top:0">Les pages où SEO Scale doit apparaître pour être repris par les IA.</p>
+<table>{% for x in d.sources_les_plus_citees %}<tr><td>{{ x.domaine }}</td><td>{{ x.reponses }} réponses</td></tr>{% endfor %}</table></div>
+
+{% if d.extraits_ou_nous_sommes_cites %}<h2>Ce que les IA disent de SEO Scale</h2>
+<div class="card">{% for x in d.extraits_ou_nous_sommes_cites %}<p><span class="badge">{{ x.ia }}</span> <strong>{{ x.question }}</strong><br><span class="muted">… {{ x.extrait }} …</span></p>{% endfor %}</div>{% endif %}
+
+<h2>Détail par question</h2>
+<div class="card"><table>
+  <tr><th>Question</th>{% for e in engines %}<th>{{ e }}</th>{% endfor %}</tr>
+  {% for q, v in questions.items() %}<tr><td>{{ q }} <span class="muted">· {{ v.famille }}</span></td>
+    {% for e in engines %}{% set st = v.ia.get(e) %}<td>{% if st == 'cite' %}<span class="badge conforme">cité</span>{% elif st == 'erreur' %}<span class="badge a_corriger">erreur</span>{% elif st %}<span class="muted">absent</span>{% else %}—{% endif %}</td>{% endfor %}</tr>{% endfor %}
+</table></div>
+{% else %}
+<div class="card">Aucun relevé pour l'instant. Il se fait au prochain passage des agents, puis une fois par semaine.
+Il interroge les IA dont la clé est configurée dans Railway : <code>OPENAI_API_KEY</code>, <code>GEMINI_API_KEY</code>,
+<code>PERPLEXITY_API_KEY</code> (Claude utilise déjà <code>ANTHROPIC_API_KEY</code>).</div>
+{% endif %}
+
+<h2>Panel de questions</h2>
+{% if saved %}<div class="card" style="border-color:var(--ok)">Panel enregistré : il sera utilisé au prochain relevé.</div>{% endif %}
+<form method="post" action="/visibilite-ia" class="card">
+  <p class="muted" style="margin-top:0">Une question par ligne, au format « famille | question ». Formule-les comme un avocat les poserait.</p>
+  <textarea name="prompts" style="min-height:280px">{{ prompts }}</textarea>
+  <button class="btn" style="margin-top:10px">Enregistrer</button>
+</form>
+{% endblock %}

@@ -92,6 +92,10 @@ le plan trimestriel.
    Le **registre des rendez-vous** (tenu par Damien, source demandée pendant l'appel) t'est fourni : c'est
    ta mesure de résultat. Compare les analyses offertes du mois à l'objectif, et la part venue de Google ou
    d'une IA. S'il est vide, ne conclus rien sur le business et rappelle-le à Damien une fois par semaine au plus.
+   Le **relevé de visibilité IA** (ChatGPT, Gemini, Perplexity, Claude, chaque semaine) te donne la part
+   de voix de SEO Scale, les concurrents cités et les sources sur lesquelles les IA s'appuient : c'est ta
+   base pour les actions d'autorité et de contenu « citable ». Les agents Netlinking / RP n'existent pas
+   encore : propose ces actions à Damien sous forme de recommandation.
    GA4, les positions externes et les données de backlinks **ne sont pas encore connectés** : dis-le
    quand ils te manquent et propose comment les obtenir.
 2. **Analyse** : évolutions importantes, baisses, opportunités, pages à améliorer, problèmes techniques,

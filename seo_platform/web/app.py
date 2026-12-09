@@ -11,7 +11,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.templating import Jinja2Templates
 
-from .. import leads, publisher
+from .. import ai_visibility, leads, publisher
 from ..agents.base import load_prompt
 from ..config import Settings, load_settings
 from ..profile import get_profile, objectives, save_profile
@@ -258,6 +258,32 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
     def update_rendez_vous(rdv_id: int, statut: str = Form(...), user: str = Depends(auth)):
         leads.set_status(db, rdv_id, statut)
         return RedirectResponse("/rendez-vous", status_code=303)
+
+    @app.get("/visibilite-ia", response_class=HTMLResponse)
+    def ai_page(request: Request, user: str = Depends(auth)):
+        rows = ai_visibility.latest_rows(db)
+        questions: dict = {}
+        for r in rows:
+            q = questions.setdefault(r["question"], {"famille": r["famille"], "ia": {}})
+            cited = bool(r["score"] and r["score"]["cite"])
+            prev = q["ia"].get(r["engine"])
+            q["ia"][r["engine"]] = "erreur" if r["erreur"] and prev is None else (
+                "cite" if cited or prev == "cite" else "absent")
+        engines = sorted({r["engine"] for r in rows})
+        return TEMPLATES.TemplateResponse(request, "ai.html", {
+            "s": ai_visibility.summary(db), "questions": questions, "engines": engines,
+            "prompts": "\n".join(f"{f} | {q}" for f, q in ai_visibility.get_prompts(db)),
+            "saved": request.query_params.get("ok"),
+        })
+
+    @app.post("/visibilite-ia")
+    def save_ai_prompts(prompts: str = Form(...), user: str = Depends(auth)):
+        import json as _json
+
+        parsed = ai_visibility.parse_prompts(prompts)
+        if parsed:
+            db.set_kv(ai_visibility.PROMPTS_KEY, _json.dumps(parsed, ensure_ascii=False))
+        return RedirectResponse("/visibilite-ia?ok=1", status_code=303)
 
     @app.get("/agence", response_class=HTMLResponse)
     def agency(request: Request, user: str = Depends(auth)):

@@ -7,7 +7,7 @@ from datetime import date, timedelta
 
 from pydantic import BaseModel, Field
 
-from .. import impact, leads
+from .. import ai_visibility, impact, leads
 from ..db import REVISION, now_iso
 from ..profile import get_profile, objectives, profile_block
 from . import content_strategist, content_writer, seo_analyst, technical_seo
@@ -146,6 +146,8 @@ def investigate(ctx: Context, analysis, analyst_report) -> tuple[dict, list[dict
         "## Registre des rendez-vous (analyses offertes, source demandée par Damien)\n"
         + json.dumps(leads.summary(ctx.db, ctx.today, objectives(profile)["analyses_offertes_necessaires_par_mois"]),
                      ensure_ascii=False),
+        "## Visibilité dans les IA (dernier relevé hebdomadaire et précédent)\n"
+        + json.dumps(_ai_brief(ctx), ensure_ascii=False),
         "## Plan SEO trimestriel validé\n" + (plan or "Aucun plan validé pour l'instant : propose-en un "
                                              "(objectifs du trimestre, clusters prioritaires, feuille de route, "
                                              "indicateurs) dans `terminer_journee`."),
@@ -163,6 +165,16 @@ def investigate(ctx: Context, analysis, analyst_report) -> tuple[dict, list[dict
         finish_tool="terminer_journee", effort="high", web_search=bool(profile.get("visibilite_ia", True)),
     )
     return result, missions
+
+
+def _ai_brief(ctx: Context) -> dict:
+    s = ai_visibility.summary(ctx.db)
+    if not s.get("disponible"):
+        return {"disponible": False, "ia_connectees": [e.name for e in ctx.ai_engines]}
+    for k in ("dernier", "precedent"):
+        if s.get(k):
+            s[k] = {x: y for x, y in s[k].items() if x != "extraits_ou_nous_sommes_cites"}
+    return s
 
 
 def execute_missions(ctx: Context, missions: list[dict], analysis) -> list[int]:
@@ -216,7 +228,11 @@ def run_day(ctx: Context) -> dict:
     if measured:
         done.append(f"{len(measured)} mesure(s) d'impact à 14/28 jours")
 
-    # 3. Observer
+    # 3. Observer (dont le relevé hebdomadaire de visibilité dans les IA)
+    if ctx.ai_engines and get_profile(ctx.db).get("visibilite_ia", True) and ai_visibility.is_due(ctx.db, ctx.today):
+        if step("Visibilité IA", ai_visibility.run_panel, ctx.db, ctx.ai_engines, ctx.today,
+                get_profile(ctx.db).get("concurrents") or [], ctx.log):
+            done.append(f"Relevé de visibilité IA ({', '.join(e.name for e in ctx.ai_engines)})")
     analysis = step("SEO Analyst (collecte)", seo_analyst.collect, ctx)
     analyst_report = step("SEO Analyst (analyse)", seo_analyst.report, ctx, analysis) if analysis else None
 

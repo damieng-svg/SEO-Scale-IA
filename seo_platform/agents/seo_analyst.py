@@ -7,7 +7,7 @@ from __future__ import annotations
 import json
 from datetime import date, timedelta
 
-from .. import leads
+from .. import ai_visibility, leads
 from ..analysis import Analysis, analyze
 from ..profile import get_profile
 from ..sources.gsc import period
@@ -87,11 +87,13 @@ def report(ctx: Context, analysis: Analysis) -> AnalystReport:
         "## Tes analyses précédentes (hypothèses à faire évoluer)\n"
         + (json.dumps(previous, ensure_ascii=False) if previous else "Aucune : c'est ta première analyse."),
         "## Registre des rendez-vous\n" + json.dumps(leads.summary(ctx.db, ctx.today), ensure_ascii=False),
+        "## Visibilité dans les IA (relevé hebdomadaire ChatGPT / Gemini / Perplexity / Claude)\n"
+        + json.dumps(ai_visibility.summary(ctx.db), ensure_ascii=False),
         "## Concurrents\n" + ", ".join(profile.get("concurrents") or []),
-        ("## Veille hebdomadaire : OUI aujourd'hui\nUtilise la recherche web pour (1) regarder ce qui apparaît "
-         "sur 2 ou 3 requêtes qui rapportent (annonces, pack local, réponse IA, concurrents présents), (2) tester "
-         "la visibilité IA : qui est cité quand on demande quelle agence SEO choisir pour un cabinet d'avocats ? "
-         "Précise que la recherche web n'est pas une capture exacte de Google.")
+        ("## Veille hebdomadaire : OUI aujourd'hui\nUtilise la recherche web pour regarder ce qui apparaît "
+         "sur 2 ou 3 requêtes qui rapportent (annonces, pack local, réponse IA, concurrents présents). Pour la "
+         "visibilité IA, analyse le relevé hebdomadaire ci-dessus (part de voix, concurrents, sources citées par "
+         "les IA) ; s'il n'existe pas encore, fais un test rapide par recherche web. Précise que la recherche web n'est pas une capture exacte de Google.")
         if veille else "## Veille hebdomadaire : non aujourd'hui (pas de recherche web).",
         "Vérifie les anomalies importantes avec tes outils, puis appelle `rendre_analyse`.",
     ])

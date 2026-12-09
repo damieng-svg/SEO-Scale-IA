@@ -39,7 +39,7 @@ def main() -> None:
         return
 
     # demo
-    from .demo import FakeLLM, FakeSearchConsole, FakeSite
+    from .demo import DEMO_ENGINES, FakeLLM, FakeSearchConsole, FakeSite
     from .runner import build_context, run_once
 
     settings.database_path = "data/demo.db"
@@ -48,7 +48,8 @@ def main() -> None:
     db = Database(settings.database_path)
 
     def factory():
-        return build_context(settings, db, llm=FakeLLM(), gsc=FakeSearchConsole(), site=FakeSite())
+        return build_context(settings, db, llm=FakeLLM(), gsc=FakeSearchConsole(), site=FakeSite(),
+                             ai_engines=DEMO_ENGINES)
 
     if db.latest_run() is None:
         run_once(factory())

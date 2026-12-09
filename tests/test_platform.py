@@ -321,3 +321,39 @@ def test_rendez_vous_register_feeds_agents(env):
     run_once(factory())
     director_prompt = next(p for name, p in llm.calls if name == "run_agent")
     assert "Registre des rendez-vous" in director_prompt and "Droit de la famille" in director_prompt
+
+
+def test_ai_visibility_panel(env):
+    from seo_platform import ai_visibility
+    from seo_platform.ai_visibility import Answer, score_answer
+    from seo_platform.demo import DEMO_ENGINES
+
+    s = score_answer(Answer("Je recommande Ourama, puis SEO Scale (seo-avocat.fr).",
+                            [{"url": "https://vertexaisearch.cloud.google.com/x", "title": "village-justice.com"}]),
+                     ["Ourama", "Hendy"])
+    assert s["cite"] and s["rang"] == 2 and s["lien_site"] and s["concurrents"] == ["Ourama"]
+    assert s["domaines"] == ["village-justice.com"]
+    assert ai_visibility.parse_prompts("commerciale | Quelle agence ?\nSans famille") == [
+        ("commerciale", "Quelle agence ?"), ("autre", "Sans famille")]
+
+    settings, db, llm, factory = env
+
+    def with_engines():
+        ctx = factory()
+        ctx.ai_engines = DEMO_ENGINES
+        return ctx
+
+    result = run_once(with_engines())
+    assert any("visibilité IA" in d for d in result["done"]), result["errors"]
+    summ = ai_visibility.summary(db)
+    d = summ["dernier"]
+    assert d["reponses"] == len(ai_visibility.DEFAULT_PROMPTS) * 2 * 4
+    assert set(d["par_ia"]) == {"ChatGPT", "Gemini", "Perplexity", "Claude"}
+    assert d["sources_les_plus_citees"][0]["domaine"] in ("village-justice.com", "ourama.fr")
+    run_once(with_engines())  # pas de nouveau relevé avant 7 jours
+    assert ai_visibility.summary(db)["precedent"] is None
+    director_prompt = [p for name, p in llm.calls if name == "run_agent"][-1]
+    assert "part_de_voix" in director_prompt
+    client = TestClient(create_app(settings, db, context_factory=factory))
+    page = client.get("/visibilite-ia", auth=("damien", "pw"))
+    assert page.status_code == 200 and "Village" not in page.text and "village-justice.com" in page.text

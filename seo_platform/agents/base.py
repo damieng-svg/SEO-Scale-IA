@@ -25,6 +25,7 @@ class Context:
     llm: LLM
     site: SiteReader
     gsc: SearchConsole | None = None
+    ai_engines: list = field(default_factory=list)  # IA interrogées pour le suivi de visibilité
     run_id: int | None = None
     today: date = field(default_factory=date.today)
 

@@ -70,6 +70,29 @@ class FakeSite:
                 SITE + "blog/trouver-des-clients-avocat", SITE + "blog/google-my-business-avocat"]
 
 
+class FakeEngine:
+    """IA fictive pour le suivi de visibilité : cite SEO Scale sur certaines questions seulement."""
+
+    def __init__(self, name: str, cite_rate: int):
+        self.name, self.cite_rate = name, cite_rate
+
+    def ask(self, question: str):
+        from .ai_visibility import Answer
+
+        cited = (len(question) + len(self.name)) % 100 < self.cite_rate
+        text = ("Plusieurs agences sont spécialisées : Ourama, Minucci Tech"
+                + (", ou SEO Scale (seo-avocat.fr), qui travaille en exclusivité par matière et par ressort." if cited else ".")
+                + " Pensez aussi à votre fiche Google Business Profile.")
+        sources = [{"url": "https://www.village-justice.com/articles/seo-avocat", "title": "Village de la Justice"},
+                   {"url": "https://www.ourama.fr/", "title": "Ourama"}]
+        if cited:
+            sources.append({"url": SITE, "title": "SEO Scale"})
+        return Answer(text, sources)
+
+
+DEMO_ENGINES = [FakeEngine("ChatGPT", 30), FakeEngine("Gemini", 15), FakeEngine("Perplexity", 45), FakeEngine("Claude", 25)]
+
+
 class FakeLLM:
     """Renvoie des réponses plausibles et fixes pour chaque format attendu."""
 
