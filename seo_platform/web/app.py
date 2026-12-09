@@ -43,9 +43,9 @@ FICHES = {
                    "Toute mission a un critère de succès à 28 jours. Il ne publie rien et n'engage aucun budget.",
     },
     "seo_analyst": {
-        "quand": "Chaque matin, en premier. Veille web (résultats Google, concurrents, visibilité IA) une fois par semaine.",
-        "lit": "Search Console : vrais totaux du site, tendance sur 13 semaines, requêtes par famille d'intention, "
-               "requêtes qui rapportent (réglables dans « Agence & plan »). Il creuse lui-même avec ses outils.",
+        "quand": "Chaque matin un flash court (seulement ce qui a changé) ; une fois par semaine une analyse complète avec recherche web et lecture du relevé IA.",
+        "lit": "Search Console (vrais totaux, tendance 13 semaines, familles d'intention, requêtes qui rapportent), "
+               "actions appliquées et leur impact, registre des rendez-vous, relevé de visibilité IA. Il creuse avec ses outils.",
         "produit": "Des faits chiffrés avec un niveau de confiance, les anomalies qu'il a vérifiées, et des hypothèses "
                    "qu'il suit d'un jour à l'autre (confirmée, infirmée, en cours).",
         "toi": "Tu lis son encadré sur le tableau de bord. Le Director s'en sert pour décider.",

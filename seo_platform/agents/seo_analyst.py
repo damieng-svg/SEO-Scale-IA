@@ -7,7 +7,7 @@ from __future__ import annotations
 import json
 from datetime import date, timedelta
 
-from .. import ai_visibility, leads
+from .. import ai_visibility, impact, leads
 from ..analysis import Analysis, analyze
 from ..profile import get_profile
 from ..sources.gsc import period
@@ -74,36 +74,59 @@ def is_veille_day(ctx: Context) -> bool:
     return not last or date.fromisoformat(last) <= ctx.today - timedelta(days=7)
 
 
+AI_SEEN_KEY = "analyst_ai_seen"
+
+
+def _applied_actions(ctx: Context) -> list[dict]:
+    done = ctx.db.list_proposals(status="applied", limit=40)
+    return [{"date": (p.get("applied_at") or p.get("decided_at") or p["created_at"])[:10], "type": p["kind"],
+             "action": p["title"]} for p in done if p["kind"] in ("meta_update", "article_draft", "tech_fix")][:15]
+
+
 def report(ctx: Context, analysis: Analysis) -> AnalystReport:
+    """Flash quotidien économe, ou analyse hebdomadaire complète (recherche web, relevé IA)."""
     profile = get_profile(ctx.db)
-    veille = is_veille_day(ctx)
+    weekly = is_veille_day(ctx)
     data = analysis.to_dict()
     data.pop("top_queries", None)
-    previous = history(ctx)[:3]
+    if not weekly:  # le flash n'a pas besoin de tout le détail
+        for k in ("tendance_hebdo", "cannibalisation"):
+            data.pop(k, None)
+    previous = history(ctx)[:3 if weekly else 1]
+    ai = ai_visibility.summary(ctx.db)
+    ai_new = bool(ai.get("disponible")) and ctx.db.get_kv(AI_SEEN_KEY) != ai["dernier"]["jour"]
+    if ai.get("disponible") and not ai_new:
+        ai = {"disponible": True, "deja_commente": True, "jour": ai["dernier"]["jour"],
+              "part_de_voix": ai["dernier"]["part_de_voix"]}
     prompt = "\n\n".join([
         f"Nous sommes le {ctx.today.isoformat()}.",
+        ("## Mode : ANALYSE HEBDOMADAIRE (complète, recherche web disponible)\nRegarde la page de résultats de "
+         "2 ou 3 requêtes qui rapportent (annonces, pack local, réponse IA, concurrents) et vérifie s'il y a eu "
+         "une mise à jour de Google récemment. Précise que la recherche web n'est pas une capture exacte de Google.")
+        if weekly else "## Mode : FLASH QUOTIDIEN (court, seulement ce qui a changé, pas de recherche web)",
         "## Constats calculés (28 j vs 28 j précédents, totaux du site incluant les requêtes masquées par Google)\n"
         + json.dumps(data, ensure_ascii=False),
+        "## Actions appliquées sur le site et impact mesuré\n"
+        + json.dumps({"actions": _applied_actions(ctx), "impacts": impact.summary(ctx.db, limit=10)},
+                     ensure_ascii=False),
+        "## Registre des rendez-vous\n" + json.dumps(leads.summary(ctx.db, ctx.today), ensure_ascii=False),
+        "## Visibilité dans les IA (relevé hebdomadaire ChatGPT / Gemini / Mistral / Claude)"
+        + (" : NOUVEAU RELEVÉ, à analyser\n" if ai_new else "\n") + json.dumps(ai, ensure_ascii=False),
         "## Tes analyses précédentes (hypothèses à faire évoluer)\n"
         + (json.dumps(previous, ensure_ascii=False) if previous else "Aucune : c'est ta première analyse."),
-        "## Registre des rendez-vous\n" + json.dumps(leads.summary(ctx.db, ctx.today), ensure_ascii=False),
-        "## Visibilité dans les IA (relevé hebdomadaire ChatGPT / Gemini / Mistral / Claude)\n"
-        + json.dumps(ai_visibility.summary(ctx.db), ensure_ascii=False),
         "## Concurrents\n" + ", ".join(profile.get("concurrents") or []),
-        ("## Veille hebdomadaire : OUI aujourd'hui\nUtilise la recherche web pour regarder ce qui apparaît "
-         "sur 2 ou 3 requêtes qui rapportent (annonces, pack local, réponse IA, concurrents présents). Pour la "
-         "visibilité IA, analyse le relevé hebdomadaire ci-dessus (part de voix, concurrents, sources citées par "
-         "les IA) ; s'il n'existe pas encore, fais un test rapide par recherche web. Précise que la recherche web n'est pas une capture exacte de Google.")
-        if veille else "## Veille hebdomadaire : non aujourd'hui (pas de recherche web).",
         "Vérifie les anomalies importantes avec tes outils, puis appelle `rendre_analyse`.",
     ])
     result = ctx.llm.run_agent(
         system=ctx.system_prompt(AGENT), prompt=prompt, tools=[SEARCH_CONSOLE, LIRE_PAGE, FINISH],
         handlers={"search_console": search_console_handler(ctx), "lire_page": lire_page_handler(ctx)},
-        finish_tool="rendre_analyse", max_turns=15, effort="medium", web_search=veille,
+        finish_tool="rendre_analyse", max_turns=15 if weekly else 6, effort="medium" if weekly else "low",
+        web_search=weekly,
     )
     out = AnalystReport.model_validate(result)
-    if veille:
+    if weekly:
         ctx.db.set_kv(VEILLE_KEY, ctx.today.isoformat())
+    if ai_new:
+        ctx.db.set_kv(AI_SEEN_KEY, ai["dernier"]["jour"])
     _save(ctx, out)
     return out

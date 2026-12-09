@@ -77,7 +77,7 @@ def test_analyst_report_veille_and_memory(env):
     assert "seo_avocat" in {f["famille"] for f in db.latest_metrics()["familles"]}
     run_once(factory())
     second = [p for name, p in llm.calls if name == "run_agent:rendre_analyse"][-1]
-    assert "non aujourd'hui" in second and "Le title actuel" in second  # veille hebdo, hypothèses reprises
+    assert "FLASH QUOTIDIEN" in second and "Le title actuel" in second  # veille hebdo, hypothèses reprises
 
 
 def test_daily_run_creates_proposals_with_compliance(env):
