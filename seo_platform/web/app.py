@@ -255,8 +255,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
         return RedirectResponse("/rendez-vous", status_code=303)
 
     @app.post("/rendez-vous/{rdv_id}")
-    def update_rendez_vous(rdv_id: int, statut: str = Form(...), user: str = Depends(auth)):
-        leads.set_status(db, rdv_id, statut)
+    def update_rendez_vous(rdv_id: int, statut: str = Form(""), source: str = Form(""), user: str = Depends(auth)):
+        leads.set_status(db, rdv_id, statut or None, source or None)
         return RedirectResponse("/rendez-vous", status_code=303)
 
     @app.get("/visibilite-ia", response_class=HTMLResponse)

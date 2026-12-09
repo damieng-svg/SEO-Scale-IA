@@ -7,7 +7,7 @@ from datetime import date, timedelta
 
 from pydantic import BaseModel, Field
 
-from .. import ai_visibility, impact, leads
+from .. import ai_visibility, extras, impact, leads
 from ..db import REVISION, now_iso
 from ..profile import get_profile, objectives, profile_block
 from . import content_strategist, content_writer, seo_analyst, technical_seo
@@ -148,6 +148,8 @@ def investigate(ctx: Context, analysis, analyst_report) -> tuple[dict, list[dict
                      ensure_ascii=False),
         "## Visibilité dans les IA (dernier relevé hebdomadaire et précédent)\n"
         + json.dumps(_ai_brief(ctx), ensure_ascii=False),
+        "## GA4, Bing Webmaster, indexation Google (si connectés)\n"
+        + (json.dumps(extras.latest(ctx.db), ensure_ascii=False) if extras.latest(ctx.db) else "Non connectés."),
         "## Plan SEO trimestriel validé\n" + (plan or "Aucun plan validé pour l'instant : propose-en un "
                                              "(objectifs du trimestre, clusters prioritaires, feuille de route, "
                                              "indicateurs) dans `terminer_journee`."),
@@ -233,6 +235,8 @@ def run_day(ctx: Context) -> dict:
         if step("Visibilité IA", ai_visibility.run_panel, ctx.db, ctx.ai_engines, ctx.today,
                 get_profile(ctx.db).get("concurrents") or [], ctx.log):
             done.append(f"Relevé de visibilité IA ({', '.join(e.name for e in ctx.ai_engines)})")
+    done += step("GA4 / cal.com", extras.collect_daily, ctx) or []
+    done += step("Bing / indexation Google", extras.collect_weekly, ctx) or []
     analysis = step("SEO Analyst (collecte)", seo_analyst.collect, ctx)
     analyst_report = step("SEO Analyst (analyse)", seo_analyst.report, ctx, analysis) if analysis else None
 

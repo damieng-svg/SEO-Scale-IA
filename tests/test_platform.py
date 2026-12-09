@@ -357,3 +357,38 @@ def test_ai_visibility_panel(env):
     client = TestClient(create_app(settings, db, context_factory=factory))
     page = client.get("/visibilite-ia", auth=("damien", "pw"))
     assert page.status_code == 200 and "Village" not in page.text and "village-justice.com" in page.text
+
+
+def test_calcom_sync_and_weekly_extras(env):
+    from datetime import date as d
+
+    from seo_platform import extras, leads
+    from seo_platform.sources.bing import _date
+    from seo_platform.sources.calcom import sync
+
+    assert _date("/Date(1765238400000-0800)/") == d(2025, 12, 9)
+
+    class FakeCal:
+        def bookings(self, since):
+            return [{"uid": "a1", "start": "2026-12-01T10:00:00Z", "status": "accepted",
+                     "eventType": {"slug": "analyse-offerte"}, "metadata": {"page": "/blog/x"}},
+                    {"uid": "a2", "start": "2026-12-20T10:00:00Z", "status": "cancelled"}]
+
+    settings, db, llm, factory = env
+    assert sync(db, FakeCal(), d(2026, 12, 9)) == 1
+    assert sync(db, FakeCal(), d(2026, 12, 9)) == 0  # pas de doublon
+    r = leads.list_all(db)[0]
+    assert r["source"] == "inconnue" and r["statut"] == "faite" and "/blog/x" in r["note"]
+    client = TestClient(create_app(settings, db, context_factory=factory))
+    client.post(f"/rendez-vous/{r['id']}", data={"source": "google"}, auth=("damien", "pw"))
+    assert leads.list_all(db)[0]["source"] == "google"
+
+    class FakeBing:
+        def summary(self, today):
+            return {"28_jours": {"clics": 3, "impressions": 400}, "requetes": []}
+
+    ctx = factory()
+    ctx.bing = FakeBing()
+    assert extras.collect_weekly(ctx) == ["Relevé Bing Webmaster"]
+    assert extras.collect_weekly(ctx) == []  # une fois par semaine
+    assert extras.latest(db)["hebdomadaire"]["bing"]["28_jours"]["impressions"] == 400

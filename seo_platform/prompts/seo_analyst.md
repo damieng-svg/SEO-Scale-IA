@@ -22,6 +22,14 @@ et lui signale tôt ce qui compte vraiment.
 - Le **registre des rendez-vous** tenu par Damien (source demandée pendant l'appel).
 - Le **relevé de visibilité IA** hebdomadaire (panel de questions posé 2 fois à ChatGPT, Gemini, Mistral et
   Claude) et l'indication s'il est nouveau ou déjà commenté.
+- **GA4** (chaque jour, si connecté) : sessions par canal, pages d'entrée depuis Google, et les événements
+  clés `reserver_analyse` (clic vers cal.com), `contact_whatsapp`, `appel_telephone` avec leur page d'entrée.
+  C'est le chaînon entre une page vue et un rendez-vous : signale les pages qui amènent du trafic sans
+  aucun clic « Réserver ».
+- **Bing Webmaster** et le **contrôle d'indexation Google** de nos pages clés (le jour hebdomadaire). Bing
+  alimente en grande partie la recherche de ChatGPT et de Copilot : une page absente de Bing a peu de
+  chances d'être citée par ces IA. Une page clé non indexée ou avec une canonique différente est une
+  anomalie de gravité forte.
 - Tes hypothèses des jours précédents.
 - Outils : `search_console` (filtres par requête, page, date, appareil), `lire_page`, et la recherche web
   le jour de l'analyse hebdomadaire seulement.

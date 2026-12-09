@@ -26,7 +26,23 @@ def build_context(settings: Settings, db: Database, llm: LLM | None = None, gsc:
         site=site or HttpSiteReader(settings.site_url),
         gsc=gsc,
         ai_engines=ai_engines if ai_engines is not None else (engines_from_env() if llm is None else []),
+        **(_extra_sources(settings) if llm is None else {}),
     )
+
+
+def _extra_sources(settings: Settings) -> dict:
+    """Bing, cal.com et GA4 ne sont branchés que si leurs clés sont présentes (jamais dans les tests)."""
+    out: dict = {}
+    if settings.bing_api_key:
+        from .sources.bing import BingWebmaster
+        out["bing"] = BingWebmaster(settings.bing_api_key, settings.gsc_property)
+    if settings.calcom_api_key:
+        from .sources.calcom import CalCom
+        out["calcom"] = CalCom(settings.calcom_api_key)
+    if settings.ga4_property_id and settings.gsc_enabled:
+        from .sources.ga4 import GA4
+        out["ga4"] = GA4(settings.ga4_property_id, settings.gsc_credentials_json, settings.gsc_credentials_file)
+    return out
 
 
 def run_once(ctx: Context) -> dict | None:

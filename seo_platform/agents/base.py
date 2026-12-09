@@ -26,6 +26,9 @@ class Context:
     site: SiteReader
     gsc: SearchConsole | None = None
     ai_engines: list = field(default_factory=list)  # IA interrogées pour le suivi de visibilité
+    bing: object | None = None      # Bing Webmaster Tools
+    calcom: object | None = None    # réservations cal.com
+    ga4: object | None = None       # Google Analytics 4
     run_id: int | None = None
     today: date = field(default_factory=date.today)
 

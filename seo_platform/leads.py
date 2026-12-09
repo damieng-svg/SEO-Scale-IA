@@ -39,26 +39,37 @@ CREATE TABLE IF NOT EXISTS rendez_vous (
 def ensure_schema(db: Database) -> None:
     with db.tx() as c:
         c.executescript(SCHEMA)
+        cols = {r[1] for r in c.execute("PRAGMA table_info(rendez_vous)")}
+        if "ext_id" not in cols:
+            c.execute("ALTER TABLE rendez_vous ADD COLUMN ext_id TEXT")
+
+
+def has_external(db: Database, ext_id: str) -> bool:
+    ensure_schema(db)
+    return db._conn.execute("SELECT 1 FROM rendez_vous WHERE ext_id = ?", (ext_id,)).fetchone() is not None
 
 
 def add(db: Database, *, day: str, source: str, canal: str, matiere: str = "", ville: str = "",
-        statut: str = "a_venir", note: str = "") -> int:
+        statut: str = "a_venir", note: str = "", ext_id: str | None = None) -> int:
     ensure_schema(db)
     if source not in SOURCES or statut not in STATUTS:
         raise ValueError("source ou statut inconnu")
     with db.tx() as c:
         cur = c.execute(
-            "INSERT INTO rendez_vous (created_at, day, source, canal, matiere, ville, statut, note) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            (now_iso(), day, source, canal, matiere.strip(), ville.strip(), statut, note.strip()))
+            "INSERT INTO rendez_vous (created_at, day, source, canal, matiere, ville, statut, note, ext_id) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (now_iso(), day, source, canal, matiere.strip(), ville.strip(), statut, note.strip(), ext_id))
         return cur.lastrowid
 
 
-def set_status(db: Database, rdv_id: int, statut: str) -> None:
-    if statut not in STATUTS:
-        raise ValueError("statut inconnu")
+def set_status(db: Database, rdv_id: int, statut: str | None = None, source: str | None = None) -> None:
+    if statut and statut not in STATUTS or source and source not in SOURCES:
+        raise ValueError("statut ou source inconnu")
     with db.tx() as c:
-        c.execute("UPDATE rendez_vous SET statut = ? WHERE id = ?", (statut, rdv_id))
+        if statut:
+            c.execute("UPDATE rendez_vous SET statut = ? WHERE id = ?", (statut, rdv_id))
+        if source:
+            c.execute("UPDATE rendez_vous SET source = ? WHERE id = ?", (source, rdv_id))
 
 
 def list_all(db: Database, limit: int = 100) -> list[dict]:
@@ -79,6 +90,7 @@ def summary(db: Database, today: date, objectif_mensuel: int | None = None) -> d
             "dont_google_ou_ia": sum(r["source"] in ORGANIC for r in items),
             "signes": sum(r["statut"] == "signe" for r in items),
             "signes_google_ou_ia": sum(r["statut"] == "signe" and r["source"] in ORGANIC for r in items),
+            "source_a_completer": sum(r["source"] == "inconnue" for r in items),
             "par_source": {SOURCES[k]: n for k in SOURCES if (n := sum(r["source"] == k for r in items))},
         }
 

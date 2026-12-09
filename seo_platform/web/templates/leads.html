@@ -6,6 +6,7 @@
 mesure qui dit si le SEO rapporte : le Director et l'Analyst la lisent chaque matin. Pas de nom, la matière et la ville suffisent.</p>
 
 {% set m = s.mois_en_cours %}
+{% if s['90_jours'].source_a_completer %}<div class="card" style="border-left:4px solid var(--warn)">{{ s['90_jours'].source_a_completer }} rendez-vous importé(s) de cal.com sans source : indique d'où vient chaque cabinet dans le tableau ci-dessous.</div>{% endif %}
 <div class="grid" style="margin:16px 0">
   <div class="card kpi"><div class="v">{{ m.rendez_vous }}{% if m.objectif_analyses %}<span class="muted" style="font-size:18px"> / {{ m.objectif_analyses }}</span>{% endif %}</div><div class="l">analyses offertes ce mois-ci (objectif)</div></div>
   <div class="card kpi"><div class="v">{{ m.dont_google_ou_ia }}</div><div class="l">venues de Google ou d'une IA</div></div>
@@ -33,7 +34,7 @@ mesure qui dit si le SEO rapporte : le Director et l'Analyst la lisent chaque ma
 <table>
   <tr><th>Date</th><th>Source</th><th>Canal</th><th>Matière · ville</th><th>Note</th><th>Statut</th></tr>
   {% for r in rdv %}
-  <tr><td>{{ r.day }}</td><td>{{ sources.get(r.source, r.source) }}</td><td>{{ r.canal }}</td>
+  <tr><td>{{ r.day }}</td><td><form method="post" action="/rendez-vous/{{ r.id }}" style="margin:0"><select name="source" onchange="this.form.submit()" {% if r.source == 'inconnue' %}style="border:2px solid var(--warn)"{% endif %}>{% for k, v in sources.items() %}<option value="{{ k }}" {{ 'selected' if r.source == k }}>{{ v }}</option>{% endfor %}</select></form></td><td>{{ r.canal }}</td>
     <td>{{ r.matiere or '—' }}{% if r.ville %} · {{ r.ville }}{% endif %}</td><td class="muted">{{ r.note or '' }}</td>
     <td><form method="post" action="/rendez-vous/{{ r.id }}" style="margin:0"><select name="statut" onchange="this.form.submit()">{% for k, v in statuts.items() %}<option value="{{ k }}" {{ 'selected' if r.statut == k }}>{{ v }}</option>{% endfor %}</select></form></td></tr>
   {% endfor %}

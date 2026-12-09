@@ -74,3 +74,22 @@ class GoogleSearchConsole:
             if not batch or len(rows) >= row_limit or len(batch) < body["rowLimit"]:
                 return rows
             start_row += len(batch)
+
+
+def inspect_urls(gsc, site_url: str, urls: list[str]) -> list[dict]:
+    """Inspection d'URL (index Google) : statut d'indexation, canonique, dernière exploration."""
+    service = getattr(gsc, "service", None)
+    if service is None:
+        return []
+    out = []
+    for url in urls:
+        try:
+            res = service.urlInspection().index().inspect(
+                body={"inspectionUrl": url, "siteUrl": site_url, "languageCode": "fr-FR"}).execute()
+            idx = res.get("inspectionResult", {}).get("indexStatusResult", {})
+            out.append({"url": url, "verdict": idx.get("verdict"), "couverture": idx.get("coverageState"),
+                        "indexation": idx.get("indexingState"), "derniere_exploration": idx.get("lastCrawlTime"),
+                        "canonique_google": idx.get("googleCanonical"), "canonique_declaree": idx.get("userCanonical")})
+        except Exception as exc:  # une URL en erreur n'arrête pas les autres
+            out.append({"url": url, "erreur": str(exc)[:200]})
+    return out

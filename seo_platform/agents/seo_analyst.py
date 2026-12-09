@@ -7,7 +7,7 @@ from __future__ import annotations
 import json
 from datetime import date, timedelta
 
-from .. import ai_visibility, impact, leads
+from .. import ai_visibility, extras, impact, leads
 from ..analysis import Analysis, analyze
 from ..profile import get_profile
 from ..sources.gsc import period
@@ -83,6 +83,13 @@ def _applied_actions(ctx: Context) -> list[dict]:
              "action": p["title"]} for p in done if p["kind"] in ("meta_update", "article_draft", "tech_fix")][:15]
 
 
+def _extras_for(ctx: Context, weekly: bool) -> dict:
+    data = extras.latest(ctx.db)
+    if not weekly:
+        data.pop("hebdomadaire", None)
+    return data or {"connecte": False}
+
+
 def report(ctx: Context, analysis: Analysis) -> AnalystReport:
     """Flash quotidien économe, ou analyse hebdomadaire complète (recherche web, relevé IA)."""
     profile = get_profile(ctx.db)
@@ -109,6 +116,8 @@ def report(ctx: Context, analysis: Analysis) -> AnalystReport:
         "## Actions appliquées sur le site et impact mesuré\n"
         + json.dumps({"actions": _applied_actions(ctx), "impacts": impact.summary(ctx.db, limit=10)},
                      ensure_ascii=False),
+        "## GA4 (quotidien) et, si nouveau cette semaine, Bing Webmaster + indexation Google\n"
+        + json.dumps(_extras_for(ctx, weekly), ensure_ascii=False),
         "## Registre des rendez-vous\n" + json.dumps(leads.summary(ctx.db, ctx.today), ensure_ascii=False),
         "## Visibilité dans les IA (relevé hebdomadaire ChatGPT / Gemini / Mistral / Claude)"
         + (" : NOUVEAU RELEVÉ, à analyser\n" if ai_new else "\n") + json.dumps(ai, ensure_ascii=False),
