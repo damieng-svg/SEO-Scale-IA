@@ -61,6 +61,9 @@ La démo utilise des données fictives (faux Claude, fausse Search Console).
 4. **Webflow** (facultatif au début) : Site settings → Apps & integrations → API access → token avec
    les droits *Pages* et *CMS* en lecture/écriture → `WEBFLOW_TOKEN`, `WEBFLOW_SITE_ID`,
    `WEBFLOW_BLOG_COLLECTION_ID`. Sans Webflow, les validations sont à reporter à la main.
+   Le blog actuel est en pages statiques : les titles/metas sont modifiés automatiquement, mais le corps
+   d'un article validé est à coller à la main (bouton « HTML à copier »). Passer le blog en collection CMS
+   permettrait aux agents de créer les articles en brouillon directement.
 5. **Hébergement** : par exemple Railway (offre Hobby) avec le `Dockerfile` et un volume monté sur `/data`.
    Renseigner les variables, dont `DASHBOARD_PASSWORD` et `RUN_TOKEN` (deux longues chaînes aléatoires).
 6. **Réveil quotidien** : dans GitHub → Settings → Secrets → Actions, ajouter `APP_URL`

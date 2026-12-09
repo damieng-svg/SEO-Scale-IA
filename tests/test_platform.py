@@ -139,3 +139,16 @@ def test_publisher_webflow_meta_and_article(env):
     post = [c for c in calls if c[0] == "POST"][-1]
     assert b'"isDraft":true' in post[2].replace(b" ", b"")
     assert b"referencement-avocat-maj-" in post[2]  # l'article en ligne n'est pas écrasé
+
+
+def test_article_on_static_blog_is_manual(env):
+    settings, db, llm, factory = env
+    settings.webflow_token = "t"  # Webflow connecté mais sans collection CMS
+    run_once(factory())
+    brief = db.list_proposals(status="pending", kind="content_brief")[-1]
+    db.decide(brief["id"], "approve")
+    run_once(factory())
+    art = db.list_proposals(status="pending", kind="article_draft")[0]
+    msg = publisher.apply(db, settings, db.decide(art["id"], "approve"))
+    assert "copie le HTML" in msg
+    assert db.get_proposal(art["id"])["status"] == "applied"

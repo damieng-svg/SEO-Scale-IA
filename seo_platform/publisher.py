@@ -29,6 +29,12 @@ def apply(db: Database, settings: Settings, proposal: dict, webflow: Webflow | N
     if kind not in ("meta_update", "article_draft"):
         return "Aucune action automatique pour ce type."
 
+    if kind == "article_draft" and not settings.webflow_blog_collection_id:
+        # Blog en pages statiques : l'API Webflow ne permet pas d'écrire le contenu d'une page.
+        msg = ("Article validé. Ton blog est en pages statiques : copie le HTML (bouton ci-dessus) "
+               "dans une nouvelle page du dossier /blog de Webflow.")
+        db.set_status(proposal["id"], APPLIED, applied_at=now_iso(), apply_result=msg)
+        return msg
     if webflow is None and settings.webflow_enabled:
         webflow = Webflow(settings.webflow_token, settings.webflow_site_id)
     if webflow is None:

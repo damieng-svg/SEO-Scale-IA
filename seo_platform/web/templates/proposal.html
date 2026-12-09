@@ -43,6 +43,9 @@
      <strong>Slug :</strong> /blog/{{ d.slug }}</p>
   <p><em>{{ d.chapo }}</em></p>
   <iframe class="article" sandbox srcdoc="<html><body style='font-family:Georgia,serif;max-width:720px;margin:24px auto;padding:0 16px;line-height:1.6'><h1>{{ d.titre_h1 }}</h1>{{ d.corps_html }}{% if d.faq %}<h2>Questions fréquentes</h2>{% for q in d.faq %}<h3>{{ q.question }}</h3><p>{{ q.reponse }}</p>{% endfor %}{% endif %}</body></html>"></iframe>
+  <details style="margin-top:10px"><summary>HTML à copier dans Webflow</summary>
+    <textarea readonly onclick="this.select()" style="min-height:160px;font-family:ui-monospace,Menlo,monospace;font-size:12px">{{ d.corps_html }}{% if d.faq %}<h2>Questions fréquentes</h2>{% for q in d.faq %}<h3>{{ q.question }}</h3><p>{{ q.reponse }}</p>{% endfor %}{% endif %}</textarea>
+  </details>
   {% if d.points_a_verifier %}<p><strong>Points à vérifier par toi :</strong></p><ul class="tight">{% for x in d.points_a_verifier %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
   {% if d.sources %}<p><strong>Sources citées :</strong></p><ul class="tight">{% for x in d.sources %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
 </div>
