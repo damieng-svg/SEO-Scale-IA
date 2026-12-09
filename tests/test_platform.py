@@ -303,3 +303,21 @@ def test_agency_profile_page(env):
     prof = get_profile(db)
     assert prof["creneaux_pris"] == ["Droit pénal — Paris"] and prof["taux_conversion"] == 0.25
     assert objectives(prof)["analyses_offertes_necessaires_par_mois"] == 16
+
+
+def test_rendez_vous_register_feeds_agents(env):
+    settings, db, llm, factory = env
+    client = TestClient(create_app(settings, db, context_factory=factory))
+    auth = ("damien", "pw")
+    today = date.today().isoformat()
+    r = client.post("/rendez-vous", data={"day": today, "source": "google", "canal": "cal.com",
+                                         "matiere": "Droit de la famille", "ville": "Lyon", "statut": "faite"}, auth=auth)
+    assert r.status_code == 200 and "Droit de la famille" in r.text
+    client.post("/rendez-vous", data={"day": today, "source": "reseau", "canal": "Téléphone"}, auth=auth)
+    client.post("/rendez-vous/1", data={"statut": "signe"}, auth=auth)
+    from seo_platform import leads
+    s = leads.summary(db, date.today(), 9)
+    assert s["mois_en_cours"]["rendez_vous"] == 2 and s["mois_en_cours"]["signes_google_ou_ia"] == 1
+    run_once(factory())
+    director_prompt = next(p for name, p in llm.calls if name == "run_agent")
+    assert "Registre des rendez-vous" in director_prompt and "Droit de la famille" in director_prompt

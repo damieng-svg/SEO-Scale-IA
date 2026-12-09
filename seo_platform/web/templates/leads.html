@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Rendez-vous · SEO Scale IA{% endblock %}
+{% block content %}
+<h1>Rendez-vous</h1>
+<p class="muted">Note chaque analyse offerte et d'où vient le cabinet (demande-le pendant l'appel). C'est la seule
+mesure qui dit si le SEO rapporte : le Director et l'Analyst la lisent chaque matin. Pas de nom, la matière et la ville suffisent.</p>
+
+{% set m = s.mois_en_cours %}
+<div class="grid" style="margin:16px 0">
+  <div class="card kpi"><div class="v">{{ m.rendez_vous }}{% if m.objectif_analyses %}<span class="muted" style="font-size:18px"> / {{ m.objectif_analyses }}</span>{% endif %}</div><div class="l">analyses offertes ce mois-ci (objectif)</div></div>
+  <div class="card kpi"><div class="v">{{ m.dont_google_ou_ia }}</div><div class="l">venues de Google ou d'une IA</div></div>
+  <div class="card kpi"><div class="v">{{ m.signes }}</div><div class="l">signées ce mois-ci</div></div>
+  <div class="card kpi"><div class="v">{{ s['90_jours'].signes_google_ou_ia }}</div><div class="l">signatures SEO / IA (90 j)</div></div>
+</div>
+
+<form method="post" action="/rendez-vous" class="card">
+  <strong>Nouveau rendez-vous</strong>
+  <div class="grid" style="margin-top:10px">
+    <label>Date<br><input type="date" name="day" value="{{ today }}" required style="width:100%;padding:8px"></label>
+    <label>Comment nous a-t-il connus ?<br><select name="source" required style="width:100%;padding:8px">{% for k, v in sources.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
+    <label>Canal<br><select name="canal" style="width:100%;padding:8px">{% for c in canaux %}<option>{{ c }}</option>{% endfor %}</select></label>
+    <label>Matière<br><input name="matiere" placeholder="Droit de la famille" style="width:100%;padding:8px"></label>
+    <label>Ville / ressort<br><input name="ville" placeholder="Lyon" style="width:100%;padding:8px"></label>
+    <label>Statut<br><select name="statut" style="width:100%;padding:8px">{% for k, v in statuts.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
+  </div>
+  <p><label>Note (requête tapée, page vue, objection…)<br><input name="note" style="width:100%;padding:8px"></label></p>
+  <button class="btn">Ajouter</button>
+</form>
+
+<h2>Historique</h2>
+<div class="card">
+{% if rdv %}
+<table>
+  <tr><th>Date</th><th>Source</th><th>Canal</th><th>Matière · ville</th><th>Note</th><th>Statut</th></tr>
+  {% for r in rdv %}
+  <tr><td>{{ r.day }}</td><td>{{ sources.get(r.source, r.source) }}</td><td>{{ r.canal }}</td>
+    <td>{{ r.matiere or '—' }}{% if r.ville %} · {{ r.ville }}{% endif %}</td><td class="muted">{{ r.note or '' }}</td>
+    <td><form method="post" action="/rendez-vous/{{ r.id }}" style="margin:0"><select name="statut" onchange="this.form.submit()">{% for k, v in statuts.items() %}<option value="{{ k }}" {{ 'selected' if r.statut == k }}>{{ v }}</option>{% endfor %}</select></form></td></tr>
+  {% endfor %}
+</table>
+{% else %}<p class="muted" style="margin:0">Aucun rendez-vous noté pour l'instant.</p>{% endif %}
+</div>
+{% endblock %}

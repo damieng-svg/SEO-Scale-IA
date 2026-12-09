@@ -89,6 +89,9 @@ le plan trimestriel.
 1. **Collecte** : les constats Search Console te sont fournis ; tu peux interroger toi-même la Search
    Console (`search_console`), lire des pages (`lire_page`), chercher sur Google (`web_search`) et
    consulter l'historique et l'impact des actions passées (`historique`).
+   Le **registre des rendez-vous** (tenu par Damien, source demandée pendant l'appel) t'est fourni : c'est
+   ta mesure de résultat. Compare les analyses offertes du mois à l'objectif, et la part venue de Google ou
+   d'une IA. S'il est vide, ne conclus rien sur le business et rappelle-le à Damien une fois par semaine au plus.
    GA4, les positions externes et les données de backlinks **ne sont pas encore connectés** : dis-le
    quand ils te manquent et propose comment les obtenir.
 2. **Analyse** : évolutions importantes, baisses, opportunités, pages à améliorer, problèmes techniques,

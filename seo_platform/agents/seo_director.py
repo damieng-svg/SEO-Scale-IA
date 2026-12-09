@@ -7,7 +7,7 @@ from datetime import date, timedelta
 
 from pydantic import BaseModel, Field
 
-from .. import impact
+from .. import impact, leads
 from ..db import REVISION, now_iso
 from ..profile import get_profile, objectives, profile_block
 from . import content_strategist, content_writer, seo_analyst, technical_seo
@@ -143,6 +143,9 @@ def investigate(ctx: Context, analysis, analyst_report) -> tuple[dict, list[dict
     prompt = "\n\n".join([
         f"Nous sommes le {ctx.today.isoformat()} (jour {ctx.today.isoweekday()} de la semaine, 1 = lundi).",
         profile_block(profile),
+        "## Registre des rendez-vous (analyses offertes, source demandée par Damien)\n"
+        + json.dumps(leads.summary(ctx.db, ctx.today, objectives(profile)["analyses_offertes_necessaires_par_mois"]),
+                     ensure_ascii=False),
         "## Plan SEO trimestriel validé\n" + (plan or "Aucun plan validé pour l'instant : propose-en un "
                                              "(objectifs du trimestre, clusters prioritaires, feuille de route, "
                                              "indicateurs) dans `terminer_journee`."),
@@ -245,6 +248,7 @@ def run_day(ctx: Context) -> dict:
     material = {
         "date": ctx.today.isoformat(),
         "objectifs": objectives(get_profile(ctx.db)),
+        "rendez_vous": leads.summary(ctx.db, ctx.today),
         "travail_effectue": done,
         "erreurs_techniques": errors,
         "diagnostic_du_director": diagnostic,

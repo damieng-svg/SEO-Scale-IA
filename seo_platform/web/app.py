@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import secrets
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 import threading
 from pathlib import Path
 
@@ -11,7 +11,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.templating import Jinja2Templates
 
-from .. import publisher
+from .. import leads, publisher
 from ..agents.base import load_prompt
 from ..config import Settings, load_settings
 from ..profile import get_profile, objectives, save_profile
@@ -235,6 +235,29 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
         else:
             db.set_kv(f"prompt:{agent}", prompt.replace("\r\n", "\n"))
         return RedirectResponse(f"/equipe/{agent}?ok=1", status_code=303)
+
+    @app.get("/rendez-vous", response_class=HTMLResponse)
+    def rendez_vous(request: Request, user: str = Depends(auth)):
+        prof = get_profile(db)
+        today = date.today()
+        return TEMPLATES.TemplateResponse(request, "leads.html", {
+            "rdv": leads.list_all(db), "sources": leads.SOURCES, "canaux": leads.CANAUX, "statuts": leads.STATUTS,
+            "s": leads.summary(db, today, objectives(prof)["analyses_offertes_necessaires_par_mois"]),
+            "today": today.isoformat(),
+        })
+
+    @app.post("/rendez-vous")
+    def add_rendez_vous(
+        day: str = Form(...), source: str = Form(...), canal: str = Form("cal.com"), matiere: str = Form(""),
+        ville: str = Form(""), statut: str = Form("a_venir"), note: str = Form(""), user: str = Depends(auth),
+    ):
+        leads.add(db, day=day, source=source, canal=canal, matiere=matiere, ville=ville, statut=statut, note=note)
+        return RedirectResponse("/rendez-vous", status_code=303)
+
+    @app.post("/rendez-vous/{rdv_id}")
+    def update_rendez_vous(rdv_id: int, statut: str = Form(...), user: str = Depends(auth)):
+        leads.set_status(db, rdv_id, statut)
+        return RedirectResponse("/rendez-vous", status_code=303)
 
     @app.get("/agence", response_class=HTMLResponse)
     def agency(request: Request, user: str = Depends(auth)):
