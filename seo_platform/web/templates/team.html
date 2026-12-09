@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Ton équipe</h1>
+<p class="muted">Chaque agent lit le guide éditorial et tes derniers retours avant de travailler.</p>
+<div class="grid">
+{% for key, name, role in agents %}
+  {% set s = stats.get(key, {}) %}
+  <div class="card">
+    <strong>{{ name }}</strong>
+    <p class="muted" style="margin:6px 0 10px">{{ role }}</p>
+    {% if s.total %}<span class="badge">{{ s.total }} propositions</span><span class="badge conforme">{{ s.approved }} validées</span><span class="badge bloquant">{{ s.rejected }} refusées</span>{% endif %}
+  </div>
+{% endfor %}
+</div>
+<h2>Tes derniers retours (mémoire des agents)</h2>
+<div class="card">
+<table>
+{% for f in feedback %}
+  <tr><td class="muted">{{ f.created_at[:10] }}</td><td>{{ agent_names.get(f.agent, f.agent) }}</td><td>{{ f.title }}</td><td>« {{ f.comment }} »</td></tr>
+{% else %}<tr><td class="muted">Pas encore de retour.</td></tr>{% endfor %}
+</table>
+</div>
+{% endblock %}

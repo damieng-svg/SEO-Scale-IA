@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Guide éditorial</h1>
+<p class="muted">Tous les agents lisent ce texte avant chaque tâche. Écris-y tes règles durables : ton, sujets interdits, formulations à éviter, priorités.</p>
+{% if saved %}<div class="card" style="border-color:var(--ok)">Guide enregistré.</div>{% endif %}
+<form method="post" action="/guide" class="card">
+  <textarea name="guide" style="min-height:420px;font-family:ui-monospace,Menlo,monospace;font-size:14px">{{ guide }}</textarea>
+  <div style="margin-top:12px"><button class="btn">Enregistrer</button></div>
+</form>
+{% endblock %}

@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% block title %}{{ p.title }} · SEO Scale IA{% endblock %}
+{% block content %}
+{% set d = p.payload %}
+<a href="/" class="muted">← Tableau de bord</a>
+<h1 style="margin-top:8px">{{ p.title }}</h1>
+<div class="muted">
+  <span class="badge">{{ kind_labels.get(p.kind, p.kind) }}</span>
+  {{ agent_names.get(p.agent, p.agent) }} · {{ p.created_at[:16].replace('T', ' ') }} UTC ·
+  <strong>{{ status_labels.get(p.status, p.status) }}</strong>
+</div>
+<p>{{ p.summary }}</p>
+
+{% if p.kind == "meta_update" %}
+<div class="card">
+  <div class="muted">Page : <a href="{{ d.url }}" target="_blank" rel="noopener">{{ d.url }}</a> · requête cible : <strong>{{ d.requete_cible }}</strong></div>
+  <div class="diff" style="margin-top:12px">
+    <div><div class="muted">Actuel</div><p><strong>{{ d.ancien_title }}</strong></p><p>{{ d.ancienne_meta }}</p></div>
+    <div><div class="muted">Proposé</div><p><strong>{{ d.title }}</strong> <span class="muted">({{ d.title|length }} car.)</span></p><p>{{ d.meta_description }} <span class="muted">({{ d.meta_description|length }} car.)</span></p></div>
+  </div>
+  {% for a in d.alertes_longueur %}<p class="delta down">⚠ {{ a }}</p>{% endfor %}
+  <p><strong>Pourquoi :</strong> {{ d.justification }}</p>
+  {% if d.donnees %}<p class="muted">GSC 28 j : {{ d.donnees.clicks }} clics, {{ d.donnees.impressions }} impressions, CTR {{ '%.1f'|format(d.donnees.ctr * 100) }} %, position {{ d.donnees.position }}</p>{% endif %}
+</div>
+
+{% elif p.kind == "content_brief" %}
+<div class="card">
+  <p><strong>Mot-clé principal :</strong> {{ d.mot_cle_principal }} · <strong>priorité :</strong> {{ d.priorite }}</p>
+  <p><strong>Mots-clés secondaires :</strong> {{ d.mots_cles_secondaires|join(', ') }}</p>
+  {% if d.url_existante %}<p><strong>Page à mettre à jour :</strong> <a href="{{ d.url_existante }}" target="_blank" rel="noopener">{{ d.url_existante }}</a></p>{% endif %}
+  <p><strong>Intention :</strong> {{ d.intention }}</p>
+  <p><strong>Angle :</strong> {{ d.angle }}</p>
+  <strong>Plan proposé</strong><ul class="tight">{% for h in d.plan %}<li>{{ h }}</li>{% endfor %}</ul>
+  <strong>Maillage interne</strong><ul class="tight">{% for l in d.maillage_interne %}<li>{{ l }}</li>{% endfor %}</ul>
+  <p><strong>Pourquoi maintenant :</strong> {{ d.justification }}</p>
+  <p class="muted">Si tu valides, le Content Writer rédige l'article au prochain passage des agents.</p>
+</div>
+
+{% elif p.kind == "article_draft" %}
+<div class="card">
+  <p><strong>Meta title :</strong> {{ d.meta_title }} <span class="muted">({{ d.meta_title|length }} car.)</span><br>
+     <strong>Meta description :</strong> {{ d.meta_description }} <span class="muted">({{ d.meta_description|length }} car.)</span><br>
+     <strong>Slug :</strong> /blog/{{ d.slug }}</p>
+  <p><em>{{ d.chapo }}</em></p>
+  <iframe class="article" sandbox srcdoc="<html><body style='font-family:Georgia,serif;max-width:720px;margin:24px auto;padding:0 16px;line-height:1.6'><h1>{{ d.titre_h1 }}</h1>{{ d.corps_html }}{% if d.faq %}<h2>Questions fréquentes</h2>{% for q in d.faq %}<h3>{{ q.question }}</h3><p>{{ q.reponse }}</p>{% endfor %}{% endif %}</body></html>"></iframe>
+  {% if d.points_a_verifier %}<p><strong>Points à vérifier par toi :</strong></p><ul class="tight">{% for x in d.points_a_verifier %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+  {% if d.sources %}<p><strong>Sources citées :</strong></p><ul class="tight">{% for x in d.sources %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+</div>
+
+{% elif p.kind == "tech_fix" %}
+<div class="card">
+  <p><strong>Page :</strong> <a href="{{ d.url }}" target="_blank" rel="noopener">{{ d.url }}</a> · gravité {{ d.gravite }}</p>
+  <p><strong>Problème :</strong> {{ d.probleme }}</p>
+  <p><strong>Correction :</strong> {{ d.correction }}</p>
+</div>
+{% endif %}
+
+{% if p.compliance %}
+<h2>Contrôle du Legal Reviewer <span class="badge {{ p.compliance.verdict }}">{{ p.compliance.verdict.replace('_', ' ') }}</span></h2>
+<div class="card">
+  <p style="margin-top:0">{{ p.compliance.synthese }}</p>
+  {% if p.compliance.problemes %}
+  <table>
+    <tr><th>Extrait</th><th>Règle</th><th>Correction proposée</th></tr>
+    {% for i in p.compliance.problemes %}
+    <tr><td><span class="badge {{ 'bloquant' if i.gravite == 'bloquant' else 'a_corriger' if i.gravite == 'a_corriger' else '' }}">{{ i.gravite.replace('_', ' ') }}</span><br>« {{ i.extrait }} »</td><td>{{ i.regle }}<br><span class="muted">{{ i.explication }}</span></td><td>{{ i.correction_proposee }}</td></tr>
+    {% endfor %}
+  </table>
+  {% endif %}
+</div>
+{% endif %}
+
+{% if parent and parent.status == "superseded" and parent.feedback %}
+<div class="card muted">Version corrigée suite à ton retour : « {{ parent.feedback }} »</div>
+{% endif %}
+
+{% if p.status == "pending" %}
+<h2>Ta décision</h2>
+<form class="card" method="post" action="/p/{{ p.id }}/decision">
+  <textarea name="comment" placeholder="Ton retour (obligatoire pour demander une correction, utile dans tous les cas : les agents s'en servent pour s'améliorer)"></textarea>
+  <div style="display:flex;gap:10px;margin-top:12px;flex-wrap:wrap">
+    <button class="btn ok" name="verdict" value="approve">Valider</button>
+    <button class="btn warn" name="verdict" value="revise">Demander une correction</button>
+    <button class="btn bad" name="verdict" value="reject">Refuser</button>
+  </div>
+</form>
+{% else %}
+<div class="card">
+  <strong>{{ status_labels.get(p.status, p.status) }}</strong>{% if p.feedback %} · ton retour : « {{ p.feedback }} »{% endif %}
+  {% if p.apply_result %}<p>{{ p.apply_result }}</p>{% endif %}
+  {% if p.status == "apply_failed" %}<form method="post" action="/p/{{ p.id }}/retry"><button class="btn">Réessayer</button></form>{% endif %}
+</div>
+{% endif %}
+{% endblock %}

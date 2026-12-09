@@ -1,0 +1,63 @@
+"""Lecture des pages publiques du site (title, meta description, H1, sitemap)."""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from html import unescape
+from typing import Protocol
+
+import httpx
+
+UA = "Mozilla/5.0 (compatible; SEOScaleIA/1.0)"
+
+
+@dataclass
+class PageInfo:
+    url: str
+    title: str
+    meta_description: str
+    h1: str
+    word_count: int
+
+
+class SiteReader(Protocol):
+    def page(self, url: str) -> PageInfo | None: ...
+    def sitemap_urls(self) -> list[str]: ...
+
+
+def _first(pattern: str, html: str) -> str:
+    m = re.search(pattern, html, re.I | re.S)
+    return unescape(re.sub(r"<[^>]+>", "", m.group(1))).strip() if m else ""
+
+
+def parse_page(url: str, html: str) -> PageInfo:
+    title = _first(r"<title[^>]*>(.*?)</title>", html)
+    meta = _first(r'<meta[^>]+name=["\']description["\'][^>]+content=["\']([^"\']*)', html) or _first(
+        r'<meta[^>]+content=["\']([^"\']*)["\'][^>]+name=["\']description["\']', html
+    )
+    h1 = _first(r"<h1[^>]*>(.*?)</h1>", html)
+    body = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", html, flags=re.I | re.S)
+    text = re.sub(r"<[^>]+>", " ", body)
+    return PageInfo(url, title, meta, h1, len(text.split()))
+
+
+class HttpSiteReader:
+    def __init__(self, site_url: str, timeout: float = 20.0):
+        self.site_url = site_url.rstrip("/") + "/"
+        self.http = httpx.Client(timeout=timeout, headers={"User-Agent": UA}, follow_redirects=True)
+
+    def page(self, url: str) -> PageInfo | None:
+        try:
+            r = self.http.get(url)
+            r.raise_for_status()
+        except httpx.HTTPError:
+            return None
+        return parse_page(url, r.text)
+
+    def sitemap_urls(self) -> list[str]:
+        try:
+            r = self.http.get(self.site_url + "sitemap.xml")
+            r.raise_for_status()
+        except httpx.HTTPError:
+            return []
+        return re.findall(r"<loc>\s*(.*?)\s*</loc>", r.text)

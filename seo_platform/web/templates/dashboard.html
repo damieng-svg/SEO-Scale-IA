@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block content %}
+{% set brief = run.brief.director if run and run.brief else None %}
+{% if run and run.brief and run.brief.get('demo') %}<div class="demo">Données de démonstration : rien de tout cela ne vient encore de ta Search Console.</div>{% endif %}
+
+<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap">
+  <div>
+    <h1>{{ brief.titre_du_jour if brief else "Bonjour Damien" }}</h1>
+    <div class="muted">
+      {% if run %}Dernier passage des agents : {{ run.finished_at[:16].replace('T', ' ') }} UTC ({{ run.status }}){% else %}Les agents n'ont pas encore travaillé.{% endif %}
+    </div>
+  </div>
+  <form method="post" action="/lancer">
+    <button class="btn ghost" {{ 'disabled' if running }}>{{ "Les agents travaillent…" if running else "Lancer les agents maintenant" }}</button>
+  </form>
+</div>
+
+<div class="grid" style="margin-top:18px">
+  <div class="card kpi"><div class="v">{{ counts.pending }}</div><div class="l">propositions à valider</div></div>
+  <div class="card kpi"><div class="v">{{ counts.blocking }}</div><div class="l">bloquées par le Legal Reviewer</div></div>
+  {% if metrics %}
+  {% set c, pv = metrics.current, metrics.previous %}
+  <div class="card kpi"><div class="v">{{ c.clicks }}</div><div class="l">clics (28 j)
+    {% if pv.clicks %}<span class="delta {{ 'up' if c.clicks >= pv.clicks else 'down' }}">{{ '%+d'|format(c.clicks - pv.clicks) }}</span>{% endif %}</div></div>
+  <div class="card kpi"><div class="v">{{ "{:,}".format(c.impressions|int).replace(',', ' ') }}</div><div class="l">impressions (28 j)
+    {% if pv.impressions %}<span class="delta {{ 'up' if c.impressions >= pv.impressions else 'down' }}">{{ '%+d'|format(c.impressions - pv.impressions) }}</span>{% endif %}</div></div>
+  <div class="card kpi"><div class="v">{{ c.position }}</div><div class="l">position moyenne
+    {% if pv.position %}<span class="delta {{ 'up' if c.position <= pv.position else 'down' }}">{{ '%+.1f'|format(c.position - pv.position) }}</span>{% endif %}</div></div>
+  {% else %}
+  <div class="card kpi"><div class="v">—</div><div class="l">Search Console pas encore connectée</div></div>
+  {% endif %}
+</div>
+
+{% if brief %}
+<h2>Rapport du SEO Director</h2>
+<div class="card">
+  <p style="margin-top:0">{{ brief.resume }}</p>
+  {% if brief.alertes %}<strong>Alertes</strong><ul class="tight">{% for a in brief.alertes %}<li>{{ a }}</li>{% endfor %}</ul>{% endif %}
+  {% if brief.priorites %}<strong>Priorités</strong><ul class="tight">{% for p in brief.priorites %}<li><strong>{{ p.titre }}</strong> — {{ p.pourquoi }}</li>{% endfor %}</ul>{% endif %}
+  {% if brief.decisions_attendues %}<strong>Tes décisions du jour</strong><ul class="tight">{% for d in brief.decisions_attendues %}<li>{{ d }}</li>{% endfor %}</ul>{% endif %}
+</div>
+{% endif %}
+
+{% if run and run.brief and run.brief.analyst %}
+<h2>Enseignements du SEO Analyst</h2>
+<div class="card">
+  <p style="margin-top:0">{{ run.brief.analyst.resume }}</p>
+  <table>
+  {% for i in run.brief.analyst.insights %}
+    <tr><td><span class="badge">{{ i.impact }}</span></td><td><strong>{{ i.titre }}</strong><br><span class="muted">{{ i.constat }}</span></td><td>{{ i.action_recommandee }}</td></tr>
+  {% endfor %}
+  </table>
+</div>
+{% endif %}
+
+<h2>File de validation</h2>
+{% for p in pending %}
+<a class="card item" href="/p/{{ p.id }}">
+  <div>
+    <span class="badge">{{ kind_labels.get(p.kind, p.kind) }}</span>
+    {% if p.compliance %}<span class="badge {{ p.compliance.verdict }}">Déontologie : {{ p.compliance.verdict.replace('_', ' ') }}</span>{% endif %}
+    <div class="t">{{ p.title }}</div>
+    <div class="muted">{{ agent_names.get(p.agent, p.agent) }} · {{ p.summary[:180] }}</div>
+  </div>
+  <div class="btn ghost">Examiner</div>
+</a>
+{% else %}
+<div class="card muted">Rien à valider pour l'instant.</div>
+{% endfor %}
+
+{% if run and run.brief and run.brief.errors %}
+<h2>Incidents</h2>
+<div class="card"><ul class="tight">{% for e in run.brief.errors %}<li>{{ e }}</li>{% endfor %}</ul></div>
+{% endif %}
+{% endblock %}

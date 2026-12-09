@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}SEO Scale IA{% endblock %}</title>
+<style>
+:root{--bg:#f6f5f2;--card:#fff;--ink:#1d1d1b;--muted:#6b6a66;--line:#e5e3dd;--accent:#1f3a5f;--ok:#2e7d4f;--warn:#b26a00;--bad:#b3261e;}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink);line-height:1.5}
+header{background:var(--accent);color:#fff;padding:0 24px;display:flex;align-items:center;gap:28px;flex-wrap:wrap}
+header .brand{font-weight:700;padding:14px 0;letter-spacing:.2px}
+header nav a{color:#dfe7f1;text-decoration:none;margin-right:18px;font-size:15px}
+header nav a.active,header nav a:hover{color:#fff}
+main{max-width:1080px;margin:0 auto;padding:24px}
+h1{font-size:24px;margin:0 0 4px}
+h2{font-size:18px;margin:28px 0 12px}
+.muted{color:var(--muted)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px 20px;margin-bottom:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px}
+.kpi .v{font-size:26px;font-weight:700}
+.kpi .l{color:var(--muted);font-size:13px}
+.delta.up{color:var(--ok)}.delta.down{color:var(--bad)}
+.badge{display:inline-block;font-size:12px;padding:2px 8px;border-radius:99px;background:#eef1f5;color:var(--accent);margin-right:6px}
+.badge.conforme{background:#e6f4ea;color:var(--ok)}.badge.a_corriger{background:#fff3e0;color:var(--warn)}.badge.bloquant{background:#fde8e7;color:var(--bad)}
+.item{display:flex;justify-content:space-between;gap:16px;align-items:center;text-decoration:none;color:inherit}
+.item:hover{border-color:var(--accent)}
+.item .t{font-weight:600}
+button,.btn{font:inherit;border:0;border-radius:8px;padding:10px 16px;cursor:pointer;background:var(--accent);color:#fff;text-decoration:none;display:inline-block}
+.btn.ok{background:var(--ok)}.btn.warn{background:var(--warn)}.btn.bad{background:var(--bad)}.btn.ghost{background:#eef1f5;color:var(--accent)}
+textarea{width:100%;font:inherit;border:1px solid var(--line);border-radius:8px;padding:10px;min-height:90px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+td,th{text-align:left;padding:8px;border-bottom:1px solid var(--line);vertical-align:top}
+.diff{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.diff div{background:#faf9f6;border:1px solid var(--line);border-radius:8px;padding:10px}
+.old{color:var(--muted);text-decoration:line-through}
+iframe.article{width:100%;height:640px;border:1px solid var(--line);border-radius:8px;background:#fff}
+ul.tight{margin:6px 0;padding-left:20px}
+.demo{background:#fff3e0;border:1px solid #f3d19c;color:#7a4a00;padding:8px 12px;border-radius:8px;margin-bottom:16px;font-size:14px}
+@media (max-width:700px){.diff{grid-template-columns:1fr}main{padding:14px}}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">SEO Scale IA</div>
+  <nav>
+    <a href="/" class="{{ 'active' if request.url.path == '/' }}">Tableau de bord</a>
+    <a href="/equipe" class="{{ 'active' if request.url.path == '/equipe' }}">Équipe</a>
+    <a href="/historique" class="{{ 'active' if request.url.path == '/historique' }}">Historique</a>
+    <a href="/guide" class="{{ 'active' if request.url.path == '/guide' }}">Guide éditorial</a>
+  </nav>
+</header>
+<main>
+{% block content %}{% endblock %}
+</main>
+</body>
+</html>

@@ -1,0 +1,106 @@
+"""Formats de sortie structurés des agents."""
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+
+# ---- SEO Analyst --------------------------------------------------------
+class Insight(BaseModel):
+    titre: str
+    constat: str = Field(description="Le fait observé, chiffré")
+    impact: Literal["fort", "moyen", "faible"]
+    action_recommandee: str
+
+
+class AnalystReport(BaseModel):
+    resume: str = Field(description="3 à 5 phrases sur la santé SEO du site cette semaine")
+    insights: list[Insight]
+
+
+# ---- Technical SEO ------------------------------------------------------
+class MetaProposal(BaseModel):
+    requete_cible: str
+    title: str = Field(description="Balise title, 60 caractères maximum")
+    meta_description: str = Field(description="Meta description, 155 caractères maximum")
+    justification: str
+
+
+class TechIssue(BaseModel):
+    url: str
+    probleme: str
+    gravite: Literal["critique", "important", "mineur"]
+    correction: str
+
+
+class TechAudit(BaseModel):
+    resume: str
+    problemes: list[TechIssue]
+
+
+# ---- Content Strategist -------------------------------------------------
+class ContentIdea(BaseModel):
+    type: Literal["nouvel_article", "mise_a_jour"]
+    titre: str
+    url_existante: str = Field(description="URL à mettre à jour, vide pour un nouvel article")
+    mot_cle_principal: str
+    mots_cles_secondaires: list[str]
+    intention: str = Field(description="Intention de recherche de l'avocat qui tape la requête")
+    angle: str
+    plan: list[str] = Field(description="Intertitres H2/H3 proposés")
+    maillage_interne: list[str] = Field(description="URLs internes à lier")
+    justification: str = Field(description="Pourquoi maintenant, avec les données GSC")
+    priorite: Literal["haute", "moyenne", "basse"]
+
+
+class ContentPlan(BaseModel):
+    synthese: str
+    idees: list[ContentIdea]
+
+
+# ---- Content Writer -----------------------------------------------------
+class FaqItem(BaseModel):
+    question: str
+    reponse: str
+
+
+class ArticleDraft(BaseModel):
+    titre_h1: str
+    slug: str
+    meta_title: str
+    meta_description: str
+    chapo: str = Field(description="Résumé de 2 phrases affiché en tête et dans la liste du blog")
+    corps_html: str = Field(description="Corps de l'article en HTML (h2, h3, p, ul, li, strong, a)")
+    faq: list[FaqItem]
+    sources: list[str] = Field(description="Textes ou sources officielles cités (RIN, décrets, CNB...)")
+    points_a_verifier: list[str] = Field(description="Affirmations que Damien doit vérifier avant publication")
+
+
+# ---- Legal Reviewer -----------------------------------------------------
+class ComplianceIssue(BaseModel):
+    extrait: str
+    regle: str
+    explication: str
+    correction_proposee: str
+    gravite: Literal["bloquant", "a_corriger", "suggestion"]
+
+
+class ComplianceReport(BaseModel):
+    verdict: Literal["conforme", "a_corriger", "bloquant"]
+    synthese: str
+    problemes: list[ComplianceIssue]
+
+
+# ---- SEO Director -------------------------------------------------------
+class Priority(BaseModel):
+    titre: str
+    pourquoi: str
+
+
+class DirectorBrief(BaseModel):
+    titre_du_jour: str
+    resume: str = Field(description="Ce qui a été fait, ce qui a évolué, en 4 à 6 phrases")
+    alertes: list[str]
+    priorites: list[Priority]
+    decisions_attendues: list[str] = Field(description="Ce que Damien doit trancher aujourd'hui")

@@ -1,0 +1,23 @@
+name: Agents SEO quotidiens
+
+# Réveille les agents chaque matin (05:00 UTC = 6 h l'hiver / 7 h l'été à Paris).
+# L'application hébergée fait le travail ; ce workflow ne fait que la déclencher.
+on:
+  schedule:
+    - cron: "0 5 * * *"
+  workflow_dispatch: {}
+
+jobs:
+  declencher:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Lancer la journée de travail des agents
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          RUN_TOKEN: ${{ secrets.RUN_TOKEN }}
+        run: |
+          if [ -z "$APP_URL" ] || [ -z "$RUN_TOKEN" ]; then
+            echo "Secrets APP_URL / RUN_TOKEN absents : rien à faire."; exit 0
+          fi
+          curl --fail --silent --show-error --retry 3 --retry-delay 20 \
+            -X POST "$APP_URL/api/run" -H "Authorization: Bearer $RUN_TOKEN"

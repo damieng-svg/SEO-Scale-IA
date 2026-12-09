@@ -1,0 +1,9 @@
+[project]
+name = "seo-scale-ia"
+version = "0.1.0"
+description = "Équipe d'agents IA qui pilote le SEO de seo-avocat.fr, avec validation humaine quotidienne"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

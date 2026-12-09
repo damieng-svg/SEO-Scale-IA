@@ -1,0 +1,141 @@
+from datetime import date
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from seo_platform import publisher
+from seo_platform.analysis import analyze
+from seo_platform.config import Settings
+from seo_platform.db import Database
+from seo_platform.demo import SITE, FakeLLM, FakeSearchConsole, FakeSite
+from seo_platform.runner import build_context, run_once
+from seo_platform.sources.gsc import Row
+from seo_platform.sources.webflow import Webflow
+from seo_platform.web.app import create_app
+
+
+@pytest.fixture
+def env(tmp_path):
+    settings = Settings(database_path=str(tmp_path / "t.db"), dashboard_password="pw", run_token="tok")
+    db = Database(settings.database_path)
+    llm = FakeLLM()
+
+    def factory():
+        return build_context(settings, db, llm=llm, gsc=FakeSearchConsole(), site=FakeSite())
+
+    return settings, db, llm, factory
+
+
+def test_analyze_detects_opportunities():
+    cur = [
+        Row(["agence seo avocat", SITE], 25, 1800, 0.014, 2.8),
+        Row(["référencement avocat", SITE + "blog/x"], 2, 1300, 0.0015, 22.0),
+        Row(["seo avocat", SITE], 10, 900, 0.011, 9.0),
+        Row(["seo avocat", SITE + "blog/x"], 1, 400, 0.002, 14.0),
+        Row(["seo scale", SITE], 5, 70, 0.07, 2.5),
+    ]
+    prev = [Row(["seo avocat", SITE], 20, 800, 0.025, 5.0)]
+    a = analyze(cur, prev)
+    assert [q["query"] for q in a.striking_distance] == ["seo avocat"]  # 22 > 20, marque exclue
+    assert a.low_ctr_pages[0]["path"] == "/"
+    assert a.position_drops[0]["query"] == "seo avocat"
+    assert a.cannibalisation[0]["query"] == "seo avocat"
+    assert a.current.clicks == 43
+
+
+def test_daily_run_creates_proposals_with_compliance(env):
+    settings, db, llm, factory = env
+    result = run_once(factory())
+    assert result["errors"] == []
+    assert result["director"]["titre_du_jour"]
+    pending = db.list_proposals(status="pending")
+    kinds = {p["kind"] for p in pending}
+    assert {"meta_update", "content_brief"} <= kinds
+    assert len(pending) <= settings.max_daily_proposals + 5  # tech_fix hors quota possible le lundi
+    meta = next(p for p in pending if p["kind"] == "meta_update")
+    assert meta["compliance"]["verdict"] == "a_corriger"
+    assert db.latest_metrics()["current"]["impressions"] > 0
+
+    # Un second passage ne repropose pas la même chose
+    run_once(factory())
+    again = db.list_proposals(status="pending")
+    assert len([p for p in again if p["kind"] == "meta_update"]) == 1
+
+
+def test_feedback_loop_brief_to_article_and_revision(env):
+    settings, db, llm, factory = env
+    run_once(factory())
+    brief = db.list_proposals(status="pending", kind="content_brief")[-1]
+    db.decide(brief["id"], "approve", "OK")
+    run_once(factory())
+    assert db.get_proposal(brief["id"])["status"] == "applied"
+    article = db.list_proposals(status="pending", kind="article_draft")[0]
+    assert article["compliance"]["verdict"] == "a_corriger"
+
+    db.decide(article["id"], "revise", "Retire la phrase sur le meilleur avocat.")
+    llm.calls.clear()
+    run_once(factory())
+    assert db.get_proposal(article["id"])["status"] == "superseded"
+    revised = db.list_proposals(status="pending", kind="article_draft")[0]
+    assert revised["parent_id"] == article["id"]
+    writer_prompt = next(p for name, p in llm.calls if name == "ArticleDraft")
+    assert "Retire la phrase" in writer_prompt
+    # le retour est aussi injecté dans la mémoire de l'agent
+    ctx = factory()
+    assert "Retire la phrase" in ctx.system_prompt("content_writer")
+
+
+def test_dashboard_auth_and_decision(env):
+    settings, db, llm, factory = env
+    run_once(factory())
+    client = TestClient(create_app(settings, db, context_factory=factory))
+    assert client.get("/").status_code == 401
+    auth = ("damien", "pw")
+    page = client.get("/", auth=auth)
+    assert page.status_code == 200 and "File de validation" in page.text
+    meta = db.list_proposals(status="pending", kind="meta_update")[0]
+    assert "Agence SEO avocat" in client.get(f"/p/{meta['id']}", auth=auth).text
+    r = client.post(f"/p/{meta['id']}/decision", data={"verdict": "approve", "comment": "top"}, auth=auth,
+                    follow_redirects=False)
+    assert r.status_code == 303
+    p = db.get_proposal(meta["id"])
+    assert p["status"] == "applied" and "à la main" in p["apply_result"]  # Webflow non configuré
+    bad = client.post(f"/p/{meta['id']}/decision", data={"verdict": "revise", "comment": ""}, auth=auth)
+    assert bad.status_code == 400
+    for path in ("/historique", "/equipe", "/guide"):
+        assert client.get(path, auth=auth).status_code == 200
+    assert client.post("/api/run", headers={"Authorization": "Bearer nope"}).status_code == 401
+
+
+def test_publisher_webflow_meta_and_article(env):
+    settings, db, llm, factory = env
+    settings.webflow_token, settings.webflow_blog_collection_id = "t", "col"
+    calls = []
+
+    def handler(request: httpx.Request):
+        calls.append((request.method, request.url.path, request.content))
+        if request.url.path == "/v2/sites/site/pages":
+            return httpx.Response(200, json={"pages": [{"id": "home", "slug": "", "publishedPath": "/"}],
+                                             "pagination": {"total": 1}})
+        if request.method == "GET" and request.url.path == "/v2/collections/col/items":
+            return httpx.Response(200, json={"items": [{"id": "it1", "fieldData": {"slug": "referencement-avocat"}}]})
+        return httpx.Response(200, json={"id": "new"})
+
+    wf = Webflow("t", "site", http=httpx.Client(base_url="https://api.webflow.com/v2",
+                                                 transport=httpx.MockTransport(handler)))
+    run_once(factory())
+    meta = db.list_proposals(status="pending", kind="meta_update")[0]
+    msg = publisher.apply(db, settings, db.decide(meta["id"], "approve"), webflow=wf)
+    assert "mis à jour" in msg
+    assert ("PUT", "/v2/pages/home") in [(m, p) for m, p, _ in calls]
+
+    brief = db.list_proposals(status="pending", kind="content_brief")[-1]
+    db.decide(brief["id"], "approve")
+    run_once(factory())
+    art = db.list_proposals(status="pending", kind="article_draft")[0]
+    msg = publisher.apply(db, settings, db.decide(art["id"], "approve"), webflow=wf)
+    assert "brouillon" in msg
+    post = [c for c in calls if c[0] == "POST"][-1]
+    assert b'"isDraft":true' in post[2].replace(b" ", b"")
+    assert b"referencement-avocat-maj-" in post[2]  # l'article en ligne n'est pas écrasé

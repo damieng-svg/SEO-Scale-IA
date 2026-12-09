@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Historique</h1>
+<h2>Décisions</h2>
+<div class="card">
+<table>
+  <tr><th>Date</th><th>Agent</th><th>Proposition</th><th>Statut</th><th>Ton retour</th></tr>
+  {% for p in items %}
+  <tr>
+    <td class="muted">{{ p.created_at[:10] }}</td>
+    <td>{{ agent_names.get(p.agent, p.agent) }}</td>
+    <td><a href="/p/{{ p.id }}">{{ p.title }}</a></td>
+    <td>{{ status_labels.get(p.status, p.status) }}</td>
+    <td class="muted">{{ p.feedback or "" }}</td>
+  </tr>
+  {% else %}<tr><td colspan="5" class="muted">Aucune décision pour l'instant.</td></tr>{% endfor %}
+</table>
+</div>
+<h2>Passages des agents</h2>
+{% for r in runs %}
+<details class="card">
+  <summary>{{ r.started_at[:16].replace('T', ' ') }} UTC · {{ r.status }}</summary>
+  <pre style="white-space:pre-wrap;font-size:12px">{{ r.log }}</pre>
+</details>
+{% endfor %}
+{% endblock %}
