@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 
 from .. import ai_visibility, extras, impact, leads
 from ..db import REVISION, now_iso
+from ..analysis import normalize
 from ..profile import get_profile, objectives, profile_block
 from . import content_strategist, content_writer, seo_analyst, technical_seo
 from .base import Context
@@ -44,6 +45,8 @@ class DirectorDaily(BaseModel):
     actions_prioritaires: list[ActionPrioritaire] = Field(description="5. Cinq au maximum, triées par score décroissant")
     validations: list[str] = Field(description="6. Ce que Damien doit valider aujourd'hui, avec le temps estimé")
     objectifs_demain: list[str] = Field(description="7. Ce que l'équipe fera au prochain passage")
+    apprentissages: list[str] = Field(description="Prévu contre réel : ce que les actions mesurées à J+28 t'apprennent "
+                                                  "(critère atteint ou non, et comment tu ajustes tes notes). Vide si rien n'est mesuré.")
     revue: list[Review]
 
 
@@ -61,13 +64,17 @@ TOOLS = [
     ),
     _tool(
         "confier_mission",
-        "Confie une mission à un agent spécialisé (3 par jour au maximum). Toute mission doit être justifiée.",
+        "Confie une mission à un agent (technical_seo : meta ou audit ; content_strategist : brief) ou une action "
+        "concrète à Damien (agent damien, type action) pour ce qu'aucun agent ne sait faire : apparaître sur un site "
+        "cité par les IA, améliorer la conversion d'une page, corriger une annonce, maillage, données structurées… "
+        "Le nombre de missions autorisé dépend du mode du jour. Zéro mission est une bonne réponse si rien ne le justifie.",
         {
-            "agent": {"type": "string", "enum": ["technical_seo", "content_strategist"]},
-            "type": {"type": "string", "enum": ["meta", "brief", "audit"]},
-            "cible": {"type": "string", "description": "URL pour meta, requête pour brief, vide pour audit"},
+            "agent": {"type": "string", "enum": ["technical_seo", "content_strategist", "damien"]},
+            "type": {"type": "string", "enum": ["meta", "brief", "audit", "action"]},
+            "titre": {"type": "string", "description": "Titre court et concret (verbe d'action)"},
+            "cible": {"type": "string", "description": "URL pour meta ou action sur une page, requête pour brief, vide sinon"},
             "requete": {"type": "string", "description": "Requête principale visée"},
-            "consigne": {"type": "string", "description": "Angle, contraintes, ce qu'il faut absolument faire"},
+            "consigne": {"type": "string", "description": "Angle, contraintes ; pour une action Damien : les étapes précises, faisables sans toi"},
             "intention_commerciale": {"type": "string", "enum": ["forte", "moyenne", "faible"]},
             "justification_business": {"type": "string"},
             "impact_attendu": {"type": "string"},
@@ -79,11 +86,12 @@ TOOLS = [
             "confiance": {"type": "integer", "description": "1 à 5 : solidité des données qui fondent la mission"},
             "risques": {"type": "string"},
             "cout_estime": {"type": "string", "description": "Temps agent / API et minutes de Damien"},
+            "minutes_damien": {"type": "integer", "description": "Minutes de travail demandées à Damien (0 si aucune)"},
             "recommandation": {"type": "string"},
         },
-        ["agent", "type", "cible", "requete", "consigne", "intention_commerciale", "justification_business",
+        ["agent", "type", "titre", "cible", "requete", "consigne", "intention_commerciale", "justification_business",
          "impact_attendu", "critere_succes", "impact_commercial", "impact_seo", "urgence", "facilite",
-         "confiance", "risques", "cout_estime", "recommandation"],
+         "confiance", "risques", "cout_estime", "minutes_damien", "recommandation"],
     ),
     _tool(
         "terminer_journee",
@@ -108,7 +116,7 @@ def priority_score(m: dict) -> float:
     return round((n["impact_commercial"] * 2 + n["impact_seo"] + n["urgence"] + n["facilite"]) * n["confiance"] / 5, 1)
 
 
-def _handlers(ctx: Context, missions: list[dict]) -> dict:
+def _handlers(ctx: Context, missions: list[dict], weekly: bool = True) -> dict:
     def historique(_args: dict):
         decided = [p for p in ctx.db.list_proposals(limit=60) if p["status"] != "pending"]
         return {
@@ -118,13 +126,22 @@ def _handlers(ctx: Context, missions: list[dict]) -> dict:
         }
 
     def confier_mission(args: dict):
-        if len(missions) >= MAX_MISSIONS:
-            return {"refus": f"Maximum {MAX_MISSIONS} missions par jour atteint. Garde les plus importantes."}
+        limit = MAX_MISSIONS if weekly else 1
+        if len(missions) >= limit:
+            return {"refus": f"Maximum {limit} mission(s) dans ce mode. Garde la plus importante."}
+        if not weekly and int(args.get("urgence") or 0) < 4:
+            return {"refus": "Contrôle quotidien : seules les missions urgentes (urgence ≥ 4) sont acceptées. "
+                             "Garde l'idée pour le plan d'action de la semaine."}
+        valid = {"technical_seo": ("meta", "audit"), "content_strategist": ("brief",), "damien": ("action",)}
+        if args["type"] not in valid.get(args["agent"], ()):
+            return {"refus": f"Le type {args['type']} ne correspond pas à l'agent {args['agent']}."}
+        if args["type"] == "action" and int(args.get("minutes_damien") or 0) > 60:
+            return {"refus": "Action trop lourde pour Damien (plus de 60 min) : découpe-la."}
         if args["type"] == "audit":
             last = ctx.db.get_kv("last_audit")
             if last and date.fromisoformat(last) > ctx.today - timedelta(days=6):
                 return {"refus": f"Audit déjà fait le {last} : un par semaine au plus."}
-        elif not args.get("cible") or not args.get("critere_succes"):
+        elif (args["type"] != "action" and not args.get("cible")) or not args.get("critere_succes"):
             return {"refus": "Mission incomplète : cible et critère de succès obligatoires."}
         mission = dict(args) | {"score_priorite": priority_score(args)}
         missions.append(mission)
@@ -135,14 +152,68 @@ def _handlers(ctx: Context, missions: list[dict]) -> dict:
             "confier_mission": confier_mission}
 
 
-def investigate(ctx: Context, analysis, analyst_report) -> tuple[dict, list[dict]]:
+HISTORY_KEY = "director_history"
+PLANNING_KEY = "last_director_planning"
+
+
+def is_planning_day(ctx: Context) -> bool:
+    """Plan d'action hebdomadaire le jour choisi (lundi par défaut), ou si le dernier date de plus de 6 jours."""
+    last = ctx.db.get_kv(PLANNING_KEY)
+    if not last:
+        return True
+    last_d = date.fromisoformat(last)
+    return last_d < ctx.today and (ctx.today.weekday() == ctx.settings.strategist_weekday
+                                   or last_d <= ctx.today - timedelta(days=7))
+
+
+def history(ctx: Context) -> list[dict]:
+    raw = ctx.db.get_kv(HISTORY_KEY)
+    return json.loads(raw) if raw else []
+
+
+def _remember(ctx: Context, report: "DirectorDaily | None", diagnostic: dict, missions: list[dict], weekly: bool):
+    item = {"date": ctx.today.isoformat(), "mode": "plan hebdo" if weekly else "contrôle quotidien",
+            "diagnostic": (diagnostic.get("diagnostic") or "")[:600],
+            "missions": [{"titre": m.get("titre"), "score": m.get("score_priorite"), "impact_attendu": m.get("impact_attendu")}
+                         for m in missions]}
+    if report:
+        item |= {"titre": report.titre_du_jour,
+                 "priorites": [f"{a.action} ({a.score}/25)" for a in report.actions_prioritaires],
+                 "apprentissages": report.apprentissages}
+    ctx.db.set_kv(HISTORY_KEY, json.dumps(([item] + history(ctx))[:14], ensure_ascii=False))
+
+
+def calibration(ctx: Context) -> list[dict]:
+    """Prévu contre réel : missions mesurées à J+28."""
+    out = []
+    for i in impact.summary(ctx.db, limit=30):
+        if isinstance(i.get("j28_sur_14j"), dict):
+            out.append(i)
+    return out[:10]
+
+
+def investigate(ctx: Context, analysis, analyst_report, weekly: bool = True) -> tuple[dict, list[dict]]:
     """Phase d'enquête du Director (boucle avec outils). Renvoie le diagnostic et les missions décidées."""
     profile = get_profile(ctx.db)
     plan = ctx.db.get_kv("seo_plan")
     pending = ctx.db.list_proposals(status=["pending", "approved"], limit=30)
     prompt = "\n\n".join([
         f"Nous sommes le {ctx.today.isoformat()} (jour {ctx.today.isoweekday()} de la semaine, 1 = lundi).",
+        ("## Mode : PLAN D'ACTION HEBDOMADAIRE\nEnquête à fond, décide jusqu'à 3 missions pour la semaine "
+         "(agents ou actions pour Damien), et propose un nouveau plan trimestriel seulement si le contexte a changé.")
+        if weekly else
+        ("## Mode : CONTRÔLE QUOTIDIEN\nVérifie rapidement que rien d'urgent ne s'est produit (chute forte, page "
+         "désindexée, rendez-vous à exploiter, erreur dans une IA). Une seule mission au plus, et seulement si elle "
+         "est urgente. La réponse normale est « rien à signaler, on suit le plan de la semaine ». Pas de recherche web."),
         profile_block(profile),
+        "## Tes derniers rapports (reste cohérent ; si tu changes d'avis, dis pourquoi)\n"
+        + (json.dumps(history(ctx)[:3 if weekly else 2], ensure_ascii=False) if history(ctx) else "Aucun : premier jour."),
+        "## Prévu contre réel (missions mesurées à J+28)\n"
+        + (json.dumps(calibration(ctx), ensure_ascii=False) if calibration(ctx) else
+           "Aucune mission encore mesurée à J+28."),
+        "## Tes actions confiées à Damien (validées, pas encore faites)\n"
+        + ("\n".join(f"- {p['title']} (depuis le {p['created_at'][:10]})"
+                     for p in ctx.db.list_proposals(status="approved", kind="owner_action", limit=20)) or "Aucune."),
         "## Registre des rendez-vous (analyses offertes, source demandée par Damien)\n"
         + json.dumps(leads.summary(ctx.db, ctx.today, objectives(profile)["analyses_offertes_necessaires_par_mois"]),
                      ensure_ascii=False),
@@ -163,8 +234,9 @@ def investigate(ctx: Context, analysis, analyst_report) -> tuple[dict, list[dict
     ])
     missions: list[dict] = []
     result = ctx.llm.run_agent(
-        system=ctx.system_prompt(AGENT), prompt=prompt, tools=TOOLS, handlers=_handlers(ctx, missions),
-        finish_tool="terminer_journee", effort="high", web_search=bool(profile.get("visibilite_ia", True)),
+        system=ctx.system_prompt(AGENT), prompt=prompt, tools=TOOLS, handlers=_handlers(ctx, missions, weekly),
+        finish_tool="terminer_journee", effort="high" if weekly else "low", max_turns=25 if weekly else 8,
+        web_search=weekly and bool(profile.get("visibilite_ia", True)),
     )
     return result, missions
 
@@ -187,6 +259,14 @@ def execute_missions(ctx: Context, missions: list[dict], analysis) -> list[int]:
             pid = technical_seo.mission_meta(ctx, m)
         elif m["type"] == "brief":
             pid = content_strategist.mission_brief(ctx, m, analysis)
+        elif m["type"] == "action":
+            key = "action:" + normalize(m.get("titre") or m.get("consigne", ""))[:80]
+            if not ctx.db.has_open_dedup(key):
+                pid = ctx.db.add_proposal(
+                    agent=AGENT, kind="owner_action", run_id=ctx.run_id, dedup_key=key,
+                    title=m.get("titre") or "Action à mener", summary=m.get("justification_business", ""),
+                    payload={"url": m.get("cible", "") if str(m.get("cible", "")).startswith("http") else "",
+                             "etapes": m.get("consigne", ""), "minutes_action": m.get("minutes_damien"), "mission": m})
         elif m["type"] == "audit":
             audit = technical_seo.audit_pages(ctx)
             ctx.db.set_kv("last_audit", ctx.today.isoformat())
@@ -246,7 +326,8 @@ def run_day(ctx: Context) -> dict:
         done.append(f"{len(ids)} article(s) rédigé(s) à partir de tes briefs validés")
 
     # 5. Le Director enquête et décide
-    investigation = step("SEO Director (enquête)", investigate, ctx, analysis, analyst_report)
+    weekly = is_planning_day(ctx)
+    investigation = step("SEO Director (enquête)", investigate, ctx, analysis, analyst_report, weekly)
     diagnostic, missions = investigation if investigation else ({}, [])
     if (diagnostic.get("nouveau_plan") or "").strip() and not ctx.db.has_open_dedup("plan"):
         ctx.db.add_proposal(
@@ -267,7 +348,10 @@ def run_day(ctx: Context) -> dict:
     new_ids = {p["id"] for p in queue if p["run_id"] == ctx.run_id}
     material = {
         "date": ctx.today.isoformat(),
+        "mode": "plan d'action hebdomadaire" if weekly else "contrôle quotidien",
         "objectifs": objectives(get_profile(ctx.db)),
+        "tes_derniers_rapports": history(ctx)[:2],
+        "prevu_contre_reel": calibration(ctx),
         "rendez_vous": leads.summary(ctx.db, ctx.today),
         "travail_effectue": done,
         "erreurs_techniques": errors,
@@ -290,8 +374,10 @@ def run_day(ctx: Context) -> dict:
             prompt="Contrôle les livrables du jour (garder ou écarter, avec une note) puis rédige ton rapport à "
                    "Damien en 7 rubriques, lisible en moins de 5 minutes : phrases courtes, pas de jargon inutile. "
                    "N'annonce comme réalisé que ce qui figure dans `travail_effectue` ou `missions_confiees`. "
-                   "Reprends le `score_priorite` des missions dans tes actions prioritaires.\n\n" + json.dumps(material, ensure_ascii=False, indent=1),
-            schema=DirectorDaily, effort="high", max_tokens=16000,
+                   "Reprends le `score_priorite` des missions dans tes actions prioritaires. En contrôle quotidien "
+                   "sans fait nouveau, fais très court : une phrase de situation, aucune rubrique remplie pour le "
+                   "principe. Remplis `apprentissages` uniquement à partir de `prevu_contre_reel`.\n\n" + json.dumps(material, ensure_ascii=False, indent=1),
+            schema=DirectorDaily, effort="high" if weekly else "medium", max_tokens=16000,
         ),
     )
     if report:
@@ -303,7 +389,11 @@ def run_day(ctx: Context) -> dict:
             if not r.garder:
                 ctx.db.set_status(r.proposal_id, FILTERED, apply_result=f"Écarté par le SEO Director : {r.note}",
                                   decided_at=now_iso())
+    if weekly and investigation:
+        ctx.db.set_kv(PLANNING_KEY, ctx.today.isoformat())
+    _remember(ctx, report, diagnostic, missions, weekly)
     return {
+        "mode": "plan hebdo" if weekly else "contrôle quotidien",
         "director": report.model_dump() if report else None,
         "diagnostic": diagnostic,
         "missions": missions,

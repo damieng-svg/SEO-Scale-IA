@@ -28,8 +28,8 @@ def ensure_schema(db: Database) -> None:
 
 def target_url(proposal: dict, site_url: str) -> str | None:
     d = proposal["payload"]
-    if proposal["kind"] == "meta_update":
-        return d.get("url")
+    if proposal["kind"] in ("meta_update", "owner_action"):
+        return d.get("url") or None
     if proposal["kind"] == "article_draft":
         return d.get("url_existante") or site_url.rstrip("/") + "/blog/" + d.get("slug", "")
     return None
@@ -92,5 +92,7 @@ def summary(db: Database, limit: int = 20) -> list[dict]:
             "j14_sur_14j": json.loads(row["d14_json"]) if row["d14_json"] else "pas encore mesuré",
             "j28_sur_14j": json.loads(row["d28_json"]) if row["d28_json"] else "pas encore mesuré",
             "critere_succes": (p.get("payload") or {}).get("mission", {}).get("critere_succes"),
+            "impact_attendu": (p.get("payload") or {}).get("mission", {}).get("impact_attendu"),
+            "score_priorite": (p.get("payload") or {}).get("mission", {}).get("score_priorite"),
         })
     return out

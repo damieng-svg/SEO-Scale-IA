@@ -129,7 +129,8 @@ class FakeLLM:
         handlers["lire_page"]({"url": SITE})
         handlers["historique"]({})
         handlers["confier_mission"]({
-            "agent": "technical_seo", "type": "meta", "cible": SITE, "requete": "agence seo avocat",
+            "agent": "technical_seo", "type": "meta", "titre": "Réécrire le title de la page d'accueil",
+            "cible": SITE, "requete": "agence seo avocat", "minutes_damien": 2,
             "consigne": "Mettre « agence SEO avocat » en tête et la promesse des dossiers signés.",
             "intention_commerciale": "forte",
             "justification_business": "Requête la plus commerciale du site, déjà en position 2,8 : chaque point de "
@@ -142,7 +143,8 @@ class FakeLLM:
             "recommandation": "Valider : gain rapide sur la requête qui amène des clients.",
         })
         handlers["confier_mission"]({
-            "agent": "content_strategist", "type": "brief", "cible": "référencement avocat",
+            "agent": "content_strategist", "type": "brief", "titre": "Mettre à jour le pilier « référencement avocat »",
+            "cible": "référencement avocat", "minutes_damien": 10,
             "requete": "référencement avocat",
             "consigne": "Mise à jour du pilier existant, angle coût par dossier signé, pas de nouvelle page.",
             "intention_commerciale": "moyenne",
@@ -154,6 +156,20 @@ class FakeLLM:
             "risques": "Moyen : refonte d'un article déjà indexé, à garder sur la même URL.",
             "cout_estime": "≈0,50 € d'API, 10 minutes de relecture de l'article.",
             "recommandation": "Valider le brief, l'article suivra au prochain passage.",
+        })
+        handlers["confier_mission"]({
+            "agent": "damien", "type": "action", "titre": "Demander une fiche sur l'annuaire cité par les IA",
+            "cible": "", "requete": "agence seo avocat", "minutes_damien": 15,
+            "consigne": "1. Ouvrir village-justice.com, rubrique annuaire des prestataires. 2. Créer la fiche SEO Scale "
+                        "(spécialisation avocats, exclusivité par matière et ressort). 3. Lien vers l'étude de cas.",
+            "intention_commerciale": "forte",
+            "justification_business": "C'est la source la plus citée par les IA sur nos questions commerciales : y "
+                                      "figurer augmente nos chances d'être recommandé.",
+            "impact_attendu": "Part de voix IA +10 points sur les questions « quelle agence ».",
+            "critere_succes": "SEO Scale cité dans ≥ 20 % des réponses commerciales au relevé IA à J+28.",
+            "impact_commercial": 4, "impact_seo": 2, "urgence": 3, "facilite": 4, "confiance": 3,
+            "risques": "Faible.", "cout_estime": "15 minutes de Damien, aucun coût API.",
+            "recommandation": "Faire cette semaine.",
         })
         return {
             "diagnostic": "La page d'accueil capte la requête la plus commerciale mais convertit mal l'impression en "
@@ -326,6 +342,7 @@ def _director_daily(schema, prompt):
                         "Brief « référencement avocat » (~4 min)"],
         "objectifs_demain": ["Rédiger l'article si le brief est validé",
                              "Mesurer le CTR de la page d'accueil 14 jours après publication du title"],
+        "apprentissages": [],
         "revue": [{"proposal_id": i, "garder": True, "note": "Utile : appuyé sur les données et aligné sur le plan.",
                    "minutes": 3} for i in ids],
     })

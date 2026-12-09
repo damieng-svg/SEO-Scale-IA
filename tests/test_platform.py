@@ -209,7 +209,7 @@ def test_director_delegates_missions_and_proposes_plan(env):
     settings, db, llm, factory = env
     result = run_once(factory())
     assert result["errors"] == []
-    assert len(result["missions"]) == 2
+    assert len(result["missions"]) == 3
     meta = db.list_proposals(status="pending", kind="meta_update")[0]
     assert meta["payload"]["mission"]["critere_succes"]
     assert meta["payload"]["note_director"]
@@ -411,3 +411,40 @@ def test_costs_and_report_feedback(env):
     run_once(factory())
     analyst_system = factory().system_prompt("seo_analyst")
     assert "pas utile] Trop long" in analyst_system
+
+
+def test_director_owner_action_rhythm_and_memory(env):
+    from datetime import timedelta
+
+    from seo_platform.agents import seo_director
+
+    settings, db, llm, factory = env
+    first = run_once(factory())
+    assert first["mode"] == "plan hebdo"
+    action = db.list_proposals(status="pending", kind="owner_action")[0]
+    assert action["payload"]["minutes_action"] == 15 and "village-justice" in action["payload"]["etapes"]
+    client = TestClient(create_app(settings, db, context_factory=factory))
+    auth = ("damien", "pw")
+    client.post(f"/p/{action['id']}/decision", data={"verdict": "approve"}, auth=auth)
+    assert db.get_proposal(action["id"])["status"] == "approved"
+    assert "Tes actions" in client.get("/", auth=auth).text
+    client.post(f"/p/{action['id']}/fait", auth=auth)
+    assert db.get_proposal(action["id"])["status"] == "applied"
+
+    # le lendemain : contrôle quotidien, mission non urgente refusée, mémoire du rapport de la veille
+    ctx = factory()
+    ctx.today = first_day = ctx.today + timedelta(days=1)
+    if ctx.today.weekday() == settings.strategist_weekday:
+        ctx.today = first_day = ctx.today + timedelta(days=1)
+    assert not seo_director.is_planning_day(ctx)
+    second = run_once(ctx)
+    assert second["mode"] == "contrôle quotidien" and len(second["missions"]) == 1  # seule la mission urgente passe
+    prompt = [p for name, p in llm.calls if name == "run_agent"][-1]
+    assert "CONTRÔLE QUOTIDIEN" in prompt and "Tes derniers rapports" in prompt and "plan hebdo" in prompt
+    h = seo_director._handlers(ctx, [], weekly=False)
+    base = {"agent": "technical_seo", "type": "meta", "titre": "x", "cible": SITE, "requete": "x", "consigne": "",
+            "critere_succes": "y", "urgence": 5}
+    assert "ok" in h["confier_mission"](base)
+    assert "refus" in h["confier_mission"](base)  # une seule mission en contrôle quotidien
+    assert "refus" in seo_director._handlers(ctx, [], weekly=False)["confier_mission"](base | {"urgence": 2})
+    assert "refus" in seo_director._handlers(ctx, [])["confier_mission"](base | {"agent": "damien"})

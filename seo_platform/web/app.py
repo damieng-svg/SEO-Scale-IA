@@ -32,13 +32,13 @@ AGENTS = [
 # Fiche de poste de chaque agent : quand il travaille, ce qu'il lit, ce qu'il produit, ce que tu fais.
 FICHES = {
     "seo_director": {
-        "quand": "Chaque matin, après l'analyse de la Search Console.",
+        "quand": "Plan d'action complet une fois par semaine (le lundi) ; les autres jours, contrôle rapide qui n'agit que sur l'urgent.",
         "lit": "Le profil de l'agence (objectifs, capacité, exclusivités), le plan trimestriel validé, la Search Console "
                "(qu'il interroge lui-même), nos pages et celles des concurrents, les résultats Google, tes décisions "
                "passées et l'impact mesuré des actions à 14 et 28 jours.",
-        "produit": "Un diagnostic, au plus 3 missions justifiées confiées aux agents, le contrôle qualité de leurs "
-                   "livrables (il écarte les faibles) et ton rapport du jour. Il propose le plan trimestriel.",
-        "toi": "Tu lis son rapport et tu valides le plan trimestriel quand il le propose.",
+        "produit": "Un diagnostic, jusqu'à 3 missions scorées par semaine (aux agents ou des actions concrètes pour toi), "
+                   "le contrôle qualité des livrables, ton rapport, et le bilan prévu / réel à J+28. Il propose le plan trimestriel.",
+        "toi": "Tu lis son rapport, tu valides ses missions, tu coches « C'est fait » sur tes actions, et tu notes son rapport.",
         "limites": "Raisonne business → SEO → utilisateur → rentabilité → conformité. Pas d'objectif de volume. "
                    "Toute mission a un critère de succès à 28 jours. Il ne publie rien et n'engage aucun budget.",
     },
@@ -88,6 +88,7 @@ KIND_LABELS = {
     "article_draft": "Article",
     "tech_fix": "Correction technique",
     "strategy_update": "Plan SEO",
+    "owner_action": "Action pour toi",
 }
 STATUS_LABELS = {
     "pending": "À valider",
@@ -154,6 +155,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
         run = db.latest_run()
         return TEMPLATES.TemplateResponse(request, "dashboard.html", {
             "pending": pending,
+            "my_actions": db.list_proposals(status="approved", kind="owner_action", limit=20),
             "run": run,
             "running": is_running(),
             "metrics": db.latest_metrics(),
@@ -187,6 +189,15 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
             publisher.apply(db, settings, p)
         nxt = db.list_proposals(status=PENDING, limit=1)
         return RedirectResponse(f"/p/{nxt[0]['id']}" if nxt else "/", status_code=303)
+
+    @app.post("/p/{pid}/fait")
+    def owner_done(pid: int, user: str = Depends(auth)):
+        p = db.get_proposal(pid)
+        if p and p["kind"] == "owner_action" and p["status"] == "approved":
+            from ..db import now_iso
+            db.set_status(pid, "applied", applied_at=now_iso(),
+                          apply_result="Fait. L'impact sera mesuré à J+14 et J+28 quand c'est mesurable.")
+        return RedirectResponse("/", status_code=303)
 
     @app.post("/p/{pid}/retry")
     def retry(pid: int, user: str = Depends(auth)):

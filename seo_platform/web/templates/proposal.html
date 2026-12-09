@@ -74,6 +74,15 @@
   <p class="muted">Si tu valides, ce plan devient la feuille de route que le Director suit chaque jour.</p>
 </div>
 
+{% elif p.kind == "owner_action" %}
+<div class="card">
+  <p><strong>Temps estimé pour toi :</strong> {{ d.minutes_action or "?" }} minutes{% if d.url %} · page : <a href="{{ d.url }}" target="_blank" rel="noopener">{{ d.url }}</a>{% endif %}</p>
+  <strong>Étapes</strong>
+  <p style="white-space:pre-wrap">{{ d.etapes }}</p>
+  <p class="muted">Aucun agent ne peut faire cette action à ta place. Si tu valides, elle rejoint « Tes actions en cours » sur le tableau de bord ; clique « C'est fait » quand c'est réalisé, le Director en mesurera l'effet.</p>
+  {% if p.status == "approved" %}<form method="post" action="/p/{{ p.id }}/fait"><button class="btn ok">C'est fait</button></form>{% endif %}
+</div>
+
 {% elif p.kind == "tech_fix" %}
 <div class="card">
   <p><strong>Page :</strong> <a href="{{ d.url }}" target="_blank" rel="noopener">{{ d.url }}</a> · gravité {{ d.gravite }}</p>
