@@ -32,9 +32,13 @@ class Context:
         if self.run_id is not None:
             self.db.log_run(self.run_id, message)
 
+    def agent_prompt(self, name: str) -> str:
+        """Consignes d'un agent : version modifiée par Damien dans le tableau de bord, sinon version d'origine."""
+        return self.db.get_kv(f"prompt:{name}") or load_prompt(name)
+
     def system_prompt(self, agent: str) -> str:
         """Prompt système = rôle commun + rôle de l'agent + guide éditorial + derniers retours."""
-        parts = [load_prompt("_commun"), load_prompt(agent)]
+        parts = [self.agent_prompt("_commun"), self.agent_prompt(agent)]
         parts.append("## Guide éditorial (rédigé par Damien)\n\n" + self.db.editorial_guide())
         fb = self.db.recent_feedback(agent=agent, limit=12)
         if fb:

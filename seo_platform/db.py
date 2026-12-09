@@ -234,6 +234,10 @@ class Database:
                 (key, value),
             )
 
+    def delete_kv(self, key: str) -> None:
+        with self.tx() as c:
+            c.execute("DELETE FROM kv WHERE key = ?", (key,))
+
     def editorial_guide(self) -> str:
         return self.get_kv("editorial_guide", DEFAULT_GUIDE)
 

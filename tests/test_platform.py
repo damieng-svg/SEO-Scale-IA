@@ -152,3 +152,18 @@ def test_article_on_static_blog_is_manual(env):
     msg = publisher.apply(db, settings, db.decide(art["id"], "approve"))
     assert "copie le HTML" in msg
     assert db.get_proposal(art["id"])["status"] == "applied"
+
+
+def test_agent_prompt_editable_from_dashboard(env):
+    settings, db, llm, factory = env
+    client = TestClient(create_app(settings, db, context_factory=factory))
+    auth = ("damien", "pw")
+    assert "Content Writer" in client.get("/equipe", auth=auth).text
+    page = client.get("/equipe/content_writer", auth=auth)
+    assert page.status_code == 200 and "Rôle : Content Writer" in page.text
+    client.post("/equipe/content_writer", data={"prompt": "Toujours citer un exemple chiffré.", "action": "save"},
+                auth=auth)
+    assert "Toujours citer un exemple chiffré." in factory().system_prompt("content_writer")
+    client.post("/equipe/content_writer", data={"prompt": "", "action": "reset"}, auth=auth)
+    assert "Rôle : Content Writer" in factory().system_prompt("content_writer")
+    assert client.get("/equipe/inconnu", auth=auth).status_code == 404

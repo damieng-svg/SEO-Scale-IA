@@ -1,17 +1,26 @@
 {% extends "base.html" %}
 {% block content %}
 <h1>Ton équipe</h1>
-<p class="muted">Chaque agent lit le guide éditorial et tes derniers retours avant de travailler.</p>
-<div class="grid">
-{% for key, name, role in agents %}
-  {% set s = stats.get(key, {}) %}
-  <div class="card">
-    <strong>{{ name }}</strong>
-    <p class="muted" style="margin:6px 0 10px">{{ role }}</p>
-    {% if s.total %}<span class="badge">{{ s.total }} propositions</span><span class="badge conforme">{{ s.approved }} validées</span><span class="badge bloquant">{{ s.rejected }} refusées</span>{% endif %}
-  </div>
-{% endfor %}
+<p class="muted">Chaque agent lit le guide éditorial, ses consignes et tes derniers retours avant de travailler.
+Clique sur un agent pour voir sa fiche complète et modifier ses consignes.</p>
+<div class="card" style="font-size:14px">
+  <strong>Chaque matin à 6 h :</strong>
+  SEO Analyst lit la Search Console → Technical SEO propose des titles/metas → Content Writer rédige les briefs que tu as validés →
+  Content Strategist propose de nouveaux sujets (le lundi) → Legal Reviewer contrôle tout → SEO Director rédige ton rapport.
+  <br><span class="muted">Au plus 5 propositions par jour. Rien n'est publié sans ton clic.</span>
 </div>
+{% for key, name, role in agents %}
+  {% set s = stats.get(key, {}) %}{% set f = fiches[key] %}
+  <a class="card item" href="/equipe/{{ key }}" style="align-items:flex-start">
+    <div>
+      <div class="t">{{ name }}</div>
+      <div class="muted" style="margin-bottom:8px">{{ role }}</div>
+      <div style="font-size:14px"><strong>Quand :</strong> {{ f.quand }}<br><strong>Produit :</strong> {{ f.produit }}<br><strong>Toi :</strong> {{ f.toi }}</div>
+      {% if s.total %}<div style="margin-top:8px"><span class="badge">{{ s.total }} propositions</span><span class="badge conforme">{{ s.approved }} validées</span><span class="badge bloquant">{{ s.rejected }} refusées</span></div>{% endif %}
+    </div>
+    <div class="btn ghost">Fiche</div>
+  </a>
+{% endfor %}
 <h2>Tes derniers retours (mémoire des agents)</h2>
 <div class="card">
 <table>

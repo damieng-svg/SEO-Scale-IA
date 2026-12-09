@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import secrets
+from datetime import datetime, timedelta, timezone
 import threading
 from pathlib import Path
 
@@ -11,6 +12,7 @@ from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.templating import Jinja2Templates
 
 from .. import publisher
+from ..agents.base import load_prompt
 from ..config import Settings, load_settings
 from ..db import PENDING, Database
 from ..runner import build_context, run_once
@@ -25,6 +27,52 @@ AGENTS = [
     ("content_writer", "Content Writer", "Rédige les articles à partir des briefs que tu valides."),
     ("legal_reviewer", "Legal Reviewer", "Contrôle chaque contenu au regard du RIN et des règles de publicité."),
 ]
+
+# Fiche de poste de chaque agent : quand il travaille, ce qu'il lit, ce qu'il produit, ce que tu fais.
+FICHES = {
+    "seo_director": {
+        "quand": "Chaque matin, en dernier, une fois que les autres ont fini.",
+        "lit": "Le travail de la nuit, les chiffres Search Console, l'analyse du SEO Analyst, la file de validation.",
+        "produit": "Le rapport du jour en haut du tableau de bord : résumé, alertes, 3 priorités, tes décisions.",
+        "toi": "Tu lis le rapport (2 minutes). Rien à valider : il oriente ta journée.",
+        "limites": "Il ne crée pas de propositions lui-même.",
+    },
+    "seo_analyst": {
+        "quand": "Chaque matin, en premier.",
+        "lit": "Search Console : 28 derniers jours comparés aux 28 précédents, par requête et par page.",
+        "produit": "3 à 6 enseignements chiffrés (requêtes en position 4-20, CTR anormalement bas, reculs, cannibalisation).",
+        "toi": "Tu lis ses enseignements sur le tableau de bord. Ils alimentent les autres agents.",
+        "limites": "Les requêtes de marque (SEO Scale, Valérie Cama…) sont exclues des opportunités.",
+    },
+    "technical_seo": {
+        "quand": "Chaque matin (titles/metas) et chaque lundi (audit des pages du sitemap).",
+        "lit": "Les pages au CTR anormalement bas d'après la Search Console, leur title, meta et H1 actuels.",
+        "produit": "Au plus 2 propositions de title + meta par jour ; le lundi, les problèmes techniques importants.",
+        "toi": "Tu valides : le title et la meta sont modifiés dans Webflow (tu publies le site toi-même).",
+        "limites": "Il ne repropose pas une page déjà traitée depuis moins de 30 jours.",
+    },
+    "content_strategist": {
+        "quand": "Chaque lundi, ou dès qu'il n'y a plus de brief en attente.",
+        "lit": "Les requêtes Search Console, les pages existantes du site, les briefs déjà faits.",
+        "produit": "Jusqu'à 3 briefs : mot-clé, intention, angle, plan, maillage interne, justification.",
+        "toi": "Tu valides le sujet et l'angle. Le Content Writer rédige l'article le lendemain.",
+        "limites": "Il ne repropose pas un mot-clé déjà en cours ou refusé depuis moins de 30 jours.",
+    },
+    "content_writer": {
+        "quand": "Chaque matin, s'il y a des briefs validés (2 articles par jour au maximum).",
+        "lit": "Le brief validé, la page existante s'il s'agit d'une mise à jour, tes retours précédents.",
+        "produit": "Un article complet (1 500 à 2 500 mots) avec meta, FAQ, sources et points à vérifier.",
+        "toi": "Tu relis : valider, demander une correction (il réécrit selon ton commentaire) ou refuser.",
+        "limites": "Le blog étant en pages statiques, tu colles le HTML validé dans Webflow.",
+    },
+    "legal_reviewer": {
+        "quand": "Automatiquement, sur chaque title/meta et chaque article avant qu'il t'arrive.",
+        "lit": "Le contenu proposé.",
+        "produit": "Un verdict (conforme, à corriger, bloquant) et les passages problématiques avec une correction.",
+        "toi": "Tu tranches : son avis est affiché sur chaque proposition, il ne bloque rien seul.",
+        "limites": "Il signale « à vérifier » quand il n'est pas sûr d'un article du RIN : ce n'est pas un avis juridique.",
+    },
+}
 AGENT_NAMES = {k: n for k, n, _ in AGENTS}
 KIND_LABELS = {
     "meta_update": "Title / meta",
@@ -61,13 +109,21 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
             raise HTTPException(status.HTTP_401_UNAUTHORIZED, headers={"WWW-Authenticate": "Basic"})
         return credentials.username
 
+    def is_running() -> bool:
+        """Un passage est en cours s'il a démarré il y a moins de 45 min (sinon il a été interrompu)."""
+        runs = db.list_runs(limit=1)
+        if not runs or runs[0]["status"] != "running":
+            return False
+        started = datetime.fromisoformat(runs[0]["started_at"])
+        return datetime.now(timezone.utc) - started < timedelta(minutes=45)
+
     def start_background_run() -> bool:
         def target():
             try:
                 run_once(context_factory())
             except Exception:
                 pass  # l'erreur est enregistrée dans le journal de l'exécution
-        if any(r["status"] == "running" for r in db.list_runs(limit=1)):
+        if is_running():
             return False
         threading.Thread(target=target, daemon=True).start()
         return True
@@ -86,11 +142,10 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
     def dashboard(request: Request, user: str = Depends(auth)):
         pending = db.list_proposals(status=PENDING)
         run = db.latest_run()
-        runs = db.list_runs(limit=1)
         return TEMPLATES.TemplateResponse(request, "dashboard.html", {
             "pending": pending,
             "run": run,
-            "running": bool(runs and runs[0]["status"] == "running"),
+            "running": is_running(),
             "metrics": db.latest_metrics(),
             "counts": {
                 "pending": len(pending),
@@ -145,8 +200,31 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
             s["total"] += 1
             s["approved"] += p["status"] in ("approved", "applied")
             s["rejected"] += p["status"] == "rejected"
-        return TEMPLATES.TemplateResponse(request, "team.html", {"agents": AGENTS, "stats": stats,
+        return TEMPLATES.TemplateResponse(request, "team.html", {"agents": AGENTS, "stats": stats, "fiches": FICHES,
                                                                  "feedback": db.recent_feedback(limit=20)})
+
+    @app.get("/equipe/{agent}", response_class=HTMLResponse)
+    def agent_page(agent: str, request: Request, user: str = Depends(auth)):
+        if agent not in FICHES:
+            raise HTTPException(404)
+        name = AGENT_NAMES[agent]
+        custom = db.get_kv(f"prompt:{agent}")
+        return TEMPLATES.TemplateResponse(request, "agent.html", {
+            "key": agent, "name": name, "fiche": FICHES[agent], "prompt": custom or load_prompt(agent),
+            "customised": bool(custom), "saved": request.query_params.get("ok"),
+            "recent": [p for p in db.list_proposals(limit=300) if p["agent"] == agent][:10],
+            "feedback": db.recent_feedback(agent=agent, limit=10),
+        })
+
+    @app.post("/equipe/{agent}")
+    def save_agent(agent: str, prompt: str = Form(""), action: str = Form("save"), user: str = Depends(auth)):
+        if agent not in FICHES:
+            raise HTTPException(404)
+        if action == "reset" or not prompt.strip():
+            db.delete_kv(f"prompt:{agent}")
+        else:
+            db.set_kv(f"prompt:{agent}", prompt.replace("\r\n", "\n"))
+        return RedirectResponse(f"/equipe/{agent}?ok=1", status_code=303)
 
     @app.get("/guide", response_class=HTMLResponse)
     def guide(request: Request, user: str = Depends(auth)):

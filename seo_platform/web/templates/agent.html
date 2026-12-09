@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}{{ name }} · SEO Scale IA{% endblock %}
+{% block content %}
+<a href="/equipe" class="muted">← Équipe</a>
+<h1 style="margin-top:8px">{{ name }}</h1>
+<div class="card">
+  <table>
+    <tr><th style="width:170px">Quand il travaille</th><td>{{ fiche.quand }}</td></tr>
+    <tr><th>Ce qu'il lit</th><td>{{ fiche.lit }}</td></tr>
+    <tr><th>Ce qu'il produit</th><td>{{ fiche.produit }}</td></tr>
+    <tr><th>Ce que tu fais</th><td>{{ fiche.toi }}</td></tr>
+    <tr><th>Garde-fous</th><td>{{ fiche.limites }}</td></tr>
+  </table>
+</div>
+
+<h2>Ses consignes {% if customised %}<span class="badge a_corriger">modifiées par toi</span>{% else %}<span class="badge">version d'origine</span>{% endif %}</h2>
+<p class="muted">C'est exactement ce que l'agent lit avant chaque tâche (avec le contexte commun, le guide éditorial et tes derniers retours).
+Écris en français, simplement : « Ne propose jamais… », « Privilégie… ». Les changements s'appliquent dès le prochain passage.</p>
+{% if saved %}<div class="card" style="border-color:var(--ok)">Consignes enregistrées.</div>{% endif %}
+<form method="post" action="/equipe/{{ key }}" class="card">
+  <textarea name="prompt" style="min-height:340px;font-family:ui-monospace,Menlo,monospace;font-size:14px">{{ prompt }}</textarea>
+  <div style="display:flex;gap:10px;margin-top:12px">
+    <button class="btn" name="action" value="save">Enregistrer</button>
+    {% if customised %}<button class="btn ghost" name="action" value="reset">Revenir à la version d'origine</button>{% endif %}
+  </div>
+</form>
+
+<h2>Ses dernières propositions</h2>
+<div class="card">
+<table>
+{% for p in recent %}
+  <tr><td class="muted">{{ p.created_at[:10] }}</td><td><a href="/p/{{ p.id }}">{{ p.title }}</a></td><td>{{ status_labels.get(p.status, p.status) }}</td></tr>
+{% else %}<tr><td class="muted">{{ "Il intervient sur les propositions des autres agents." if key in ("legal_reviewer", "seo_director", "seo_analyst") else "Rien pour l'instant." }}</td></tr>{% endfor %}
+</table>
+</div>
+{% if feedback %}
+<h2>Tes retours sur son travail</h2>
+<div class="card"><ul class="tight">{% for f in feedback %}<li>« {{ f.comment }} » <span class="muted">({{ f.title }})</span></li>{% endfor %}</ul></div>
+{% endif %}
+{% endblock %}
