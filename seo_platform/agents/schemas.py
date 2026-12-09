@@ -7,16 +7,40 @@ from pydantic import BaseModel, Field
 
 
 # ---- SEO Analyst --------------------------------------------------------
-class Insight(BaseModel):
+Confiance = Literal["forte", "moyenne", "faible"]
+
+
+class Fait(BaseModel):
     titre: str
-    constat: str = Field(description="Le fait observé, chiffré")
-    impact: Literal["fort", "moyen", "faible"]
-    action_recommandee: str
+    constat: str = Field(description="Le fait observé, chiffré, avec la période")
+    famille: str = Field(description="Famille de requêtes concernée, ou « site »")
+    confiance: Confiance
+
+
+class Anomalie(BaseModel):
+    titre: str
+    constat: str
+    gravite: Literal["forte", "moyenne", "faible"]
+    confiance: Confiance
+    verification: str = Field(description="Ce que tu as vérifié toi-même (requête GSC filtrée, page, résultats de recherche) et ce que ça montre")
+
+
+class Hypothese(BaseModel):
+    hypothese: str
+    comment_verifier: str
+    statut: Literal["nouvelle", "en_cours", "confirmee", "infirmee"]
+    preuve: str = Field(description="Élément qui a fait évoluer le statut, vide si nouvelle")
 
 
 class AnalystReport(BaseModel):
-    resume: str = Field(description="3 à 5 phrases sur la santé SEO du site cette semaine")
-    insights: list[Insight]
+    resume: str = Field(description="3 phrases maximum : la tendance réelle, en séparant signal et bruit")
+    indicateur_cle: str = Field(description="Visibilité sur les requêtes qui rapportent : clics, impressions, position, évolution")
+    faits: list[Fait]
+    anomalies: list[Anomalie]
+    hypotheses: list[Hypothese]
+    a_surveiller: list[str] = Field(description="Variations trop faibles pour conclure")
+    visibilite_ia: str = Field(description="Résultat du test de visibilité IA si fait aujourd'hui, sinon vide")
+    donnees_manquantes: list[str]
 
 
 # ---- Technical SEO ------------------------------------------------------

@@ -35,6 +35,13 @@ class FakeSearchConsole:
             ("acquisition clients avocat", "blog/trouver-des-clients-avocat", 45, 10.4, 0.0),
             ("seo avocat", "blog/referencement-avocat", 150, 14.0, 0.0),
         ]
+        if dimensions == ["date"]:
+            days = (end - start).days + 1
+            return [Row([date.fromordinal(start.toordinal() + i).isoformat()], round(rnd.uniform(0.6, 1.4)),
+                         round(rnd.uniform(90, 150) * (1 + i / max(days, 1) * 0.2)), 0.01,
+                         round(rnd.uniform(10, 13), 1)) for i in range(days)]
+        base = base + [("agence référencement naturel", "", 60, 2.5, 0.0),
+                       ("seo avocats", "", 40, 9.0, 0.025)]
         rows = []
         for q, path, imp, pos, ctr in base:
             imp = int(imp * rnd.uniform(0.85, 1.15))
@@ -77,8 +84,12 @@ class FakeLLM:
 
     def run_agent(self, *, system, prompt, tools, handlers, finish_tool, max_turns=25, effort="high",
                   web_search=True):
-        """Simule une enquête : quelques appels d'outils puis deux missions."""
-        self.calls.append(("run_agent", prompt))
+        """Simule une enquête : quelques appels d'outils puis deux missions (Director) ou une analyse (Analyst)."""
+        self.calls.append(("run_agent" if finish_tool == "terminer_journee" else f"run_agent:{finish_tool}", prompt))
+        if finish_tool == "rendre_analyse":
+            handlers["search_console"]({"dimensions": ["page", "device"], "jours": 28,
+                                        "filtre_requete": "agence seo avocat", "filtre_page": "", "limite": 20})
+            return _analyst().model_dump()
         handlers["search_console"]({"dimensions": ["query", "page"], "jours": 28, "filtre_requete": "avocat",
                                     "filtre_page": "", "limite": 50})
         handlers["lire_page"]({"url": SITE})
@@ -125,17 +136,36 @@ class FakeLLM:
 
 def _analyst():
     return s.AnalystReport(
-        resume="La visibilité progresse (+ d'impressions) mais la position moyenne recule, surtout sur « seo avocat ». "
-               "La page d'accueil est bien placée sur « agence seo avocat » mais son taux de clic est faible. "
-               "« Référencement avocat » reste la plus grosse réserve de trafic, bloquée en page 3.",
-        insights=[
-            s.Insight(titre="Référencement avocat en page 3", constat="~930 impressions, position 22, 3 clics.",
-                      impact="fort", action_recommandee="Enrichir et restructurer l'article pilier, renforcer le maillage."),
-            s.Insight(titre="CTR faible sur « agence seo avocat »", constat="Position 2,8 mais CTR 1,3 % (attendu ~10 %).",
-                      impact="fort", action_recommandee="Réécrire le title et la meta de la page d'accueil."),
-            s.Insight(titre="Recul sur « seo avocat »", constat="Position 6,0 → 9,5 en 28 jours.",
-                      impact="moyen", action_recommandee="Vérifier la cannibalisation avec l'article pilier."),
+        resume="Les impressions montent, mais surtout sur des requêtes hors cible : sur les requêtes qui rapportent, "
+               "la visibilité est stable et la position recule sur « seo avocat ». Le seul signal fort est le CTR "
+               "très bas de la page d'accueil sur « agence seo avocat ».",
+        indicateur_cle="Requêtes qui rapportent (28 j) : 31 clics, 2 960 impressions, position 11,8 (contre 11,1). "
+                       "Stable en volume, légère baisse de position.",
+        faits=[
+            s.Fait(titre="« référencement avocat » bloqué en page 3", famille="seo_avocat", confiance="forte",
+                   constat="≈930 impressions (variantes avec et sans accent regroupées), position 22, 3 clics."),
+            s.Fait(titre="Recul de « seo avocat »", famille="seo_avocat", confiance="forte",
+                   constat="Position 6,0 → 9,5 sur 28 jours, ≈950 impressions, recul régulier sur 4 semaines."),
+            s.Fait(titre="Hors cible en hausse", famille="hors_cible", confiance="moyenne",
+                   constat="12 % des impressions viennent de requêtes génériques sans « avocat » (agence référencement…)."),
         ],
+        anomalies=[s.Anomalie(
+            titre="CTR de la page d'accueil sur « agence seo avocat »", gravite="forte", confiance="forte",
+            constat="Position 2,8, CTR 1,3 % pour ≈10 % attendus : environ 80 clics manqués sur 28 jours.",
+            verification="GSC filtré par page : 100 % des impressions sur la page d'accueil, CTR bas sur mobile comme "
+                         "sur ordinateur. Recherche web : 2 annonces et un encart IA au-dessus des résultats.")],
+        hypotheses=[
+            s.Hypothese(hypothese="Le title actuel ne reprend pas « agence SEO avocat » au début, d'où le CTR bas.",
+                        comment_verifier="Changer le title et comparer le CTR à J+14 et J+28.", statut="nouvelle",
+                        preuve=""),
+            s.Hypothese(hypothese="« seo avocat » recule parce que l'article pilier et l'accueil se partagent la requête.",
+                        comment_verifier="Suivre la répartition des impressions entre les deux pages chaque semaine.",
+                        statut="en_cours", preuve="Les deux pages reçoivent des impressions sur cette requête."),
+        ],
+        a_surveiller=["« consultant seo avocat » : -2 places mais seulement 40 impressions, à confirmer."],
+        visibilite_ia="Recherche « quelle agence SEO pour un cabinet d'avocats » : 3 agences concurrentes citées, "
+                      "SEO Scale absente. Indication seulement, pas une capture exacte.",
+        donnees_manquantes=["Rendez-vous cal.com (lien SEO → analyse offerte)", "Positions quotidiennes précises"],
     )
 
 

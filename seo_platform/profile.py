@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 
+from .analysis import DEFAULT_KEY_QUERIES
 from .db import Database
 
 DEFAULT_PROFILE: dict = {
@@ -16,6 +17,7 @@ DEFAULT_PROFILE: dict = {
     "creneaux_pris": [],                # ["Droit de la famille — Lyon", ...]
     "conversions": "RDV cal.com (principal), puis WhatsApp et téléphone",
     "concurrents": ["Ourama", "Guilhem Delachapelle", "Avocat Service", "Minucci Tech", "Hendy"],
+    "requetes_cles": list(DEFAULT_KEY_QUERIES),  # requêtes « qui rapportent », suivies chaque jour
     "visibilite_ia": True,
     "temps_quotidien_min": 15,
     "notes": "",
@@ -54,6 +56,7 @@ def profile_block(profile: dict) -> str:
         "- Créneaux d'exclusivité déjà pris (matière — ressort) : "
         + (", ".join(pris) if pris else "aucun, toutes les matières et tous les ressorts sont ouverts."),
         f"- Conversions comptées : {profile['conversions']}.",
+        f"- Requêtes « qui rapportent » suivies : {', '.join(profile.get('requetes_cles') or [])}.",
         f"- Concurrents à surveiller : {', '.join(profile.get('concurrents') or [])}.",
         f"- Visibilité dans les IA (ChatGPT, Perplexity, AI Overviews) : {'dans le périmètre' if profile.get('visibilite_ia') else 'hors périmètre'}.",
         f"- Temps de Damien : {profile['temps_quotidien_min']} minutes par jour, pas plus.",

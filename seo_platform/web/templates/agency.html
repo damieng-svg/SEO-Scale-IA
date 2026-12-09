@@ -21,6 +21,7 @@ Ces informations restent privées dans la base de l'application.</p>
   <p><label>Créneaux d'exclusivité déjà pris — une ligne par « matière — ressort »<br><textarea name="creneaux_pris" placeholder="Droit de la famille — Lyon">{{ p.creneaux_pris|join('\n') }}</textarea></label></p>
   <p><label>Conversions comptées<br><textarea name="conversions" style="min-height:40px">{{ p.conversions }}</textarea></label></p>
   <p><label>Concurrents — un par ligne<br><textarea name="concurrents">{{ p.concurrents|join('\n') }}</textarea></label></p>
+  <p><label>Requêtes « qui rapportent » suivies chaque jour par le SEO Analyst — une par ligne (accents et pluriels regroupés automatiquement)<br><textarea name="requetes_cles">{{ p.requetes_cles|join('\n') }}</textarea></label></p>
   <p><label><input type="checkbox" name="visibilite_ia" value="1" {{ 'checked' if p.visibilite_ia }}> Suivre aussi la visibilité dans les IA (ChatGPT, Perplexity, AI Overviews)</label></p>
   <p><label>Notes pour le Director (priorités du moment, contexte commercial…)<br><textarea name="notes">{{ p.notes }}</textarea></label></p>
   <button class="btn">Enregistrer</button>

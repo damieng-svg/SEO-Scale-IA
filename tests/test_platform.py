@@ -44,6 +44,42 @@ def test_analyze_detects_opportunities():
     assert a.current.clicks == 43
 
 
+def test_analysis_groups_variants_families_and_noise():
+    from seo_platform.analysis import family, normalize
+
+    assert normalize("Référencement avocats") == normalize("referencement avocat")
+    assert family("agence seo avocat") == "commerciale"
+    assert family("agence référencement angoulême") == "hors_cible"
+    cur = [
+        Row(["référencement avocat", SITE + "blog/x"], 1, 700, 0.0014, 29.0),
+        Row(["referencement avocat", SITE + "blog/x"], 2, 300, 0.0066, 22.0),
+        Row(["consultant seo avocat", SITE], 1, 40, 0.02, 12.0),
+        Row(["agence référencement naturel", SITE], 0, 30, 0, 2.0),
+    ]
+    prev = [Row(["consultant seo avocat", SITE], 1, 40, 0.02, 8.0)]
+    daily = [Row([f"2026-11-{d:02d}"], 1, 100, 0.01, 12.0) for d in range(1, 29)]
+    a = analyze(cur, prev, daily_current=daily, daily_previous=daily, daily_90=daily)
+    ref = next(q for q in a.top_queries if q["query"] == "référencement avocat")
+    assert ref["impressions"] == 1000 and ref["variantes"] == ["referencement avocat"]
+    assert a.current.impressions == 2800  # totaux par date, requêtes masquées incluses
+    assert a.position_drops == [] and a.a_surveiller[0]["confiance"] == "faible"  # 40 impressions = bruit
+    fam = {f["famille"]: f for f in a.familles}
+    assert fam["hors_cible"]["rapporte"] is False and fam["seo_avocat"]["impressions"] == 1000
+    assert a.requetes_cles[3]["requete"] == "référencement avocat" and a.requetes_cles[3]["impressions"] == 1000
+    assert a.tendance_hebdo and sum(w["jours"] for w in a.tendance_hebdo) == 28
+
+
+def test_analyst_report_veille_and_memory(env):
+    settings, db, llm, factory = env
+    result = run_once(factory())
+    assert result["analyst"]["anomalies"][0]["verification"]
+    assert db.get_kv("last_veille")
+    assert "seo_avocat" in {f["famille"] for f in db.latest_metrics()["familles"]}
+    run_once(factory())
+    second = [p for name, p in llm.calls if name == "run_agent:rendre_analyse"][-1]
+    assert "non aujourd'hui" in second and "Le title actuel" in second  # veille hebdo, hypothèses reprises
+
+
 def test_daily_run_creates_proposals_with_compliance(env):
     settings, db, llm, factory = env
     result = run_once(factory())

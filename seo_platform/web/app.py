@@ -22,7 +22,7 @@ TEMPLATES = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 
 AGENTS = [
     ("seo_director", "SEO Director", "Coordonne l'équipe, fixe les priorités et rédige ton rapport du matin."),
-    ("seo_analyst", "SEO Analyst", "Analyse la Search Console : positions, CTR, requêtes en recul, opportunités."),
+    ("seo_analyst", "SEO Analyst", "Dit ce qui se passe vraiment : faits chiffrés et fiables, anomalies vérifiées, hypothèses suivies."),
     ("technical_seo", "Technical SEO", "Titles, metas, audit des pages et problèmes techniques."),
     ("content_strategist", "Content Strategist", "Mots-clés, cocons sémantiques et briefs de contenus."),
     ("content_writer", "Content Writer", "Rédige les articles à partir des briefs que tu valides."),
@@ -43,11 +43,14 @@ FICHES = {
                    "Toute mission a un critère de succès à 28 jours. Il ne publie rien et n'engage aucun budget.",
     },
     "seo_analyst": {
-        "quand": "Chaque matin, en premier.",
-        "lit": "Search Console : 28 derniers jours comparés aux 28 précédents, par requête et par page.",
-        "produit": "3 à 6 enseignements chiffrés (requêtes en position 4-20, CTR anormalement bas, reculs, cannibalisation).",
-        "toi": "Tu lis ses enseignements sur le tableau de bord. Ils servent de point de départ au Director.",
-        "limites": "Les requêtes de marque (SEO Scale, Valérie Cama…) sont exclues des opportunités.",
+        "quand": "Chaque matin, en premier. Veille web (résultats Google, concurrents, visibilité IA) une fois par semaine.",
+        "lit": "Search Console : vrais totaux du site, tendance sur 13 semaines, requêtes par famille d'intention, "
+               "requêtes qui rapportent (réglables dans « Agence & plan »). Il creuse lui-même avec ses outils.",
+        "produit": "Des faits chiffrés avec un niveau de confiance, les anomalies qu'il a vérifiées, et des hypothèses "
+                   "qu'il suit d'un jour à l'autre (confirmée, infirmée, en cours).",
+        "toi": "Tu lis son encadré sur le tableau de bord. Le Director s'en sert pour décider.",
+        "limites": "Il ne recommande pas d'actions (c'est le Director). Il écarte les variations sur moins de 60 "
+                   "impressions comme du bruit. Sa veille web est une indication, pas une capture exacte de Google.",
     },
     "technical_seo": {
         "quand": "Sur mission du SEO Director (title/meta d'une page précise, audit hebdomadaire au plus).",
@@ -245,7 +248,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
     def save_agency(
         capacite_mensuelle: int = Form(...), taux_conversion: float = Form(...), panier: str = Form(""),
         places_annoncees: str = Form(""), creneaux_pris: str = Form(""), conversions: str = Form(""),
-        concurrents: str = Form(""), visibilite_ia: str = Form(""), temps_quotidien_min: int = Form(15),
+        concurrents: str = Form(""), requetes_cles: str = Form(""), visibilite_ia: str = Form(""), temps_quotidien_min: int = Form(15),
         notes: str = Form(""), user: str = Depends(auth),
     ):
         lines = lambda t: [x.strip() for x in t.splitlines() if x.strip()]  # noqa: E731
@@ -254,7 +257,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
             "taux_conversion": taux_conversion / 100 if taux_conversion > 1 else taux_conversion,
             "panier": panier.strip(), "places_annoncees": places_annoncees.strip(),
             "creneaux_pris": lines(creneaux_pris), "conversions": conversions.strip(),
-            "concurrents": lines(concurrents), "visibilite_ia": bool(visibilite_ia),
+            "concurrents": lines(concurrents), "requetes_cles": lines(requetes_cles), "visibilite_ia": bool(visibilite_ia),
             "temps_quotidien_min": temps_quotidien_min, "notes": notes.strip(),
         })
         return RedirectResponse("/agence?ok=1", status_code=303)

@@ -54,15 +54,32 @@
 </div>
 {% endif %}
 
-{% if run and run.brief and run.brief.analyst %}
-<h2>Enseignements du SEO Analyst</h2>
+{% if run and run.brief and run.brief.analyst %}{% set an = run.brief.analyst %}
+<h2>SEO Analyst : ce qui se passe vraiment</h2>
 <div class="card">
-  <p style="margin-top:0">{{ run.brief.analyst.resume }}</p>
-  <table>
-  {% for i in run.brief.analyst.insights %}
-    <tr><td><span class="badge">{{ i.impact }}</span></td><td><strong>{{ i.titre }}</strong><br><span class="muted">{{ i.constat }}</span></td><td>{{ i.action_recommandee }}</td></tr>
-  {% endfor %}
-  </table>
+  <p style="margin-top:0">{{ an.resume }}</p>
+  {% if an.indicateur_cle %}<p><strong>Indicateur clé :</strong> {{ an.indicateur_cle }}</p>{% endif %}
+  {% if metrics and metrics.familles %}
+  <table style="font-size:13px">
+    <tr><th>Famille de requêtes</th><th>Clics</th><th>Impressions</th><th>Position</th></tr>
+    {% for f in metrics.familles %}<tr{% if not f.rapporte %} class="muted"{% endif %}>
+      <td>{% if f.rapporte %}<strong>{{ f.libelle }}</strong>{% else %}{{ f.libelle }}{% endif %}</td>
+      <td>{{ f.clics }} <span class="muted">({{ f.clics_avant }})</span></td>
+      <td>{{ f.impressions }} <span class="muted">({{ f.impressions_avant }})</span></td>
+      <td>{{ f.position or '—' }} <span class="muted">({{ f.position_avant or '—' }})</span></td></tr>{% endfor %}
+  </table><p class="muted" style="font-size:12px">Entre parenthèses : les 28 jours précédents.</p>
+  {% endif %}
+  {% if an.faits %}<strong>Faits</strong><table>{% for i in an.faits %}
+    <tr><td style="width:90px"><span class="badge">{{ i.confiance }}</span></td><td><strong>{{ i.titre }}</strong><br><span class="muted">{{ i.constat }}</span></td></tr>{% endfor %}</table>{% endif %}
+  {% if an.anomalies %}<strong>Anomalies vérifiées</strong><table>{% for i in an.anomalies %}
+    <tr><td style="width:90px"><span class="badge {{ 'bloquant' if i.gravite == 'forte' else 'a_corriger' }}">{{ i.gravite }}</span></td><td><strong>{{ i.titre }}</strong><br>{{ i.constat }}<br><span class="muted">Vérifié : {{ i.verification }}</span></td></tr>{% endfor %}</table>{% endif %}
+  <details style="margin-top:8px"><summary><strong>Hypothèses, à surveiller, visibilité IA</strong></summary>
+    {% if an.hypotheses %}<ul class="tight">{% for h in an.hypotheses %}<li><span class="badge">{{ h.statut.replace('_', ' ') }}</span> {{ h.hypothese }} <span class="muted">· {{ h.comment_verifier }}{% if h.preuve %} · {{ h.preuve }}{% endif %}</span></li>{% endfor %}</ul>{% endif %}
+    {% if an.a_surveiller %}<strong>À surveiller (pas assez de données pour conclure)</strong><ul class="tight">{% for x in an.a_surveiller %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+    {% if an.visibilite_ia %}<p><strong>Visibilité IA :</strong> {{ an.visibilite_ia }}</p>{% endif %}
+    {% if an.donnees_manquantes %}<p class="muted">Données manquantes : {{ an.donnees_manquantes|join(' · ') }}</p>{% endif %}
+  </details>
+  {% if an.insights %}<table>{% for i in an.insights %}<tr><td><span class="badge">{{ i.impact }}</span></td><td><strong>{{ i.titre }}</strong><br><span class="muted">{{ i.constat }}</span></td></tr>{% endfor %}</table>{% endif %}
 </div>
 {% endif %}
 
