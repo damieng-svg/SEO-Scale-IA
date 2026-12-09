@@ -11,8 +11,8 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.templating import Jinja2Templates
 
-from .. import ai_visibility, leads, publisher
-from ..agents.base import load_prompt
+from .. import ai_visibility, costs, leads, publisher
+from ..agents.base import add_report_feedback, load_prompt, report_feedback
 from ..config import Settings, load_settings
 from ..profile import get_profile, objectives, save_profile
 from ..db import PENDING, Database
@@ -157,6 +157,10 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
             "run": run,
             "running": is_running(),
             "metrics": db.latest_metrics(),
+            "costs": costs.summary(db, date.today()),
+            "noted": request.query_params.get("note"),
+            "rated_today": {a: bool(report_feedback(db, a)) and report_feedback(db, a)[0]["date"] == date.today().isoformat()
+                            for a in ("seo_analyst", "seo_director")},
             "counts": {
                 "pending": len(pending),
                 "blocking": sum(1 for p in pending if (p["compliance"] or {}).get("verdict") == "bloquant"),
@@ -199,7 +203,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
     @app.get("/historique", response_class=HTMLResponse)
     def history(request: Request, user: str = Depends(auth)):
         items = [p for p in db.list_proposals(limit=300) if p["status"] != PENDING]
-        return TEMPLATES.TemplateResponse(request, "history.html", {"items": items, "runs": db.list_runs(limit=20)})
+        return TEMPLATES.TemplateResponse(request, "history.html", {"items": items, "runs": db.list_runs(limit=20),
+                                                                     "costs": costs.summary(db, date.today())})
 
     @app.get("/equipe", response_class=HTMLResponse)
     def team(request: Request, user: str = Depends(auth)):
@@ -258,6 +263,13 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
     def update_rendez_vous(rdv_id: int, statut: str = Form(""), source: str = Form(""), user: str = Depends(auth)):
         leads.set_status(db, rdv_id, statut or None, source or None)
         return RedirectResponse("/rendez-vous", status_code=303)
+
+    @app.post("/retour/{agent}")
+    def rate_report(agent: str, utile: str = Form(...), commentaire: str = Form(""), user: str = Depends(auth)):
+        if agent not in ("seo_analyst", "seo_director"):
+            raise HTTPException(404)
+        add_report_feedback(db, agent, date.today().isoformat(), utile == "oui", commentaire)
+        return RedirectResponse(f"/?note={agent}#{agent}", status_code=303)
 
     @app.get("/visibilite-ia", response_class=HTMLResponse)
     def ai_page(request: Request, user: str = Depends(auth)):

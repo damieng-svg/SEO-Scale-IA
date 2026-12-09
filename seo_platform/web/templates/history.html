@@ -1,6 +1,16 @@
 {% extends "base.html" %}
 {% block content %}
 <h1>Historique</h1>
+<h2 id="couts">Coûts API</h2>
+<div class="card">
+  <p style="margin-top:0"><strong>{{ costs.mois_usd }} $</strong> dépensés ce mois-ci · projection fin de mois : <strong>{{ costs.projection_mois_usd }} $</strong>
+  <span class="muted">(estimation d'après les jetons et recherches comptés ; les factures des fournisseurs font foi)</span></p>
+  <div class="grid">
+    <div><strong>Par usage</strong><table>{% for k, v in costs.par_usage.items() %}<tr><td>{{ k }}</td><td>{{ v }} $</td></tr>{% else %}<tr><td class="muted">Rien encore.</td></tr>{% endfor %}</table></div>
+    <div><strong>Par fournisseur</strong><table>{% for k, v in costs.par_fournisseur.items() %}<tr><td>{{ k }}</td><td>{{ v }} $</td></tr>{% endfor %}</table></div>
+    <div><strong>Derniers passages</strong><table>{% for r in costs.derniers_passages %}<tr><td>{{ r.day }}</td><td>{{ r.usd }} $</td></tr>{% endfor %}</table></div>
+  </div>
+</div>
 <h2>Décisions</h2>
 <div class="card">
 <table>

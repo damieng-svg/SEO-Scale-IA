@@ -18,6 +18,7 @@
 <div class="grid" style="margin-top:18px">
   <div class="card kpi"><div class="v">{{ counts.pending }}</div><div class="l">propositions à valider</div></div>
   <div class="card kpi"><div class="v">{{ counts.blocking }}</div><div class="l">bloquées par le Legal Reviewer</div></div>
+  <a class="card kpi" href="/historique#couts" style="text-decoration:none;color:inherit"><div class="v">{{ costs.mois_usd }} $</div><div class="l">coût API ce mois-ci (projection {{ costs.projection_mois_usd }} $)</div></a>
   {% if metrics %}
   {% set c, pv = metrics.current, metrics.previous %}
   <div class="card kpi"><div class="v">{{ c.clicks }}</div><div class="l">clics (28 j)
@@ -32,7 +33,7 @@
 </div>
 
 {% if brief %}
-<h2>Rapport du SEO Director</h2>
+<h2 id="seo_director">Rapport du SEO Director</h2>
 <div class="card report">
   {% if brief.situation_generale %}
   <p style="margin-top:0"><strong>1. Situation générale.</strong> {{ brief.situation_generale }}</p>
@@ -51,11 +52,18 @@
   {% if brief.point_objectifs %}<p><strong>Objectifs :</strong> {{ brief.point_objectifs }}</p>{% endif %}
   {% if brief.decisions_attendues %}<strong>Tes décisions du jour</strong><ul class="tight">{% for d in brief.decisions_attendues %}<li>{{ d }}</li>{% endfor %}</ul>{% endif %}
   {% endif %}
+  <form method="post" action="/retour/seo_director" class="rate" style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px">
+    {% if rated_today.seo_director %}<span class="muted">Merci, ton avis d'aujourd'hui est pris en compte au prochain passage.</span>{% else %}
+    <span class="muted">Ce rapport t'a été utile ?</span>
+    <input name="commentaire" placeholder="Pourquoi ? (facultatif, mais c'est ce qui le fait progresser)" style="width:55%;padding:6px;margin:0 8px">
+    <button class="btn ok" name="utile" value="oui" style="padding:6px 12px">Utile</button>
+    <button class="btn bad" name="utile" value="non" style="padding:6px 12px">Pas utile</button>{% endif %}
+  </form>
 </div>
 {% endif %}
 
 {% if run and run.brief and run.brief.analyst %}{% set an = run.brief.analyst %}
-<h2>SEO Analyst : ce qui se passe vraiment</h2>
+<h2 id="seo_analyst">SEO Analyst : ce qui se passe vraiment</h2>
 <div class="card">
   <p style="margin-top:0">{{ an.resume }}</p>
   {% if an.indicateur_cle %}<p><strong>Indicateur clé :</strong> {{ an.indicateur_cle }}</p>{% endif %}
@@ -79,6 +87,13 @@
     {% if an.visibilite_ia %}<p><strong>Visibilité IA :</strong> {{ an.visibilite_ia }}</p>{% endif %}
     {% if an.donnees_manquantes %}<p class="muted">Données manquantes : {{ an.donnees_manquantes|join(' · ') }}</p>{% endif %}
   </details>
+  <form method="post" action="/retour/seo_analyst" class="rate" style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px">
+    {% if rated_today.seo_analyst %}<span class="muted">Merci, ton avis d'aujourd'hui est pris en compte au prochain passage.</span>{% else %}
+    <span class="muted">Ce rapport t'a été utile ?</span>
+    <input name="commentaire" placeholder="Pourquoi ? (facultatif, mais c'est ce qui le fait progresser)" style="width:55%;padding:6px;margin:0 8px">
+    <button class="btn ok" name="utile" value="oui" style="padding:6px 12px">Utile</button>
+    <button class="btn bad" name="utile" value="non" style="padding:6px 12px">Pas utile</button>{% endif %}
+  </form>
   {% if an.insights %}<table>{% for i in an.insights %}<tr><td><span class="badge">{{ i.impact }}</span></td><td><strong>{{ i.titre }}</strong><br><span class="muted">{{ i.constat }}</span></td></tr>{% endfor %}</table>{% endif %}
 </div>
 {% endif %}

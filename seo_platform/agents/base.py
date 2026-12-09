@@ -18,6 +18,20 @@ def load_prompt(name: str) -> str:
     return (PROMPTS_DIR / f"{name}.md").read_text(encoding="utf-8")
 
 
+def report_feedback(db: Database, agent: str) -> list[dict]:
+    import json
+
+    raw = db.get_kv(f"report_feedback:{agent}")
+    return json.loads(raw) if raw else []
+
+
+def add_report_feedback(db: Database, agent: str, day: str, utile: bool, commentaire: str) -> None:
+    import json
+
+    items = [{"date": day, "utile": utile, "commentaire": commentaire.strip()}] + report_feedback(db, agent)
+    db.set_kv(f"report_feedback:{agent}", json.dumps(items[:30], ensure_ascii=False))
+
+
 @dataclass
 class Context:
     settings: Settings
@@ -44,6 +58,12 @@ class Context:
         """Prompt système = rôle commun + rôle de l'agent + guide éditorial + derniers retours."""
         parts = [self.agent_prompt("_commun"), self.agent_prompt(agent)]
         parts.append("## Guide éditorial (rédigé par Damien)\n\n" + self.db.editorial_guide())
+        rf = report_feedback(self.db, agent)[:8]
+        if rf:
+            parts.append(
+                "## Ce que Damien pense de tes derniers rapports\n\nAdapte ton travail en conséquence : ce qu'il "
+                "juge inutile, arrête de le faire ; ce qu'il juge utile, garde-le.\n\n"
+                + "\n".join(f"- {f['date']} [{'utile' if f['utile'] else 'pas utile'}] {f['commentaire']}" for f in rf))
         fb = self.db.recent_feedback(agent=agent, limit=12)
         if fb:
             lines = [

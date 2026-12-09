@@ -56,6 +56,7 @@ class ClaudeLLM:
         except self._anthropic.APIConnectionError as exc:
             raise LLMError(f"Connexion à Claude impossible : {exc}") from exc
 
+        _track(self.model, message, schema.__name__)
         if message.stop_reason == "refusal":
             raise LLMError("Claude a refusé la demande.")
         if message.stop_reason == "max_tokens":
@@ -102,6 +103,7 @@ def _run_agent(llm: "ClaudeLLM", *, system: str, prompt: str, tools: list[dict],
             raise LLMError(f"Erreur API Claude ({exc.status_code}) : {exc}") from exc
         except llm._anthropic.APIConnectionError as exc:
             raise LLMError(f"Connexion à Claude impossible : {exc}") from exc
+        _track(llm.model, response, f"agent:{finish_tool}")
         if getattr(response, "container", None):
             container_id = response.container.id
         if response.stop_reason == "refusal":
@@ -130,3 +132,26 @@ def _run_agent(llm: "ClaudeLLM", *, system: str, prompt: str, tools: list[dict],
         messages.append({"role": "user", "content": results})
     raise LLMError(f"L'agent n'a pas terminé en {max_turns} tours.")
 
+
+
+def _track(model: str, message, usage: str) -> None:
+    """Note les jetons et recherches web d'une réponse Claude pour le compteur de coûts."""
+    from . import costs
+
+    u = getattr(message, "usage", None)
+    if u is None:
+        return
+    stu = getattr(u, "server_tool_use", None)
+    costs.track("anthropic", model,
+                (getattr(u, "input_tokens", 0) or 0) + (getattr(u, "cache_creation_input_tokens", 0) or 0)
+                + int((getattr(u, "cache_read_input_tokens", 0) or 0) * 0.05),
+                getattr(u, "output_tokens", 0) or 0,
+                getattr(stu, "web_search_requests", 0) if stu else 0,
+                usage=_usage_label(usage))
+
+
+def _usage_label(raw: str) -> str:
+    return {"agent:terminer_journee": "SEO Director (enquête)", "agent:rendre_analyse": "SEO Analyst",
+            "DirectorDaily": "SEO Director (rapport)", "ComplianceReport": "Legal Reviewer",
+            "MetaProposal": "Technical SEO", "TechAudit": "Technical SEO", "ContentPlan": "Content Strategist",
+            "ArticleDraft": "Content Writer", "AnalystReport": "SEO Analyst"}.get(raw, raw if not raw.startswith("agent:") else "Agents")

@@ -9,6 +9,7 @@ import random
 from datetime import date
 
 from .agents import schemas as s
+from .llm import _usage_label
 from .sources.gsc import Row
 from .sources.site import PageInfo
 
@@ -77,8 +78,12 @@ class FakeEngine:
         self.name, self.cite_rate = name, cite_rate
 
     def ask(self, question: str):
+        from . import costs
         from .ai_visibility import Answer
 
+        costs.track({"ChatGPT": "openai", "Claude": "anthropic"}.get(self.name, self.name.lower()), {"ChatGPT": "gpt-6.2-sol", "Gemini": "gemini-3.8-flash",
+                                        "Mistral": "mistral-medium-latest"}.get(self.name, "claude-sonnet-5-5"),
+                    3000, 600, 1, "Visibilité IA")
         cited = (len(question) + len(self.name)) % 100 < self.cite_rate
         text = ("Plusieurs agences sont spécialisées : Ourama, Minucci Tech"
                 + (", ou SEO Scale (seo-avocat.fr), qui travaille en exclusivité par matière et par ressort." if cited else ".")
@@ -100,7 +105,10 @@ class FakeLLM:
         self.calls: list[tuple[str, str]] = []
 
     def structured(self, *, system, prompt, schema, effort="high", max_tokens=32000):
+        from . import costs
         self.calls.append((schema.__name__, prompt))
+        costs.track("anthropic", "claude-opus-5-5", 12000, 2500, 0,
+                    _usage_label(schema.__name__))
         if schema.__name__ == "DirectorDaily":
             return _director_daily(schema, prompt)
         return CANNED[schema]()
@@ -109,6 +117,9 @@ class FakeLLM:
                   web_search=True):
         """Simule une enquête : quelques appels d'outils puis deux missions (Director) ou une analyse (Analyst)."""
         self.calls.append(("run_agent" if finish_tool == "terminer_journee" else f"run_agent:{finish_tool}", prompt))
+        from . import costs
+        costs.track("anthropic", "claude-opus-5-5", 60000, 6000, 3 if web_search else 0,
+                    "SEO Director (enquête)" if finish_tool == "terminer_journee" else "SEO Analyst")
         if finish_tool == "rendre_analyse":
             handlers["search_console"]({"dimensions": ["page", "device"], "jours": 28,
                                         "filtre_requete": "agence seo avocat", "filtre_page": "", "limite": 20})

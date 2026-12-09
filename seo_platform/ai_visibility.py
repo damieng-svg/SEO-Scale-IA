@@ -20,6 +20,7 @@ from datetime import date, timedelta
 from typing import Protocol
 from urllib.parse import urlparse
 
+from . import costs
 from .analysis import normalize
 from .db import Database, now_iso
 
@@ -86,6 +87,9 @@ class OpenAIEngine:
             "model": self.model, "input": question,
             "tools": [{"type": "web_search", "user_location": LOCATION}],
         })
+        u = data.get("usage") or {}
+        costs.track("openai", self.model, u.get("input_tokens", 0), u.get("output_tokens", 0),
+                    sum(1 for i in data.get("output", []) if i.get("type") == "web_search_call"), "Visibilité IA")
         text, sources = [], []
         for item in data.get("output", []):
             if item.get("type") != "message":
@@ -108,6 +112,9 @@ class GeminiEngine:
         data = _post(f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent",
                      {"x-goog-api-key": self.key},
                      {"contents": [{"parts": [{"text": question}]}], "tools": [{"google_search": {}}]})
+        u = data.get("usageMetadata") or {}
+        costs.track("gemini", self.model, u.get("promptTokenCount", 0), u.get("candidatesTokenCount", 0), 1,
+                    "Visibilité IA")
         cand = (data.get("candidates") or [{}])[0]
         text = "".join(p.get("text", "") for p in cand.get("content", {}).get("parts", []))
         # Les URI de Gemini sont des liens de redirection : le titre porte le domaine réel
@@ -127,6 +134,9 @@ class MistralEngine:
         data = _post("https://api.mistral.ai/v1/conversations", {"Authorization": f"Bearer {self.key}"},
                      {"inputs": question, "model": self.model, "tools": [{"type": "web_search"}],
                       "stream": False, "store": False})
+        u = data.get("usage") or {}
+        costs.track("mistral", self.model, (u.get("prompt_tokens") or 0) + (u.get("connector_tokens") or 0),
+                    u.get("completion_tokens", 0), (u.get("connectors") or {}).get("web_search", 0), "Visibilité IA")
         text, sources = [], []
         for entry in data.get("outputs", []):
             if entry.get("type") != "message.output":
@@ -158,6 +168,8 @@ class ClaudeEngine:
         text, sources = [], []
         for _ in range(4):  # la recherche côté serveur peut demander une reprise (pause_turn)
             msg = self.client.messages.create(model=self.model, max_tokens=4000, tools=[tool], messages=messages)
+            from .llm import _track
+            _track(self.model, msg, "Visibilité IA")
             for block in msg.content:
                 if block.type == "text":
                     text.append(block.text)

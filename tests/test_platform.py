@@ -392,3 +392,22 @@ def test_calcom_sync_and_weekly_extras(env):
     assert extras.collect_weekly(ctx) == ["Relevé Bing Webmaster"]
     assert extras.collect_weekly(ctx) == []  # une fois par semaine
     assert extras.latest(db)["hebdomadaire"]["bing"]["28_jours"]["impressions"] == 400
+
+
+def test_costs_and_report_feedback(env):
+    from seo_platform import costs
+
+    settings, db, llm, factory = env
+    result = run_once(factory())
+    assert result["cout_usd"] > 0
+    summ = costs.summary(db, date.today())
+    assert summ["mois_usd"] > 0 and "SEO Analyst" in summ["par_usage"]
+    client = TestClient(create_app(settings, db, context_factory=factory))
+    auth = ("damien", "pw")
+    assert "coût API" in client.get("/", auth=auth).text
+    assert "Coûts API" in client.get("/historique", auth=auth).text
+    client.post("/retour/seo_analyst", data={"utile": "non", "commentaire": "Trop long, va à l'essentiel"}, auth=auth)
+    assert "Merci, ton avis" in client.get("/", auth=auth).text
+    run_once(factory())
+    analyst_system = factory().system_prompt("seo_analyst")
+    assert "pas utile] Trop long" in analyst_system

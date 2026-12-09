@@ -5,6 +5,7 @@ import threading
 
 from .agents.base import Context
 from .agents.seo_director import run_day
+from . import costs
 from .ai_visibility import engines_from_env
 from .config import Settings
 from .db import Database
@@ -56,8 +57,10 @@ def run_once(ctx: Context) -> dict | None:
             result = run_day(ctx)
         except Exception as exc:
             ctx.log(f"Échec global : {exc}")
+            costs.flush(ctx.db, ctx.run_id, ctx.today)
             ctx.db.finish_run(ctx.run_id, "failed", None)
             raise
+        result["cout_usd"] = costs.flush(ctx.db, ctx.run_id, ctx.today)
         status = "partial" if result["errors"] else "ok"
         ctx.db.finish_run(ctx.run_id, status, result)
         ctx.log("Fin de la journée de travail.")
