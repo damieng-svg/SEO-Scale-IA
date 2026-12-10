@@ -241,6 +241,17 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
                 else "Fait selon toi : le contrôle technique de demain vérifie que c'est bien corrigé."))
         return RedirectResponse("/", status_code=303)
 
+    @app.get("/p/{pid}/visuel/{index}")
+    def visual(pid: int, index: int, download: int = 0, user: str = Depends(auth)):
+        from fastapi.responses import Response
+
+        p = db.get_proposal(pid)
+        imgs = (p or {}).get("payload", {}).get("images", []) if p else []
+        if not (0 <= index < len(imgs)) or not imgs[index].get("svg"):
+            raise HTTPException(404)
+        headers = {"Content-Disposition": f'attachment; filename="{imgs[index]["fichier"]}"'} if download else {}
+        return Response(imgs[index]["svg"], media_type="image/svg+xml", headers=headers)
+
     @app.post("/p/{pid}/publie")
     def published(pid: int, url: str = Form(...), user: str = Depends(auth)):
         from ..agents import content_writer

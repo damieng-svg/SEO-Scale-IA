@@ -213,6 +213,25 @@ class ArticleDraft(BaseModel):
                     "par rapport au texte actuel ; vide pour un nouvel article")
 
 
+class DiagElement(BaseModel):
+    libelle: str = Field(description="Court : 2 à 6 mots")
+    detail: str = Field(description="Une phrase courte, ou la valeur de la 1re colonne pour une comparaison")
+    valeur: str = Field(description="Chiffre (type chiffres), valeur de la 2e colonne (comparaison), sinon vide")
+
+
+class DiagramSpec(BaseModel):
+    image_index: int = Field(description="Position du visuel dans la liste images de l'article (0 = premier)")
+    titre: str
+    type: Literal["etapes", "comparaison", "chiffres", "liste"]
+    colonnes: list[str] = Field(description="Comparaison : les 2 intitulés de colonnes ; sinon vide")
+    elements: list[DiagElement] = Field(description="3 à 8 éléments")
+    source: str = Field(description="Source des chiffres (étude de cas, Damien, texte officiel), sinon vide")
+
+
+class DiagramSet(BaseModel):
+    schemas: list[DiagramSpec]
+
+
 class Remplacement(BaseModel):
     avant: str = Field(description="Passage EXACT copié du texte actuel (corps HTML, chapô ou réponse de FAQ)")
     apres: str = Field(description="Passage corrigé")

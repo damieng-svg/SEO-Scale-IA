@@ -146,7 +146,12 @@
   <textarea readonly onclick="this.select()" style="min-height:140px;font-family:ui-monospace,Menlo,monospace;font-size:12px">{{ pk.corps_html }}</textarea>
   <p style="margin:12px 0 4px"><strong>Code de la page</strong> (données structurées Article, auteur = toi)</p>
   <textarea readonly onclick="this.select()" style="min-height:110px;font-family:ui-monospace,Menlo,monospace;font-size:12px">{{ pk.head_code }}</textarea>
-  {% if d.images %}<p style="margin:12px 0 4px"><strong>Visuels à produire</strong></p><table>{% for m in d.images %}<tr><td style="width:90px"><span class="badge">{{ m.type }}</span></td><td>{{ m.description }}<br><span class="muted">Texte alternatif : « {{ m.alt }} » · Emplacement : {{ m.emplacement }}</span></td></tr>{% endfor %}</table>{% endif %}
+  {% if d.images %}<p style="margin:12px 0 4px"><strong>Visuels</strong></p><table>{% for m in d.images %}<tr><td style="width:90px"><span class="badge">{{ m.type }}</span></td><td>{{ m.description }}<br><span class="muted">Texte alternatif : « {{ m.alt }} » · Emplacement : {{ m.emplacement }}</span>
+    {% if m.svg %}<div style="margin:10px 0"><img src="/p/{{ p.id }}/visuel/{{ loop.index0 }}" alt="{{ m.alt }}" style="max-width:100%;border:1px solid var(--line);border-radius:8px"></div>
+    <a class="btn" href="/p/{{ p.id }}/visuel/{{ loop.index0 }}?download=1">Télécharger {{ m.fichier }}</a> <span class="muted">· à importer dans Webflow (Assets), avec ce texte alternatif</span>
+    {% for c in m.chiffres_a_verifier %}{% if loop.first %}<p class="delta down" style="margin:6px 0 0">⚠ Chiffre(s) à confirmer dans le schéma : {% endif %}{{ c }}{{ ', ' if not loop.last }}{% if loop.last %}</p>{% endif %}{% endfor %}
+    {% elif m.type == 'schema' %}<br><span class="muted">Schéma non généré : à faire à la main.</span>
+    {% else %}<br><span class="muted">À produire par toi (photo réelle ou capture) : Google valorise les visuels originaux.</span>{% endif %}</td></tr>{% endfor %}</table>{% endif %}
 </div>
 {% endif %}
 

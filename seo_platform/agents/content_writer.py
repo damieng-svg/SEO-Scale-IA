@@ -7,11 +7,11 @@ import re
 from datetime import timedelta
 from urllib.parse import urlparse
 
-from .. import article_tools, content_inventory, google_rules, tech_crawl
+from .. import article_tools, content_inventory, diagrams, google_rules, tech_crawl
 from ..db import APPLIED, SUPERSEDED, now_iso
 from .base import Context
 from .legal_reviewer import review
-from .schemas import ArticleDraft, Corrections
+from .schemas import ArticleDraft, Corrections, DiagramSet
 
 AGENT = "content_writer"
 
@@ -165,6 +165,32 @@ def _correct(ctx: Context, d: dict, issues: list[str]) -> list[dict]:
     return log
 
 
+def _diagrams(ctx: Context, d: dict, corpus: str) -> None:
+    """Les visuels de type « schéma » sont décrits par l'IA puis dessinés en SVG par le code."""
+    idx = [i for i, m in enumerate(d.get("images", [])) if m["type"] == "schema"]
+    if not idx:
+        return
+    text = re.sub(r"<[^>]+>", " ", d["corps_html"])[:12000]
+    prompt = ("Décris chaque schéma à dessiner pour cet article, uniquement avec des informations présentes dans "
+              "l'article (aucun chiffre nouveau). Choisis le type qui sert le lecteur : etapes (processus), "
+              "comparaison (2 colonnes), chiffres (3 ou 4 chiffres clés sourcés), liste (points clés).\n\n"
+              + "\n".join(f"- image_index {i} : {d['images'][i]['description']} (emplacement : "
+                           f"{d['images'][i]['emplacement']})" for i in idx)
+              + f"\n\nArticle « {d['titre_h1']} » :\n{text}")
+    out = ctx.llm.structured(system=ctx.system_prompt(AGENT), prompt=prompt, schema=DiagramSet, effort="low",
+                             max_tokens=6000)
+    for spec in out.schemas:
+        if spec.image_index not in idx:
+            continue
+        sd = spec.model_dump()
+        m = d["images"][spec.image_index]
+        flat = " ".join(f"{e['libelle']} {e['detail']} {e['valeur']}" for e in sd["elements"])
+        m |= {"schema": sd, "svg": diagrams.render(sd),
+              "fichier": f"{diagrams.slug(m['alt'] or spec.titre)}.svg",
+              "chiffres_a_verifier": [f["chiffre"] for f in article_tools.unverified_facts(
+                  "<p>" + flat + "</p>", corpus + " " + text)]}
+
+
 def _sources_check(ctx: Context, sources: list[str]) -> list[dict]:
     out = []
     for src in sources[:6]:
@@ -198,6 +224,10 @@ def _save(ctx: Context, brief_proposal: dict, draft: ArticleDraft, parent_id: in
         alertes.append("Mise à jour sans le détail de ce qui change : compare avec la page en ligne avant de publier.")
     corpus = json.dumps(bp, ensure_ascii=False) + " " + " ".join(d.get("sources", []))
     facts = article_tools.unverified_facts(d["corps_html"] + " " + " ".join(q["reponse"] for q in d["faq"]), corpus)
+    try:
+        _diagrams(ctx, d, corpus)
+    except Exception as exc:  # noqa: BLE001 - un schéma raté ne bloque pas l'article
+        ctx.log(f"Content Writer : schémas non générés ({exc})")
     url = bp.get("url_existante") or ctx.settings.site_url.rstrip("/") + "/blog/" + d["slug"]
     payload = d | {
         "brief_id": brief_proposal["id"], "type": bp.get("type", "nouvel_article"),

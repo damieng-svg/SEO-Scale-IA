@@ -1001,3 +1001,30 @@ def test_writer_update_fix_facts_voice_package_and_publication(env):
     done = content_writer.after_publication(factory())
     v = db.get_proposal(art["id"])["payload"]["verif_publication"]
     assert done and v["essais"] and "ok" in v
+
+
+def test_diagrams_rendered_as_svg(env):
+    import xml.etree.ElementTree as ET
+
+    from seo_platform import diagrams
+
+    els = [{"libelle": f"Élément {i}", "detail": "Une phrase courte d'explication & <test>", "valeur": f"{i}0 %"}
+           for i in range(5)]
+    for kind in ("etapes", "comparaison", "chiffres", "liste"):
+        svg = diagrams.render({"titre": "Titre", "type": kind, "colonnes": ["Agence généraliste", "SEO Scale"],
+                               "elements": els, "source": "étude de cas"})
+        ET.fromstring(svg)  # SVG bien formé, texte échappé
+        assert "Élément 4" in svg and "seo-avocat.fr" in svg
+
+    settings, db, llm, factory = env
+    run_once(factory())
+    brief = db.list_proposals(status="pending", kind="content_brief")[-1]
+    db.decide(brief["id"], "approve")
+    run_once(factory())
+    art = db.list_proposals(status="pending", kind="article_draft")[0]
+    img = art["payload"]["images"][0]
+    assert img["svg"].startswith("<svg") and img["fichier"].endswith(".svg") and "cabinet" in img["fichier"]
+    client = TestClient(create_app(settings, db, context_factory=factory))
+    r = client.get(f"/p/{art['id']}/visuel/0?download=1", auth=("damien", "pw"))
+    assert r.headers["content-type"].startswith("image/svg+xml") and img["fichier"] in r.headers["content-disposition"]
+    assert "Télécharger" in client.get(f"/p/{art['id']}", auth=("damien", "pw")).text

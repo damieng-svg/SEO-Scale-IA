@@ -592,6 +592,13 @@ CANNED = {
     s.AnalystReport: _analyst, s.MetaProposal: _meta, s.ContentPlan: _plan, s.ArticleDraft: _article,
     s.ContentBrief: lambda: s.ContentBrief.model_validate(_brief(880)),
     s.ComplianceReport: _compliance,
+    s.DiagramSet: lambda: s.DiagramSet(schemas=[s.DiagramSpec(
+        image_index=0, titre="Les 4 leviers de visibilité d'un cabinet d'avocats, du plus rapide au plus durable",
+        type="etapes", colonnes=[], source="SEO Scale", elements=[
+            s.DiagElement(libelle="Fiche Google", detail="Optimiser la fiche Google Business Profile du cabinet.", valeur=""),
+            s.DiagElement(libelle="Pages matières", detail="Une page par domaine d'intervention, utile et précise.", valeur=""),
+            s.DiagElement(libelle="Contenus utiles", detail="Répondre aux questions des clients et des IA.", valeur=""),
+            s.DiagElement(libelle="Réputation", detail="Avis clients et citations, sans sollicitation interdite.", valeur="")])]),
     s.Corrections: lambda: s.Corrections(remplacements=[
         s.Remplacement(avant="Vous êtes le meilleur avocat de Lyon ? Dites-le.",
                        apres="Mettez en avant vos domaines d'intervention et votre ressort, sans comparaison.",
