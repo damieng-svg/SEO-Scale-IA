@@ -1015,6 +1015,8 @@ def test_diagrams_rendered_as_svg(env):
                                "elements": els, "source": "étude de cas"})
         ET.fromstring(svg)  # SVG bien formé, texte échappé
         assert "Élément 4" in svg and "seo-avocat.fr" in svg
+        # design system du site : Archivo intégrée, lime d'accent, texte neutral-950
+        assert "font/woff2" in svg and diagrams.DS["accent"] in svg and diagrams.DS["text_primary"] in svg
 
     settings, db, llm, factory = env
     run_once(factory())

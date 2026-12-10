@@ -77,17 +77,26 @@ def author_name(signature: str) -> str:
 
 
 def cta_box(site_url: str) -> str:
+    """Encadré aux couleurs du design system (fond lime-50, bordure lime-300, bouton lime, texte neutral-950)."""
     url = site_url.rstrip("/") + "/#rdv"
-    return ('<div class="encadre-analyse" style="border:2px solid #1f3a5f;border-radius:10px;padding:20px;margin:28px 0">'
-            "<p><strong>Votre cabinet est-il visible quand un client cherche un avocat dans votre matière ?</strong></p>"
-            "<p>Je fais l'analyse gratuitement : positions, concurrents, potentiel de dossiers. Un seul cabinet par "
-            "matière et par ressort.</p>"
-            f'<p><a href="{url}"><strong>Réserver mon analyse offerte</strong></a></p></div>')
+    return ('<div class="encadre-analyse" style="background:#fbfdf4;border:1px solid #c8e56a;border-radius:16px;'
+            'padding:28px;margin:32px 0;font-family:Archivo,Arial,sans-serif;color:#1e2021">'
+            '<p style="margin:0 0 8px;font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;'
+            'color:#587219">Analyse offerte</p>'
+            '<p style="margin:0 0 8px;font-size:20px;font-weight:600;line-height:1.3">Votre cabinet est-il visible '
+            "quand un client cherche un avocat dans votre matière ?</p>"
+            '<p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#5c615d">Je fais l\'analyse gratuitement : '
+            "positions, concurrents, potentiel de dossiers. Un seul cabinet par matière et par ressort.</p>"
+            f'<a href="{url}" style="display:inline-block;background:#c8e56a;color:#1e2021;font-weight:600;'
+            'font-size:15px;padding:12px 22px;border-radius:999px;text-decoration:none">Réserver mon analyse offerte'
+            "</a></div>")
 
 
 def author_box(signature: str) -> str:
-    return ('<div class="bloc-auteur" style="border-top:1px solid #ddd;margin-top:32px;padding-top:16px">'
-            f"<p><strong>Rédigé par {escape(author_name(signature))}</strong></p><p>{escape(signature)}</p></div>")
+    return ('<div class="bloc-auteur" style="background:#f5f5f3;border:1px solid #e4e4df;border-radius:16px;'
+            'padding:20px 24px;margin-top:40px;font-family:Archivo,Arial,sans-serif;color:#1e2021">'
+            f'<p style="margin:0 0 4px;font-size:15px;font-weight:600">Rédigé par {escape(author_name(signature))}</p>'
+            f'<p style="margin:0;font-size:14px;line-height:1.6;color:#5c615d">{escape(signature)}</p></div>')
 
 
 def faq_html(faq: list[dict]) -> str:
