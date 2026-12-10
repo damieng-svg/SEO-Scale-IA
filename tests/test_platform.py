@@ -1079,3 +1079,81 @@ def test_writing_quality_for_google_and_ai_answers(env):
     qs = [q for f, q in ai_visibility.panel_prompts(db, today) if f == "article"]
     assert qs == ["Q1 ?", "Q2 ?", "Q4 ?", "Q5 ?"]
     assert not [f for f, _ in ai_visibility.panel_prompts(db, date(2027, 3, 1)) if f == "article"]
+
+
+def test_google_reviewer_v2_compares_grades_rechecks_and_learns(env):
+    import json
+
+    from seo_platform import ai_visibility, google_rules, impact, keywords
+    from seo_platform.agents import content_strategist
+    from seo_platform.agents.schemas import ContentBrief
+    from seo_platform.demo import _brief
+    from seo_platform.sources.site import Fetched
+
+    settings, db, llm, factory = env
+
+    class CompSite(FakeSite):
+        def fetch(self, url, user_agent=None):
+            if "ourama.fr" in url:
+                body = " ".join(["Le référencement d'un cabinet passe par la fiche Google Business Profile."] * 20)
+                return Fetched(url, 200, {}, f"<html><body><nav>menu</nav><main><h1>Guide</h1><p>{body}</p>"
+                                             "</main></body></html>", 900)
+            return super().fetch(url, user_agent)
+
+    ctx = factory()
+    ctx.site = CompSite()
+    ctx.dataforseo = FakeDFS()
+    keywords.serp(ctx, "référencement avocat")  # la page Google du brief, déjà achetée
+
+    # A. comparaison : page Google (cache, sans nouvel achat) + texte des concurrents, gardé 30 jours
+    comp = google_rules.competition(ctx, "référencement avocat")
+    assert comp["page_google"]["resultats"] and comp["concurrents"][0]["url"] == "https://ourama.fr/x"
+    assert "menu" not in comp["concurrents"][0]["texte"]
+    assert sum(1 for c in ctx.dataforseo.calls if c[0] == "serp") == 1
+    assert json.loads(db.get_kv(google_rules.COMPETITION_KEY))["référencement avocat"]
+
+    # B + C. notes, grille officielle, passages cités et gravité ; seul l'important part en correction
+    rv = google_rules.review(ctx, "brief", {"x": 1}, keyword="référencement avocat")
+    assert rv["besoin_satisfait"] and rv["qualite_page"] and rv["grille"] and rv["comparaison"]["source"].startswith("1 ")
+    prompt = next(p for name, p in reversed(llm.calls) if name == "GoogleReview")
+    assert "q-mieux-que-serp" in prompt and "ourama.fr" in prompt
+    assert [c["regle_id"] for c in google_rules.must_fix(rv)] == ["utile-original"]  # le mineur n'y va pas
+    assert len(google_rules.GRILLE) >= 20
+
+    # D. contre-vérification après correction, sur les seuls points corrigés
+    pid = content_strategist._store(ctx, ContentBrief.model_validate(_brief(880)), key="brief:rv2", summary="s")
+    p = db.get_proposal(pid)
+    revue = p["payload"]["controle_google"]["revue"]
+    assert revue["contre_verification"] == {"verifies": 1, "restants": 0}
+    assert next(c for c in revue["criteres"] if c["regle_id"] == "utile-original")["apres_correction"] == "corrigé"
+    recheck_prompt = next(p for name, p in reversed(llm.calls) if name == "GoogleRecheck")
+    assert "utile-original" in recheck_prompt and "eeat-comment" not in recheck_prompt
+
+    # E. « Pas d'accord » : gardé comme jurisprudence et relu à la relecture suivante
+    client = TestClient(create_app(settings, db, context_factory=factory))
+    page = client.get(f"/p/{pid}", auth=("damien", "pw")).text
+    assert "besoin satisfait" in page and "Pas d'accord ?" in page and "Ce qu'on apporte en plus" in page
+    r = client.post(f"/p/{pid}/relecteur", data={"regle_id": "eeat-comment", "commentaire": "Les briefs n'ont pas "
+                    "à mentionner l'IA, c'est l'article qui le fera."}, auth=("damien", "pw"), follow_redirects=False)
+    assert r.status_code == 303 and google_rules.disagreements(db)[0]["regle_id"] == "eeat-comment"
+    google_rules.review(ctx, "brief", {"x": 2})
+    assert "Tu as contesté" in client.get(f"/p/{pid}", auth=("damien", "pw")).text
+    assert "Jurisprudence de Damien" in google_rules._reviewer_memory(db)
+    assert "article qui le fera" in client.get("/google", auth=("damien", "pw")).text
+
+    # F. calibrage : notes du relecteur face aux résultats à J+28 (clics, citations IA)
+    art = db.add_proposal(agent="content_writer", kind="article_draft", run_id=None, title="Article : T",
+                          summary="s", payload={"titre_h1": "T", "questions_cles": ["Q art ?"],
+                                                "controle_google": {"revue": rv}})
+    impact.ensure_schema(db)
+    with db.tx() as c:
+        c.execute("INSERT INTO impacts (proposal_id, url, applied_on, baseline_json, d28_json) VALUES (?,?,?,?,?)",
+                  (art, SITE + "blog/t", "2026-11-01", json.dumps({"clics": 1}),
+                   json.dumps({"clics": 9, "impressions": 300, "position": 7.5})))
+    ai_visibility.ensure_schema(db)
+    with db.tx() as c:
+        c.execute("INSERT INTO ai_checks (created_at, day, engine, famille, question, essai, score_json) "
+                  "VALUES ('x', '2026-11-20', 'claude', 'article', 'Q art ?', 1, ?)", (json.dumps({"cite": True}),))
+    cal = google_rules.calibration(db)
+    assert cal[0]["resultat_j28"]["clics_14j"] == 9 and cal[0]["resultat_j28"]["cite_par_les_ia"] == "1/1 réponses"
+    assert "résultats réels à J+28" in google_rules._reviewer_memory(db)

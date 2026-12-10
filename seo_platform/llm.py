@@ -155,5 +155,5 @@ def _usage_label(raw: str) -> str:
             "DirectorDaily": "SEO Director (rapport)", "ComplianceReport": "Legal Reviewer",
             "MetaProposal": "Technical SEO", "TechAudit": "Technical SEO", "SchemaProposal": "Technical SEO", "LinkPlan": "Technical SEO",
             "agent:proposer_balises": "Technical SEO", "ContentPlan": "Content Strategist",
-            "ArticleDraft": "Content Writer", "Corrections": "Content Writer", "DiagramSet": "Content Writer", "GoogleReview": "Relecteur Google",
+            "ArticleDraft": "Content Writer", "Corrections": "Content Writer", "DiagramSet": "Content Writer", "GoogleReview": "Relecteur Google", "GoogleRecheck": "Contre-vérification Google",
             "GuidelineWatch": "Veille Google", "ContentBrief": "Content Strategist", "AnalystReport": "SEO Analyst"}.get(raw, raw if not raw.startswith("agent:") else "Agents")

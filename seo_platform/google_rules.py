@@ -157,22 +157,228 @@ def keyword_density(text_html: str, keyword: str) -> float:
     return n * len(kw.split()) / total
 
 
-def review(ctx, scope: str, content: dict) -> dict:
-    """Relecteur Google : chaque règle « revue » est jugée ok / à corriger / non applicable."""
-    from .agents.schemas import GoogleReview
+# Questions d'auto-évaluation publiées par Google (texte officiel, page « Créer du contenu utile », en français).
+GRILLE: list[tuple[str, str, str]] = [
+    ("q-original", "Contenu et qualité", "Votre contenu fournit-il des informations, des rapports ou des travaux de "
+     "recherche ou d'analyse véritablement originaux ?"),
+    ("q-exhaustif", "Contenu et qualité", "Offre-t-il une description substantielle ou exhaustive du sujet ?"),
+    ("q-utile", "Contenu et qualité", "Fournit-il des informations réellement utiles et intéressantes ?"),
+    ("q-valeur-ajoutee", "Contenu et qualité", "Si votre contenu s'appuie sur d'autres sources, l'avez-vous simplement "
+     "recopié ou reformulé, ou y avez-vous apporté de la valeur ajoutée et une touche d'originalité ?"),
+    ("q-titre-resume", "Contenu et qualité", "Le titre résume-t-il clairement le contenu de la page ?"),
+    ("q-titre-sobre", "Contenu et qualité", "Le titre principal ou le titre de la page évite-t-il d'exagérer ou d'être "
+     "choquant ?"),
+    ("q-favoris", "Contenu et qualité", "Est-ce le genre de page que vous aimeriez ajouter à vos favoris, partager avec "
+     "un ami ou recommander ?"),
+    ("q-papier", "Contenu et qualité", "Ce contenu pourrait-il apparaître dans un magazine, une encyclopédie ou un "
+     "livre en version papier ?"),
+    ("q-mieux-que-serp", "Contenu et qualité", "Le contenu offre-t-il des informations plus pertinentes que les autres "
+     "pages dans les résultats de recherche ?"),
+    ("q-fautes", "Contenu et qualité", "Le contenu présente-t-il des fautes d'orthographe ou des erreurs de style ?"),
+    ("q-soin", "Contenu et qualité", "Le contenu a-t-il été créé avec soin ou semble-t-il avoir été rédigé à la hâte ?"),
+    ("q-confiance", "Niveau d'expertise", "Le contenu présente-t-il les informations d'une manière qui suscite la "
+     "confiance ? Par exemple, cite-t-il ses sources, est-il en mesure de prouver son niveau d'expertise, donne-t-il "
+     "accès à la biographie de l'auteur ou fournit-il des informations générales sur les créateurs de la page ?"),
+    ("q-autorite", "Niveau d'expertise", "Si un internaute analysait le contenu du site, aurait-il l'impression qu'il "
+     "est fiable ou qu'il fait autorité dans son domaine spécifique ?"),
+    ("q-expert", "Niveau d'expertise", "Ce contenu est-il écrit ou révisé par un expert ou un passionné qui connaît "
+     "bien le sujet ?"),
+    ("q-erreurs", "Niveau d'expertise", "Le contenu présente-t-il des erreurs factuelles facilement vérifiables ?"),
+    ("q-audience", "People-first", "Votre entreprise ou votre site ont-ils une audience existante ou ciblée qui "
+     "trouverait votre contenu utile si elle s'adressait directement à vous ?"),
+    ("q-experience", "People-first", "Votre contenu démontre-t-il clairement une expertise et des connaissances sans "
+     "égal (expertise acquise après avoir utilisé un produit ou un service, ou après avoir visité un lieu, par "
+     "exemple) ?"),
+    ("q-objectif-lecteur", "People-first", "Un internaute qui lit votre contenu se sentira-t-il suffisamment instruit "
+     "sur un sujet pour atteindre son objectif ?"),
+    ("q-benefice", "People-first", "Un internaute qui lit vos contenus aura-t-il l'impression d'en avoir bénéficié ?"),
+    ("q-qui", "Qui, comment, pourquoi", "L'identité du créateur du contenu est-elle évidente pour les visiteurs ? Les "
+     "pages qui devraient disposer d'une signature en ont-elles une ?"),
+    ("q-comment", "Qui, comment, pourquoi", "L'utilisation de l'automatisation, y compris la génération par IA, "
+     "est-elle évidente pour les visiteurs, et expliquez-vous comment et pourquoi elle a été utilisée ?"),
+    ("q-pourquoi", "Qui, comment, pourquoi", "Pourquoi a-t-il été créé ?"),
+]
+# Questions où « oui » est le mauvais signe.
+GRILLE_NEGATIVES = {"q-fautes", "q-erreurs"}
+NEEDS_MET = ["echec", "faible", "moyen", "eleve", "total"]
+PAGE_QUALITY = ["tres_faible", "faible", "moyenne", "elevee", "tres_elevee"]
 
+COMPETITION_KEY = "competition_cache"
+DISAGREE_KEY = "reviewer_disagreements"
+OUR_HOST = "seo-avocat.fr"
+
+
+def competition(ctx, keyword: str) -> dict:
+    """Ce qui est déjà classé : page Google (cache DataForSEO, sans nouvel achat) + texte des 3 premiers concurrents."""
+    from datetime import timedelta
+    from urllib.parse import urlparse
+
+    from . import article_tools, keywords
+
+    k = (keyword or "").strip().lower()
+    if not k:
+        return {}
+    cache = json.loads(ctx.db.get_kv(COMPETITION_KEY) or "{}")
+    fresh_after = (ctx.today - timedelta(days=30)).isoformat()
+    if cache.get(k, {}).get("jour", "") >= fresh_after:
+        return cache[k]
+    serp = json.loads(ctx.db.get_kv(keywords.SERP_CACHE_KEY) or "{}").get(k) or {}
+    out = {"jour": ctx.today.isoformat(), "requete": k,
+           "page_google": {x: serp.get(x) for x in ("resultats", "autres_questions", "reponse_ia_google") if serp.get(x)},
+           "concurrents": []}
+    fetch = getattr(ctx.site, "fetch", None)
+    for r in serp.get("resultats", []) or []:
+        url = r.get("url") or ""
+        if not url or OUR_HOST in urlparse(url).netloc or not fetch:
+            continue
+        try:
+            got = fetch(url)
+        except Exception:  # noqa: BLE001 - un concurrent illisible ne bloque pas la relecture
+            got = None
+        if got is not None and got.status == 200 and got.html:
+            text = article_tools.main_content(got.html, 6000)
+            if len(text.split()) > 100:
+                out["concurrents"].append({"position": r.get("position"), "url": url, "titre": r.get("titre"),
+                                           "texte": text})
+        if len(out["concurrents"]) == 3:
+            break
+    if out["page_google"] or out["concurrents"]:
+        cache = {q: v for q, v in cache.items() if v.get("jour", "") >= fresh_after} | {k: out}
+        ctx.db.set_kv(COMPETITION_KEY, json.dumps(cache, ensure_ascii=False))
+    return out
+
+
+def disagreements(db) -> list[dict]:
+    return json.loads(db.get_kv(DISAGREE_KEY) or "[]")
+
+
+def disagree(db, pid: int, regle_id: str, commentaire: str, today: str) -> bool:
+    """Damien conteste une ligne du Relecteur : gardée comme jurisprudence pour les relectures suivantes."""
+    p = db.get_proposal(pid)
+    if not p or not commentaire.strip():
+        return False
+    revue = ((p["payload"].get("controle_google") or {}).get("revue") or {})
+    line = next((c for c in revue.get("criteres", []) if c["regle_id"] == regle_id), None)
+    if not line:
+        return False
+    items = disagreements(db)
+    items.append({"date": today, "proposition": pid, "type": p["kind"], "regle_id": regle_id,
+                  "statut_relecteur": line["statut"], "constat": line["constat"][:300],
+                  "commentaire": commentaire.strip()[:500]})
+    db.set_kv(DISAGREE_KEY, json.dumps(items[-40:], ensure_ascii=False))
+    line["conteste"] = commentaire.strip()[:500]
+    db.update_payload(pid, p["payload"])
+    return True
+
+
+def calibration(db, limit: int = 10) -> list[dict]:
+    """Notes du Relecteur face aux résultats réels des articles à J+28 (clics, citations par les IA)."""
+    from . import ai_visibility, impact
+
+    impact.ensure_schema(db)
+    ai_visibility.ensure_schema(db)
+    out = []
+    for row in db._conn.execute("SELECT * FROM impacts WHERE d28_json IS NOT NULL ORDER BY applied_on DESC"):
+        p = db.get_proposal(row["proposal_id"]) or {}
+        if p.get("kind") != "article_draft":
+            continue
+        d = p.get("payload") or {}
+        revue = (d.get("controle_google") or {}).get("revue") or {}
+        if not revue:
+            continue
+        cited = total = 0
+        for q in d.get("questions_cles", []) or []:
+            for r in db._conn.execute("SELECT score_json FROM ai_checks WHERE question = ? AND score_json IS NOT NULL",
+                                      (q,)):
+                total += 1
+                sc = json.loads(r["score_json"])
+                cited += bool(sc.get("cite") or sc.get("lien_site"))
+        before, after = json.loads(row["baseline_json"] or "{}"), json.loads(row["d28_json"])
+        out.append({"article": d.get("titre_h1"), "url": row["url"], "publie_le": row["applied_on"],
+                    "notes_relecteur": {"besoin_satisfait": revue.get("besoin_satisfait"),
+                                        "qualite_page": revue.get("qualite_page"), "verdict": revue.get("verdict")},
+                    "resultat_j28": {"clics_14j": after.get("clics"), "clics_14j_avant": before.get("clics"),
+                                     "impressions_14j": after.get("impressions"), "position": after.get("position"),
+                                     "cite_par_les_ia": f"{cited}/{total} réponses" if total else "pas mesuré"}})
+        if len(out) >= limit:
+            break
+    return out
+
+
+def _reviewer_memory(db) -> str:
+    parts = []
+    dis = disagreements(db)[-15:]
+    if dis:
+        parts.append("## Jurisprudence de Damien (lignes de tes relectures qu'il a contestées)\nNe refais pas ces "
+                     "erreurs ; applique son raisonnement aux cas semblables.\n" + "\n".join(
+                         f"- {x['date']} [{x['regle_id']}] tu avais dit « {x['statut_relecteur']} » : {x['constat']} → "
+                         f"Damien : {x['commentaire']}" for x in dis))
+    cal = calibration(db)
+    if cal:
+        parts.append("## Tes notes passées face aux résultats réels à J+28\nSi tes notes élevées ne donnent pas de "
+                     "résultats (ou l'inverse), ajuste ta sévérité.\n" + json.dumps(cal, ensure_ascii=False))
+    return "\n\n".join(parts)
+
+
+def review(ctx, scope: str, content: dict, keyword: str = "", only: list[str] | None = None,
+           previous: list[dict] | None = None) -> dict:
+    """Relecteur Google : règles « revue » (passage cité + gravité), grille officielle, notes besoin / qualité,
+    comparaison avec ce qui est déjà classé. `only` = contre-vérification des seules règles à corriger."""
+    from .agents.schemas import GoogleRecheck, GoogleReview
+
+    system = ctx.system_prompt("google_reviewer") + "\n\n" + for_prompt(ctx.db)
+    memory = _reviewer_memory(ctx.db)
+    if memory:
+        system += "\n\n" + memory
+    if only:
+        prompt = (f"Contre-vérification après correction ({scope}). Ces points étaient à corriger :\n"
+                  + "\n".join(f"- [{c['regle_id']}] « {c.get('extrait', '')} » : {c['constat']} → {c['correction']}"
+                               for c in previous or [] if c["regle_id"] in only)
+                  + "\n\nPour chaque id, dis si c'est maintenant ok dans le contenu corrigé ci-dessous.\n\n"
+                  + json.dumps(content, ensure_ascii=False, indent=1))
+        out = ctx.llm.structured(system=system, prompt=prompt, schema=GoogleRecheck, effort="low", max_tokens=4000)
+        return out.model_dump()
     ids = [r["id"] for r in all_rules(ctx.db) if "revue" in r["application"]]
-    prompt = (f"Contenu à relire : {scope}.\nRègles à juger (une ligne par id, dans cet ordre) : {', '.join(ids)}.\n\n"
-              + json.dumps(content, ensure_ascii=False, indent=1))
-    out = ctx.llm.structured(system=ctx.system_prompt("google_reviewer") + "\n\n" + for_prompt(ctx.db),
-                             prompt=prompt, schema=GoogleReview, effort="medium", max_tokens=12000)
-    return out.model_dump()
+    comp = competition(ctx, keyword) if keyword else {}
+    prompt = (f"Contenu à relire : {scope}.\nRègles à juger (une ligne par id, dans cet ordre) : {', '.join(ids)}.\n"
+              "Grille officielle de Google (une réponse par id) :\n"
+              + "\n".join(f"- [{i}] {q}" for i, _, q in GRILLE) + "\n\n")
+    if comp.get("concurrents") or comp.get("page_google"):
+        prompt += ("## Ce qui est déjà classé sur « " + keyword + " » (à comparer pour juger l'originalité, la "
+                   "complétude et q-mieux-que-serp)\n" + json.dumps(comp, ensure_ascii=False)[:30000] + "\n\n")
+    else:
+        prompt += ("(Page Google et concurrents indisponibles : dis-le dans la comparaison et ne note pas "
+                   "q-mieux-que-serp au-delà de « partiel ».)\n\n")
+    prompt += "## Contenu\n" + json.dumps(content, ensure_ascii=False, indent=1)
+    out = ctx.llm.structured(system=system, prompt=prompt, schema=GoogleReview, effort="medium", max_tokens=16000)
+    rv = out.model_dump()
+    rv["comparaison"]["source"] = (f"{len(comp.get('concurrents', []))} page(s) concurrente(s) lue(s)"
+                                   if comp.get("concurrents") else "sans page concurrente")
+    return rv
+
+
+def must_fix(review_: dict | None) -> list[dict]:
+    """Ce qui part en correction automatique : bloquant et important. Le mineur est seulement montré."""
+    return [c for c in (review_ or {}).get("criteres", [])
+            if c["statut"] == "a_corriger" and c.get("gravite") in ("bloquant", "important")]
+
+
+def apply_recheck(review_: dict, recheck: dict) -> dict:
+    after = {c["regle_id"]: c for c in recheck.get("points", [])}
+    for c in review_.get("criteres", []):
+        if c["regle_id"] in after:
+            c["apres_correction"] = "corrigé" if after[c["regle_id"]]["corrige"] else "toujours à corriger"
+            c["constat_apres"] = after[c["regle_id"]]["constat"]
+    left = [c for c in review_.get("criteres", []) if c.get("apres_correction") == "toujours à corriger"]
+    review_["contre_verification"] = {"verifies": len(after), "restants": len(left)}
+    return review_
 
 
 def to_fix(review_: dict | None) -> list[dict]:
-    return [{"code": f"google:{c['regle_id']}", "message": f"Règle Google « {c['regle_id']} » : {c['constat']} "
-             f"→ {c['correction']}", "corrigeable": True, "bloquant": False}
-            for c in (review_ or {}).get("criteres", []) if c["statut"] == "a_corriger"]
+    return [{"code": f"google:{c['regle_id']}", "message": f"Règle Google « {c['regle_id']} » "
+             f"({c.get('gravite') or 'important'}) : « {c.get('extrait', '')} » {c['constat']} → {c['correction']}",
+             "corrigeable": True, "bloquant": False}
+            for c in must_fix(review_)]
 
 
 def add_rules(db, rules: list[dict], today: str) -> int:

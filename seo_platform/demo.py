@@ -615,13 +615,32 @@ CANNED = {
                        raison="Mention comparative interdite (RIN, art. 10)"),
         s.Remplacement(avant="phrase qui n'existe pas", apres="x", raison="test")],
         meta_title="", meta_description=""),
-    s.GoogleReview: lambda: s.GoogleReview(verdict="a_corriger", synthese="Brief solide ; l'apport original doit "
-                                           "être plus concret.", criteres=[
-        s.GoogleCheck(regle_id="utile-original", statut="a_corriger", constat="L'apport reste général.",
-                      correction="Citer le délai réel du premier dossier signé (question à Damien)."),
-        s.GoogleCheck(regle_id="eeat-fiabilite", statut="ok", constat="Aucune promesse de résultat.", correction=""),
-        s.GoogleCheck(regle_id="utile-longueur", statut="ok", constat="Longueur présentée comme indicative.",
-                      correction="")]),
+    s.GoogleReview: lambda: s.GoogleReview(
+        verdict="a_corriger", synthese="Brief solide ; l'apport original doit être plus concret.",
+        besoin_satisfait="eleve", qualite_page="moyenne",
+        justification_notes="Répond à la question principale avec des étapes claires. L'expérience vécue reste "
+                            "trop peu visible pour une note de qualité élevée.",
+        comparaison=s.Comparaison(
+            ce_que_nous_apportons=["Coût par dossier signé chiffré sur un cas réel (Maître Cama)"],
+            ce_qui_nous_manque=["Le top 3 détaille la fiche Google Business Profile, pas nous"],
+            resume_ia="La réponse IA de Google cite des annuaires ; notre définition sourcée ferait une meilleure source."),
+        grille=[s.AutoEval(question_id="q-original", reponse="partiel", justification="Un seul cas réel cité."),
+                s.AutoEval(question_id="q-mieux-que-serp", reponse="oui", justification="Seul à chiffrer le coût par "
+                                                                                       "dossier."),
+                s.AutoEval(question_id="q-erreurs", reponse="non", justification="Aucune erreur factuelle repérée.")],
+        criteres=[
+            s.GoogleCheck(regle_id="utile-original", statut="a_corriger", gravite="important",
+                          extrait="Être trouvé sur Google ne suffit pas", constat="L'apport reste général.",
+                          correction="Citer le délai réel du premier dossier signé (question à Damien)."),
+            s.GoogleCheck(regle_id="eeat-comment", statut="a_corriger", gravite="mineur", extrait="",
+                          constat="Rien n'indique comment le contenu a été produit.",
+                          correction="Ajouter une ligne « Rédigé avec l'aide d'une IA, relu par Damien »."),
+            s.GoogleCheck(regle_id="eeat-fiabilite", statut="ok", gravite="", extrait="",
+                          constat="Aucune promesse de résultat.", correction=""),
+            s.GoogleCheck(regle_id="utile-longueur", statut="ok", gravite="", extrait="",
+                          constat="Longueur présentée comme indicative.", correction="")]),
+    s.GoogleRecheck: lambda: s.GoogleRecheck(points=[
+        s.RecheckPoint(regle_id="utile-original", corrige=True, constat="Le délai réel est maintenant cité.")]),
     s.GuidelineWatch: lambda: s.GuidelineWatch(pertinent=True, resume="Google rappelle l'importance de l'expérience "
                                                "vécue et des images originales pour ses réponses IA.", nouvelles_regles=[
         s.NewRule(regle="Privilégier des images originales (captures, schémas maison) aux images de banque.",

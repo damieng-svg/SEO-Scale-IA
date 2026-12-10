@@ -277,11 +277,16 @@ def _store(ctx: Context, brief: ContentBrief, *, key: str, summary: str, mission
         ctx.log("Content Strategist : " + refused)
         return None
     problems = check_brief(ctx, brief)
-    revue = google_rules.review(ctx, "brief de contenu (avant rédaction)", brief.model_dump())
+    revue = google_rules.review(ctx, "brief de contenu (avant rédaction)", brief.model_dump(),
+                                keyword=brief.mot_cle_principal)
     to_fix = [p for p in problems if p["corrigeable"]] + google_rules.to_fix(revue)
     if to_fix:
         brief = _fix(ctx, brief, to_fix)
         problems = check_brief(ctx, brief)
+        failed = google_rules.must_fix(revue)
+        if failed:  # contre-vérification des seuls points corrigés
+            revue = google_rules.apply_recheck(revue, google_rules.review(
+                ctx, "brief corrigé", brief.model_dump(), only=[c["regle_id"] for c in failed], previous=failed))
     blocking = [p for p in problems if p["bloquant"]]
     if blocking:
         ctx.log(f"Content Strategist : brief « {brief.mot_cle_principal} » écarté au contrôle : "

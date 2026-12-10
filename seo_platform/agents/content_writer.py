@@ -145,8 +145,8 @@ def _legal(ctx: Context, d: dict) -> dict:
 def _issues(compliance: dict, revue: dict, alertes: list[str]) -> list[str]:
     out = [f"Déontologie ({i['gravite']}) : « {i['extrait']} » → {i['correction_proposee']}"
            for i in compliance.get("problemes", []) if i["gravite"] in ("bloquant", "a_corriger")]
-    out += [f"Règle Google « {c['regle_id']} » : {c['constat']} → {c['correction']}"
-            for c in revue.get("criteres", []) if c["statut"] == "a_corriger"]
+    out += [f"Règle Google « {c['regle_id']} » ({c.get('gravite')}) : « {c.get('extrait', '')} » {c['constat']} → "
+            f"{c['correction']}" for c in google_rules.must_fix(revue)]
     return out + alertes
 
 
@@ -213,12 +213,18 @@ def _save(ctx: Context, brief_proposal: dict, draft: ArticleDraft, parent_id: in
     alertes = check_draft(draft, keyword) + writing_quality.check(d, bp)[0]
     revue = google_rules.review(ctx, "article rédigé, avant publication", {
         "brief": {k: bp.get(k) for k in ("mot_cle_principal", "angle", "apport_original", "reponses_damien",
-                                          "auteur", "serp")}, "article": d})
+                                          "auteur", "serp")}, "article": d}, keyword=keyword)
     issues = _issues(compliance, revue, alertes)
     corrections: list[dict] = []
     if issues:
         corrections = _correct(ctx, d, issues)
         alertes = check_draft(ArticleDraft.model_validate(d), keyword) + writing_quality.check(d, bp)[0]
+        failed = google_rules.must_fix(revue)
+        if failed:  # contre-vérification des seuls points corrigés
+            revue = google_rules.apply_recheck(revue, google_rules.review(
+                ctx, "article corrigé", {k: d[k] for k in ("titre_h1", "meta_title", "meta_description", "chapo",
+                                                          "corps_html", "faq")},
+                only=[c["regle_id"] for c in failed], previous=failed))
         if any(i["gravite"] in ("bloquant", "a_corriger") for i in compliance.get("problemes", [])):
             compliance = _legal(ctx, d)  # la déontologie est revérifiée après correction
     update = bp.get("type") == "mise_a_jour" and bool(bp.get("url_existante"))

@@ -214,7 +214,15 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
         if not p:
             raise HTTPException(404)
         parent = db.get_proposal(p["parent_id"]) if p["parent_id"] else None
-        return TEMPLATES.TemplateResponse(request, "proposal.html", {"p": p, "parent": parent})
+        return TEMPLATES.TemplateResponse(request, "proposal.html", {
+            "p": p, "parent": parent, "grille": {i: q for i, _, q in google_rules.GRILLE}})
+
+    @app.post("/p/{pid}/relecteur")
+    def reviewer_disagree(pid: int, regle_id: str = Form(...), commentaire: str = Form(...),
+                          user: str = Depends(auth)):
+        if not google_rules.disagree(db, pid, regle_id, commentaire, date.today().isoformat()):
+            raise HTTPException(400, "Ligne introuvable ou commentaire vide.")
+        return RedirectResponse(f"/p/{pid}", status_code=303)
 
     @app.post("/p/{pid}/decision")
     def decide(pid: int, verdict: str = Form(...), comment: str = Form(""), reponses: list[str] = Form([]),
@@ -284,7 +292,9 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
         for r in rules:
             families.setdefault(r["famille"], []).append(r)
         return TEMPLATES.TemplateResponse(request, "google.html", {
-            "families": families, "n": len(rules), "watch": google_watch.latest(db)})
+            "families": families, "n": len(rules), "watch": google_watch.latest(db),
+            "grille": google_rules.GRILLE, "contestations": list(reversed(google_rules.disagreements(db)))[:20],
+            "calibrage": google_rules.calibration(db)})
 
     @app.get("/technique", response_class=HTMLResponse)
     def technique(request: Request, user: str = Depends(auth)):

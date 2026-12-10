@@ -262,11 +262,35 @@
   {% if cg.corrigees_automatiquement %}<p><strong>Corrigé automatiquement avant de t'arriver :</strong></p><ul class="tight">{% for x in cg.corrigees_automatiquement %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
   {% set rest = (d.alertes or []) + (cg.alertes or []) %}
   {% if rest %}<p><strong>Reste à voir :</strong></p><ul class="tight">{% for x in rest %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
-  {% if cg.revue %}<p style="margin-bottom:4px"><strong>Relecteur Google :</strong> {{ cg.revue.synthese }}</p>
-  <details><summary class="muted">Détail règle par règle</summary><table>
-    {% for c in cg.revue.criteres %}<tr><td style="width:170px"><a href="/google">{{ c.regle_id }}</a></td>
-      <td style="width:110px"><span class="badge {{ 'conforme' if c.statut == 'ok' else ('a_corriger' if c.statut == 'a_corriger' else '') }}">{{ c.statut.replace('_', ' ') }}</span>{% if c.statut == 'a_corriger' and p.kind == 'content_brief' %}<br><span class="muted">corrigé avant envoi</span>{% endif %}</td>
-      <td>{{ c.constat }}{% if c.correction %}<br><span class="muted">→ {{ c.correction }}</span>{% endif %}</td></tr>{% endfor %}
+  {% if cg.revue %}{% set rv = cg.revue %}
+  <p style="margin-bottom:4px"><strong>Relecteur Google :</strong> {{ rv.synthese }}</p>
+  {% if rv.besoin_satisfait %}
+  {% set nm = {'echec': 'échec', 'faible': 'faible', 'moyen': 'moyen', 'eleve': 'élevé', 'total': 'total'} %}
+  {% set pq = {'tres_faible': 'très faible', 'faible': 'faible', 'moyenne': 'moyenne', 'elevee': 'élevée', 'tres_elevee': 'très élevée'} %}
+  <p style="margin:6px 0">Notes façon évaluateur Google : besoin satisfait <span class="badge {{ 'conforme' if rv.besoin_satisfait in ('eleve', 'total') else 'a_corriger' }}">{{ nm[rv.besoin_satisfait] }}</span> · qualité de la page <span class="badge {{ 'conforme' if rv.qualite_page in ('elevee', 'tres_elevee') else 'a_corriger' }}">{{ pq[rv.qualite_page] }}</span><br><span class="muted">{{ rv.justification_notes }}</span></p>
+  {% endif %}
+  {% if rv.comparaison %}<table>
+    <tr><th style="width:230px">Face aux pages classées <span class="muted">({{ rv.comparaison.source }})</span></th><td>
+      {% if rv.comparaison.ce_que_nous_apportons %}<strong>Ce qu'on apporte en plus :</strong><ul class="tight">{% for x in rv.comparaison.ce_que_nous_apportons %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+      {% if rv.comparaison.ce_qui_nous_manque %}<strong>Ce qui nous manque :</strong><ul class="tight">{% for x in rv.comparaison.ce_qui_nous_manque %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+    </td></tr>
+    <tr><th>Réponse IA de Google</th><td>{{ rv.comparaison.resume_ia }}</td></tr>
+  </table>{% endif %}
+  {% if rv.contre_verification %}<p class="muted">Contre-vérification après correction : {{ rv.contre_verification.verifies - rv.contre_verification.restants }}/{{ rv.contre_verification.verifies }} point(s) confirmés corrigés.</p>{% endif %}
+  {% set todo = rv.criteres|selectattr('statut', 'equalto', 'a_corriger')|list %}
+  {% if todo %}<table>
+    {% for c in todo %}<tr><td style="width:150px"><a href="/google">{{ c.regle_id }}</a><br><span class="badge {{ 'bloquant' if c.gravite == 'bloquant' else ('a_corriger' if c.gravite == 'important' else '') }}">{{ c.gravite or 'à corriger' }}</span></td>
+      <td>{% if c.extrait %}« {{ c.extrait }} »<br>{% endif %}{{ c.constat }}{% if c.correction %}<br><span class="muted">→ {{ c.correction }}</span>{% endif %}
+        {% if c.apres_correction %}<br><span class="badge {{ 'conforme' if c.apres_correction == 'corrigé' else 'a_corriger' }}">{{ c.apres_correction }}</span> <span class="muted">{{ c.constat_apres }}</span>{% elif c.gravite == 'mineur' %}<br><span class="muted">Mineur : non corrigé automatiquement, à toi de voir.</span>{% endif %}
+        {% if c.conteste %}<br><span class="muted">Tu as contesté : « {{ c.conteste }} »</span>{% else %}
+        <details><summary class="muted">Pas d'accord ?</summary><form method="post" action="/p/{{ p.id }}/relecteur" style="display:flex;gap:6px;margin-top:4px"><input type="hidden" name="regle_id" value="{{ c.regle_id }}"><input name="commentaire" placeholder="Pourquoi le relecteur se trompe" style="flex:1" required><button class="btn">Envoyer</button></form></details>{% endif %}
+      </td></tr>{% endfor %}
+  </table>{% endif %}
+  <details><summary class="muted">Détail : toutes les règles et la grille officielle de Google</summary><table>
+    {% for c in rv.criteres if c.statut != 'a_corriger' %}<tr><td style="width:170px"><a href="/google">{{ c.regle_id }}</a></td>
+      <td style="width:110px"><span class="badge {{ 'conforme' if c.statut == 'ok' else '' }}">{{ c.statut.replace('_', ' ') }}</span></td>
+      <td>{{ c.constat }}{% if c.conteste %}<br><span class="muted">Tu as contesté : « {{ c.conteste }} »</span>{% else %}<details><summary class="muted">Pas d'accord ?</summary><form method="post" action="/p/{{ p.id }}/relecteur" style="display:flex;gap:6px;margin-top:4px"><input type="hidden" name="regle_id" value="{{ c.regle_id }}"><input name="commentaire" placeholder="Pourquoi le relecteur se trompe" style="flex:1" required><button class="btn">Envoyer</button></form></details>{% endif %}</td></tr>{% endfor %}
+    {% for g in rv.grille or [] %}<tr><td>{{ g.question_id }}</td><td><span class="badge {{ 'conforme' if (g.reponse == 'oui') != (g.question_id in ('q-fautes', 'q-erreurs')) and g.reponse != 'partiel' and g.reponse != 'non_applicable' else ('' if g.reponse == 'non_applicable' else 'a_corriger') }}">{{ g.reponse.replace('_', ' ') }}</span></td><td>{{ grille.get(g.question_id, '') }}<br><span class="muted">{{ g.justification }}</span></td></tr>{% endfor %}
   </table></details>{% endif %}
 </div>
 {% endif %}

@@ -252,14 +252,51 @@ class Corrections(BaseModel):
 class GoogleCheck(BaseModel):
     regle_id: str
     statut: Literal["ok", "a_corriger", "non_applicable"]
+    gravite: Literal["bloquant", "important", "mineur", ""] = Field(
+        description="Si à corriger : bloquant (Google pénaliserait ou le lecteur serait trompé), important (la page "
+                    "perd nettement en qualité), mineur (finition) ; vide sinon")
+    extrait: str = Field(description="Si à corriger : passage EXACT copié du contenu (ou nom du champ du brief) ; "
+                                     "vide sinon")
     constat: str = Field(description="Ce que tu observes dans le contenu, en une phrase")
     correction: str = Field(description="Correction précise si à corriger, sinon vide")
+
+
+class AutoEval(BaseModel):
+    question_id: str
+    reponse: Literal["oui", "partiel", "non", "non_applicable"]
+    justification: str = Field(description="Une phrase, avec un élément précis du contenu")
+
+
+class Comparaison(BaseModel):
+    ce_que_nous_apportons: list[str] = Field(description="Ce que notre contenu dit et que les pages classées ne "
+                                                         "disent pas (précis)")
+    ce_qui_nous_manque: list[str] = Field(description="Ce que les pages classées ou la réponse IA de Google couvrent "
+                                                      "et que nous ne couvrons pas")
+    resume_ia: str = Field(description="Ce que dit la réponse IA de Google et si notre contenu ferait une meilleure "
+                                       "source ; « pas de réponse IA » sinon")
 
 
 class GoogleReview(BaseModel):
     verdict: Literal["conforme", "a_corriger"]
     synthese: str
+    besoin_satisfait: Literal["echec", "faible", "moyen", "eleve", "total"] = Field(
+        description="Note « Needs Met » des évaluateurs Google pour la requête principale")
+    qualite_page: Literal["tres_faible", "faible", "moyenne", "elevee", "tres_elevee"] = Field(
+        description="Note « Page Quality » des évaluateurs Google (E-E-A-T, soin, fiabilité)")
+    justification_notes: str = Field(description="Pourquoi ces deux notes, en 2 phrases")
+    comparaison: Comparaison
+    grille: list[AutoEval] = Field(description="Une réponse par question de la grille officielle de Google")
     criteres: list[GoogleCheck]
+
+
+class RecheckPoint(BaseModel):
+    regle_id: str
+    corrige: bool
+    constat: str
+
+
+class GoogleRecheck(BaseModel):
+    points: list[RecheckPoint]
 
 
 class NewRule(BaseModel):

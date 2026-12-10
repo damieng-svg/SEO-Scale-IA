@@ -19,6 +19,19 @@ de Google : si une règle change, tu reçois une carte « Règles Google » à v
 </table></div>
 {% endfor %}
 
+<h2>Grille officielle de Google</h2>
+<p class="muted">Le Relecteur Google répond à chacune de ces questions (texte publié par Google) sur chaque brief et chaque article, compare avec les 3 premières pages classées et donne deux notes façon évaluateur Google : besoin satisfait et qualité de la page.</p>
+<div class="card"><table>{% for i, sec, q in grille %}<tr><td style="width:160px" class="muted">{{ sec }}</td><td>{{ q }}</td></tr>{% endfor %}</table>
+<p class="muted" style="margin-bottom:0"><a href="https://developers.google.com/search/docs/fundamentals/creating-helpful-content?hl=fr" target="_blank" rel="noopener">source Google</a></p></div>
+
+<h2>Fiabilité du Relecteur Google</h2>
+<div class="card"><strong>Tes contestations</strong> <span class="muted">(il les relit avant chaque relecture)</span>
+{% if contestations %}<table>{% for x in contestations %}<tr><td style="width:100px">{{ x.date }}</td><td style="width:150px"><a href="/p/{{ x.proposition }}">{{ x.regle_id }}</a></td><td>Il disait : {{ x.constat }}<br><span class="muted">Toi : {{ x.commentaire }}</span></td></tr>{% endfor %}</table>
+{% else %}<p class="muted">Aucune pour l'instant : sur chaque ligne d'une relecture, « Pas d'accord ? » permet de le corriger.</p>{% endif %}</div>
+<div class="card"><strong>Ses notes face aux résultats à J+28</strong>
+{% if calibrage %}<table><tr><th>Article</th><th>Notes du relecteur</th><th>Résultat à J+28 (14 jours)</th></tr>{% for c in calibrage %}<tr><td><a href="{{ c.url }}" target="_blank" rel="noopener">{{ c.article }}</a></td><td>besoin {{ c.notes_relecteur.besoin_satisfait }} · qualité {{ c.notes_relecteur.qualite_page }}</td><td>{{ c.resultat_j28.clics_14j }} clics (avant {{ c.resultat_j28.clics_14j_avant }}) · position {{ c.resultat_j28.position }} · cité par les IA : {{ c.resultat_j28.cite_par_les_ia }}</td></tr>{% endfor %}</table>
+{% else %}<p class="muted">Aucun article mesuré à J+28 pour l'instant. Il faudra quelques mois d'articles pour juger s'il note juste.</p>{% endif %}</div>
+
 <h2>Mises à jour de Google</h2>
 {% if watch.jour %}
 <p class="muted">Dernière veille le {{ watch.jour }}.</p>
