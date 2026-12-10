@@ -18,6 +18,8 @@ Ta méthode, dans cet ordre :
    - mots_des_requetes : la page reprend-elle les mots des requêtes Google qui y mènent ?
    - mobile, comportement_clarity (clics de rage, clics morts, retours rapides : où et sur quel appareil),
      parcours_apres_clic (formulaire cal.com, non venus).
+   Quand le registre connaît la page d'origine des rendez-vous (liens cal.com marqués), sers-t'en : c'est la
+   seule mesure directe page -> rendez-vous.
 3. Propose au plus 2 tests, les plus rentables. Chaque test change UNE chose, sur une page qui n'est pas déjà
    en test, avec le texte actuel copié exactement de la page et le nouveau texte prêt à coller.
 

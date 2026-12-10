@@ -49,6 +49,8 @@ def ensure_schema(db: Database) -> None:
             c.execute("ALTER TABLE rendez_vous ADD COLUMN ext_id TEXT")
         if "montant" not in cols:  # montant du contrat signé, en € TTC
             c.execute("ALTER TABLE rendez_vous ADD COLUMN montant REAL")
+        if "page_origine" not in cols:  # page du site d'où vient la réservation cal.com (utm_content)
+            c.execute("ALTER TABLE rendez_vous ADD COLUMN page_origine TEXT")
         if "raison" not in cols:  # raison de la non-signature (clé de RAISONS)
             c.execute("ALTER TABLE rendez_vous ADD COLUMN raison TEXT")
 
@@ -60,16 +62,16 @@ def has_external(db: Database, ext_id: str) -> bool:
 
 def add(db: Database, *, day: str, source: str, canal: str, matiere: str = "", ville: str = "",
         statut: str = "a_venir", note: str = "", ext_id: str | None = None, montant: float | None = None,
-        raison: str = "") -> int:
+        raison: str = "", page_origine: str = "") -> int:
     ensure_schema(db)
     if source not in SOURCES or statut not in STATUTS or raison and raison not in RAISONS:
         raise ValueError("source, statut ou raison inconnu")
     with db.tx() as c:
         cur = c.execute(
             "INSERT INTO rendez_vous (created_at, day, source, canal, matiere, ville, statut, note, ext_id, montant, "
-            "raison) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "raison, page_origine) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (now_iso(), day, source, canal, matiere.strip(), ville.strip(), statut, note.strip(), ext_id,
-             montant if montant and montant > 0 else None, raison or None))
+             montant if montant and montant > 0 else None, raison or None, page_origine.strip() or None))
         return cur.lastrowid
 
 

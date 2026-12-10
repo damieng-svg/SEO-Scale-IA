@@ -56,6 +56,47 @@ def _path(url: str) -> str:
     return p.rstrip("/") or "/"
 
 
+def origin_path(value: str) -> str:
+    """« contact », « /contact », « accueil » -> chemin du site."""
+    v = (value or "").strip().strip("/").lower()
+    return "/" if v in ("", "accueil", "home", "index") else "/" + v
+
+
+def slug_for(url: str) -> str:
+    p = _path(url)
+    return "accueil" if p == "/" else p.strip("/")
+
+
+def tagged_link(href: str, url: str) -> str:
+    """Lien cal.com marqué avec la page d'origine (paramètres UTM, enregistrés par cal.com)."""
+    base = re.sub(r"([?&])utm_(source|content)=[^&#]*&?", r"\1", href).rstrip("?&")
+    return base + ("&" if "?" in base else "?") + f"utm_source=site&utm_content={slug_for(url)}"
+
+
+CAL_HREF = re.compile(r'href=["\']([^"\']*cal\.com[^"\']*)["\']', re.I)
+
+
+def cta_links(ctx: Context, urls: list[str]) -> list[dict]:
+    """Liens cal.com de chaque page : sont-ils marqués avec la page d'origine ? Donne le lien exact à mettre."""
+    out = []
+    fetch = getattr(ctx.site, "fetch", None)
+    if not fetch:
+        return out
+    for u in urls:
+        try:
+            got = fetch(u)
+        except Exception:  # noqa: BLE001
+            got = None
+        if got is None or got.status >= 400:
+            continue
+        hrefs = sorted(set(CAL_HREF.findall(got.html or "")))
+        missing = [h for h in hrefs if "utm_content=" not in h]
+        out.append({"url": u, "liens_calcom": len(hrefs),
+                    "a_marquer": [{"actuel": h, "nouveau": tagged_link(h, u)} for h in missing[:4]],
+                    "ok": bool(hrefs) and not missing})
+    return out
+
+
 def latest(db) -> dict:
     return json.loads(db.get_kv(KEY) or "{}")
 
@@ -174,6 +215,10 @@ def funnel(ctx: Context) -> dict:
     for p in out["pages"].values():
         p["taux_reserver"] = _rate(p.get("reserver_analyse", 0), p.get("sessions", 0))
     rows = [r for r in leads.list_all(ctx.db, limit=1000) if start.isoformat() <= r["day"] <= end.isoformat()]
+    for r in rows:
+        if r.get("page_origine"):
+            p = out["pages"].setdefault(origin_path(r["page_origine"]), {})
+            p["rendez_vous"] = p.get("rendez_vous", 0) + 1
     t = lambda k: sum(p.get(k, 0) for p in out["pages"].values())  # noqa: E731
     analyses = sum(r["statut"] in ("faite", "signe", "perdu") for r in rows)
     absents = sum(r["statut"] == "absent" for r in rows)
@@ -184,6 +229,7 @@ def funnel(ctx: Context) -> dict:
         "contacts_whatsapp_tel": t("contact_whatsapp") + t("appel_telephone") if ga is not None else None,
         "rendez_vous": len(rows), "rendez_vous_google_ou_ia": sum(r["source"] in leads.ORGANIC for r in rows),
         "analyses_faites": analyses, "non_venus": absents, "signes": sum(r["statut"] == "signe" for r in rows),
+        "rendez_vous_page_connue": sum(bool(r.get("page_origine")) for r in rows),
     }
     taux = {
         "ctr_google": _rate(etapes["clics_google"], etapes["impressions_google"]),
@@ -337,6 +383,7 @@ def run(ctx: Context, force: bool = False) -> list[str]:
             images.append(shot)
     busy = sorted({_path(p["payload"].get("url", "")) for p in running_tests(ctx.db)})
     after = after_click(ctx)
+    after["liens_reservation"] = cta_links(ctx, urls)
     consent = consent_check(ctx) if getattr(ctx, "clarity", None) is not None or clar else {"verifie": False}
     prompt = (
         "## Entonnoir des 28 derniers jours (Search Console, GA4, registre des rendez-vous)\n"
@@ -396,24 +443,42 @@ def run(ctx: Context, force: bool = False) -> list[str]:
 
 # ---- D. Mesure honnête ---------------------------------------------------------------------------
 
-def verdict(before: tuple[int, int], after: tuple[int, int]) -> dict:
-    """Test de deux proportions. Trop peu de données = « pas concluant », jamais de victoire criée trop tôt."""
+def verdict(before: tuple[int, int], after: tuple[int, int],
+            control: tuple[tuple[int, int], tuple[int, int]] | None = None) -> dict:
+    """Test de deux proportions, corrigé par l'évolution du reste du site sur les mêmes périodes (saison,
+    vacances, mise à jour Google). Trop peu de données = « pas concluant », jamais de victoire criée trop tôt."""
     (c1, n1), (c2, n2) = before, after
     r1, r2 = _rate(c1, n1), _rate(c2, n2)
     base = {"avant": {"conversions": c1, "visites": n1, "taux": r1}, "apres": {"conversions": c2, "visites": n2,
                                                                              "taux": r2}}
+    k = 1.0
+    if control:
+        (cc1, cn1), (cc2, cn2) = control
+        rc1, rc2 = _rate(cc1, cn1), _rate(cc2, cn2)
+        if rc1 and rc2 is not None and cn1 >= 100 and cn2 >= 100 and cc1 + cc2 >= 10:
+            k = rc2 / rc1  # ce que la page aurait fait sans le test, si elle avait suivi le reste du site
+            base["reste_du_site"] = {"avant": rc1, "apres": rc2, "evolution": round(k - 1, 3)}
+        else:
+            base["reste_du_site"] = {"avant": rc1, "apres": rc2, "evolution": None,
+                                     "note": "Reste du site trop peu actif pour servir de comparaison."}
     if n1 < 100 or n2 < 100 or c1 + c2 < 10:
         return base | {"verdict": "pas_concluant", "explication": "Trop peu de visites ou de clics pour conclure : "
                        "l'écart peut venir du hasard. Le test reste en place et compte comme indice."}
+    expected = r1 * k  # taux attendu après, sans effet du test
+    base["taux_attendu_sans_test"] = round(expected, 4)
     p = (c1 + c2) / (n1 + n2)
     se = math.sqrt(p * (1 - p) * (1 / n1 + 1 / n2)) or 1e-9
-    z = (r2 - r1) / se
+    z = (r2 - expected) / se
+    effet = round(r2 / expected - 1, 3) if expected else None
+    base["effet_net"] = effet
+    saison = (" Le reste du site a évolué de " + f"{(k - 1) * 100:+.0f} %" + " sur la même période : c'est déduit.") \
+        if k != 1.0 else ""
     if abs(z) < 1.96:
         return base | {"verdict": "pas_de_difference", "z": round(z, 2),
-                       "explication": "Pas de différence prouvée (moins de 95 % de certitude)."}
+                       "explication": "Pas de différence prouvée (moins de 95 % de certitude)." + saison}
     return base | {"verdict": "amelioration" if z > 0 else "degradation", "z": round(z, 2),
-                   "explication": "Différence significative (95 %)." + (" Pense à revenir au texte d'avant."
-                                                                       if z < 0 else "")}
+                   "explication": "Différence significative (95 %)." + saison
+                   + (" Pense à revenir au texte d'avant." if z < 0 else "")}
 
 
 def measure(ctx: Context) -> list[str]:
@@ -433,10 +498,14 @@ def measure(ctx: Context) -> list[str]:
                                                                  [a0.isoformat(), a1.isoformat()]]}
         if ctx.ga4 is not None and hasattr(ctx.ga4, "funnel"):
             try:
+                fb, fa = ctx.ga4.funnel(b0, b1), ctx.ga4.funnel(a0, a1)
                 pick = lambda f: next((v for k, v in f.items() if _path(k) == path), {})  # noqa: E731
-                bf, af = pick(ctx.ga4.funnel(b0, b1)), pick(ctx.ga4.funnel(a0, a1))
+                rest = lambda f: (sum(v.get("reserver_analyse", 0) for k, v in f.items() if _path(k) != path),  # noqa: E731
+                                  sum(v.get("sessions", 0) for k, v in f.items() if _path(k) != path))
+                bf, af = pick(fb), pick(fa)
                 res["clic_reserver"] = verdict((bf.get("reserver_analyse", 0), bf.get("sessions", 0)),
-                                               (af.get("reserver_analyse", 0), af.get("sessions", 0)))
+                                               (af.get("reserver_analyse", 0), af.get("sessions", 0)),
+                                               control=(rest(fb), rest(fa)))
             except Exception as exc:  # noqa: BLE001
                 res["clic_reserver"] = {"verdict": "indisponible", "explication": str(exc)[:200]}
         cb, ca = clarity_pages(ctx.db, b0, b1).get(path), clarity_pages(ctx.db, a0, a1).get(path)

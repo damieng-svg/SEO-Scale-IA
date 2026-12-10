@@ -379,6 +379,7 @@ def test_calcom_sync_and_weekly_extras(env):
     assert sync(db, FakeCal(), d(2026, 12, 9)) == 0  # pas de doublon
     r = leads.list_all(db)[0]
     assert r["source"] == "inconnue" and r["statut"] == "faite" and "/blog/x" in r["note"]
+    assert r["page_origine"] == "/blog/x"
     client = TestClient(create_app(settings, db, context_factory=factory))
     client.post(f"/rendez-vous/{r['id']}", data={"source": "google"}, auth=("damien", "pw"))
     assert leads.list_all(db)[0]["source"] == "google"
@@ -1475,6 +1476,30 @@ def test_conversion_agent(env):
     assert m["clic_reserver"]["verdict"] == "amelioration" and "mesuré à J+28" in msgs[0]
     assert conversion.learnings(db)[-1]["resultat"] == "amelioration" and conversion.measure(ctx) == []
     assert conversion.verdict((2, 40), (6, 45))["verdict"] == "pas_concluant"
+    assert m["clic_reserver"]["reste_du_site"]["evolution"] == 0.0 and m["clic_reserver"]["effet_net"] > 1
+    # tout le site double (saison) : la page qui double aussi n'est pas un succès du test
+    v = conversion.verdict((12, 600), (24, 600), control=((50, 2000), (100, 2000)))
+    assert v["verdict"] == "pas_de_difference" and v["effet_net"] == 0.0 and "déduit" in v["explication"]
+    assert conversion.verdict((12, 600), (24, 600))["verdict"] == "amelioration"  # sans comparaison : faux succès
+
+    # liens cal.com marqués par page -> page d'origine des rendez-vous
+    from seo_platform.sources.site import Fetched
+
+    class CalSite(FakeSite):
+        def fetch(self, url, user_agent=None):
+            if url.endswith("/contact"):
+                return Fetched(url, 200, {}, '<a href="https://cal.com/seo-scale/analyse?x=1">RDV</a>'
+                               '<a href="https://cal.com/seo-scale/analyse?utm_content=contact">RDV</a>', 50)
+            return super().fetch(url, user_agent)
+
+    ctx.site = CalSite()
+    links = conversion.cta_links(ctx, [SITE + "contact"])
+    assert links[0]["liens_calcom"] == 2 and not links[0]["ok"]
+    assert links[0]["a_marquer"][0]["nouveau"] == "https://cal.com/seo-scale/analyse?x=1&utm_source=site&utm_content=contact"
+    assert conversion.tagged_link("https://cal.com/a", SITE) == "https://cal.com/a?utm_source=site&utm_content=accueil"
+    leads.add(db, day=(ctx.today - timedelta(days=5)).isoformat(), source="inconnue", canal="cal.com",
+              page_origine="contact")
+    assert conversion.funnel(ctx)["pages"]["/contact"]["rendez_vous"] == 1
 
     # pages
     html = client.get("/conversion", auth=("damien", "pw")).text

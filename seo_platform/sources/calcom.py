@@ -48,6 +48,24 @@ class CalCom:
                  "delai_min_minutes": et.get("minimumBookingNotice")} for et in data]
 
 
+def origin_page(b: dict) -> str:
+    """Page du site marquée dans le lien cal.com : ?utm_content=contact (ou question cachée « page »).
+
+    Où cal.com range ces valeurs dans l'API v2 n'est pas documenté : on cherche aux endroits plausibles."""
+    places = [b.get("metadata") or {}, b.get("tracking") or {}, b.get("utm") or {},
+              b.get("bookingFieldsResponses") or {}, b.get("responses") or {}]
+    for d in places:
+        if not isinstance(d, dict):
+            continue
+        for k in ("utm_content", "utmContent", "page"):
+            v = d.get(k)
+            if isinstance(v, dict):
+                v = v.get("value")
+            if v:
+                return str(v).strip()[:80]
+    return ""
+
+
 def sync(db, cal: CalCom, today: date, days: int = 60) -> int:
     """Ajoute au registre les réservations absentes (source « inconnue », à compléter par Damien). Aucun nom stocké."""
     from .. import leads
@@ -58,11 +76,10 @@ def sync(db, cal: CalCom, today: date, days: int = 60) -> int:
         if not uid or b.get("status") in ("cancelled", "rejected") or leads.has_external(db, f"cal:{uid}"):
             continue
         start = (b.get("start") or "")[:10]
-        meta = b.get("metadata") or {}
-        page = meta.get("page") or meta.get("utm_source") or ""
+        page = origin_page(b)
         leads.add(db, day=start or today.isoformat(), source="inconnue", canal="cal.com",
                   statut="faite" if start and start < today.isoformat() else "a_venir",
                   note=(f"Importé de cal.com ({(b.get('eventType') or {}).get('slug', '')})"
-                        + (f", page : {page}" if page else "")), ext_id=f"cal:{uid}")
+                        + (f", page : {page}" if page else "")), ext_id=f"cal:{uid}", page_origine=page)
         added += 1
     return added

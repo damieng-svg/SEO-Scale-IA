@@ -28,11 +28,20 @@
 <p class="muted" style="margin-bottom:0">{{ f.note }} {% if e.non_venus %}{{ e.non_venus }} rendez-vous non honoré(s).{% endif %}</p>
 </div>
 
+{% set lr = c.apres_clic.liens_reservation or [] %}{% set todo = lr|rejectattr('ok')|selectattr('liens_calcom')|list %}
+{% if todo %}
+<h2>À faire une fois (10 minutes) : marquer tes liens de réservation</h2>
+<div class="card" style="border-left:4px solid var(--warn)"><p style="margin-top:0">Pour savoir de quelle page vient chaque rendez-vous, remplace dans Webflow chaque lien cal.com par sa version marquée. cal.com enregistre ces paramètres avec la réservation, et le registre remplit tout seul la page d'origine.</p>
+<table><tr><th>Page</th><th>Lien actuel</th><th>Lien à mettre</th></tr>
+{% for pg in todo %}{% for l in pg.a_marquer %}<tr><td><a href="{{ pg.url }}" target="_blank" rel="noopener">{{ pg.url.replace('https://', '') }}</a></td><td class="muted" style="word-break:break-all">{{ l.actuel }}</td><td><input readonly onclick="this.select()" value="{{ l.nouveau }}" style="width:100%"></td></tr>{% endfor %}{% endfor %}</table>
+<p class="muted" style="margin-bottom:0">Si le bouton est dans un composant partagé (menu, pied de page), il ne peut porter qu'une seule valeur : laisse-le tel quel et marque les boutons propres à chaque page. L'agent revérifie chaque semaine.</p></div>
+{% elif lr and lr|selectattr('ok')|list %}<div class="card"><span class="badge conforme">ok</span> Tes liens de réservation sont marqués : {{ e.rendez_vous_page_connue }} rendez-vous sur {{ e.rendez_vous }} ont leur page d'origine.</div>{% endif %}
+
 <h2>Tes pages qui vendent</h2>
 {% for d in c.rapport.diagnostics %}{% set pg = (c.pages|selectattr('url', 'equalto', d.url)|list or [{}])[0] %}
 <div class="card">
   <p style="margin-top:0"><a href="{{ d.url }}" target="_blank" rel="noopener"><strong>{{ d.url }}</strong></a> · {{ d.resume }}</p>
-  {% if pg.chiffres_28j %}<p class="muted" style="margin:0 0 8px">{{ pg.chiffres_28j.sessions or 0 }} visites · {{ pg.chiffres_28j.reserver_analyse or 0 }} clics « Réserver »{% if pg.chiffres_28j.taux_reserver is not none %} ({{ '%.1f'|format(pg.chiffres_28j.taux_reserver*100) }} %){% endif %} · {{ pg.chiffres_28j.clics_google or 0 }} clics Google</p>{% endif %}
+  {% if pg.chiffres_28j %}<p class="muted" style="margin:0 0 8px">{{ pg.chiffres_28j.sessions or 0 }} visites · {{ pg.chiffres_28j.reserver_analyse or 0 }} clics « Réserver »{% if pg.chiffres_28j.taux_reserver is not none %} ({{ '%.1f'|format(pg.chiffres_28j.taux_reserver*100) }} %){% endif %} · {{ pg.chiffres_28j.clics_google or 0 }} clics Google{% if pg.chiffres_28j.rendez_vous %} · {{ pg.chiffres_28j.rendez_vous }} rendez-vous venus de cette page{% endif %}</p>{% endif %}
   {% if pg.clarity_28j %}{% set k = pg.clarity_28j %}<p class="muted" style="margin:0 0 8px">Clarity : {{ k.sessions }} sessions{% if k.defilement is defined %} · défilement moyen {{ k.defilement }} %{% endif %}{% if k.clics_rage is defined %} · clics de rage {{ k.clics_rage }} %{% endif %}{% if k.clics_morts is defined %} · clics morts {{ k.clics_morts }} %{% endif %}{% if k.retours_rapides is defined %} · retours rapides {{ k.retours_rapides }} %{% endif %}
     {% for dev, v in k.par_appareil.items() %}<br>{{ dev }} : {{ v.sessions }} sessions{% if v.defilement is defined %}, défilement {{ v.defilement }} %{% endif %}{% if v.clics_rage is defined %}, rage {{ v.clics_rage }} %{% endif %}{% endfor %}</p>{% endif %}
   <table>{% for ck in d.controles %}<tr><td style="width:190px">{{ {'promesse_premier_ecran': 'Promesse sans défiler', 'preuves': 'Preuves', 'bouton_visible': 'Bouton visible', 'objections': 'Objections traitées', 'mots_des_requetes': 'Mots des requêtes', 'mobile': 'Mobile', 'comportement_clarity': 'Comportement (Clarity)', 'parcours_apres_clic': 'Après le clic'}[ck.point] }}</td><td style="width:80px"><span class="badge {{ 'conforme' if ck.etat == 'ok' else 'a_corriger' }}">{{ ck.etat }}</span></td><td>{{ ck.constat }}</td></tr>{% endfor %}</table>
