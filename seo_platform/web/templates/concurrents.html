@@ -21,13 +21,21 @@
   <tr><th>Requête</th><th>Toi</th>{% for n in names %}<th>{{ n }}</th>{% endfor %}<th>Réponse IA de Google</th></tr>
   {% for p in w.positions %}<tr><td>{{ p.requete }}</td>
     {% if p.indisponible %}<td colspan="{{ names|length + 2 }}" class="muted">{{ p.indisponible }}</td>{% else %}
-    <td><strong>{{ p.nous or '—' }}</strong></td>
+    <td><strong>{{ p.nous or ('> 30' if p.profondeur and p.profondeur > 10 else '> 10') }}</strong></td>
     {% for n in names %}<td>{{ p.concurrents.get(n) or '—' }}</td>{% endfor %}
     <td>{% if p.ia_google.presente %}{{ 'tu es cité' if p.ia_google.nous_cites else 'sans toi' }}<br><span class="muted">{{ p.ia_google.sources[:4]|join(', ') }}</span>{% else %}<span class="muted">aucune</span>{% endif %}</td>{% endif %}
   </tr>{% endfor %}
 </table>
+<p class="muted" style="margin:6px 0 0">Positions suivies jusqu'à la 30e place : tu vois aussi tes progrès en pages 2 et 3. « — » = concurrent au-delà.</p>
 {% if w.mouvements %}<p style="margin-bottom:4px"><strong>Mouvements depuis le {{ w.semaine_precedente }}</strong></p><ul class="tight">{% for m in w.mouvements %}<li>{{ m.qui }} sur « {{ m.requete }} » : {{ m.avant or 'absent' }} → {{ m.maintenant or 'absent' }}</li>{% endfor %}</ul>{% endif %}
 </div>
+
+{% if w.annonces %}
+<h2>Qui paie Google Ads sur tes requêtes</h2>
+<div class="card"><table><tr><th>Annonceur</th><th>Requêtes</th><th>Exemple d'annonce</th></tr>
+{% for a in w.annonces %}<tr><td>{{ a.domaine }}{% if a.concurrent %} <span class="badge a_corriger">{{ a.concurrent }}</span>{% endif %}</td><td>{{ a.requetes|join(', ') }}</td><td class="muted">{{ a.exemple or '' }}</td></tr>{% endfor %}</table>
+<p class="muted" style="margin-bottom:0">Lu dans les pages Google déjà achetées pour le suivi des positions : aucun coût en plus. Un concurrent qui paie sur une requête montre qu'elle lui rapporte.</p></div>
+{% endif %}
 
 {% if r.opportunites or w.trous %}
 <h2>Où ils sont devant toi</h2>
@@ -47,7 +55,8 @@
   <tr><th>Concurrent</th><th>Site</th><th>Pages</th><th>Cette semaine</th><th>Offre affichée</th></tr>
   {% for n, d in w.domaines.items() %}{% set s = w.sites.get(n) %}<tr>
     <td>{{ n }}</td>
-    <td>{% if d.domaine %}<a href="https://{{ d.domaine }}" target="_blank" rel="noopener">{{ d.domaine }}</a><br><span class="muted">{{ d.source }}</span>{% else %}<span class="muted">introuvable : ajoute l'adresse sur « Agence & plan »</span>{% endif %}</td>
+    <td>{% if d.domaine %}<a href="https://{{ d.domaine }}" target="_blank" rel="noopener">{{ d.domaine }}</a><br><span class="muted">{{ d.source }}</span>{% if 'confirmer' in d.source %}
+      <form method="post" action="/concurrents/confirmer" style="display:flex;gap:4px;margin-top:4px"><input type="hidden" name="nom" value="{{ n }}"><button class="btn ok" name="ok" value="1" style="padding:3px 10px">Confirmer</button><button class="btn" name="ok" value="0" style="padding:3px 10px">Ce n'est pas lui</button></form>{% endif %}{% else %}<span class="muted">introuvable : ajoute l'adresse sur « Agence & plan »</span>{% endif %}</td>
     <td>{{ s.pages if s else '—' }}</td>
     <td>{% if s %}{% if s.nouvelles_pages %}{{ s.nouvelles_pages|length }} nouvelle(s) :<ul class="tight">{% for u in s.nouvelles_pages[:5] %}<li><a href="{{ u }}" target="_blank" rel="noopener">{{ u.split('/')[3:]|join('/') or u }}</a></li>{% endfor %}</ul>{% endif %}{% if s.pages_retirees %}{{ s.pages_retirees|length }} retirée(s){% endif %}{% for c in s.changements_offre or [] %}<br>{{ c }}{% endfor %}{% if not (s.nouvelles_pages or s.pages_retirees or s.changements_offre) %}<span class="muted">{{ 'rien de nouveau' if w.semaine_precedente else 'premier relevé' }}</span>{% endif %}{% endif %}</td>
     <td class="muted">{% if s %}{{ s.offre.prix|join(', ') }}{% for p in s.offre.promesses[:2] %}<br>« {{ p }} »{% endfor %}{% endif %}</td>

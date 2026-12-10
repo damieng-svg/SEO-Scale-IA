@@ -52,6 +52,7 @@ def volumes(ctx, keywords: list[str]) -> dict[str, dict]:
 
 
 SERP_CACHE_KEY = "serp_cache"
+RANK_DEPTH = 30
 
 
 def _serp_key(today: date) -> str:
@@ -83,7 +84,8 @@ def serp(ctx, keyword: str, max_age_days: int = CACHE_DAYS, cap: str = "serp") -
     cache = json.loads(ctx.db.get_kv(SERP_CACHE_KEY) or "{}")
     fresh_after = (ctx.today - timedelta(days=max_age_days)).isoformat()
     hit = cache.get(k) or cache.get(normalize(k))
-    if hit and hit.get("jour", "") >= fresh_after:
+    deep_enough = cap != "rank" or hit and hit.get("profondeur", 10) >= RANK_DEPTH  # une page de brief n'a que 10 résultats
+    if hit and hit.get("jour", "") >= fresh_after and deep_enough:
         return hit
     if client is None:
         return {"indisponible": "DataForSEO non connecté : utilise web_search."}
@@ -94,9 +96,12 @@ def serp(ctx, keyword: str, max_age_days: int = CACHE_DAYS, cap: str = "serp") -
         ctx.log("DataForSEO : plafond mensuel de pages Google atteint.")
         return {"indisponible": "plafond mensuel atteint : utilise web_search."}
     ctx.db.set_kv(key, str(used + 1))
-    costs.track("dataforseo", "serp", usage="Suivi des positions (DataForSEO)" if cap == "rank"
-                else "Page Google (DataForSEO)")
-    out = client.serp(k) | {"jour": ctx.today.isoformat()}
+    costs.track("dataforseo", "serp_30" if cap == "rank" else "serp",
+                usage="Suivi des positions (DataForSEO)" if cap == "rank" else "Page Google (DataForSEO)")
+    # suivi des positions : 30 premiers résultats (voir les progrès en pages 2 et 3) ; briefs : 10
+    depth = RANK_DEPTH if cap == "rank" else 10
+    out = (client.serp(k, depth=depth) if cap == "rank" else client.serp(k)) | {"jour": ctx.today.isoformat(),
+                                                                               "profondeur": depth}
     keep_after = (ctx.today - timedelta(days=CACHE_DAYS)).isoformat()
     cache = {q: v for q, v in cache.items() if v.get("jour", "") >= keep_after}
     cache[k] = out

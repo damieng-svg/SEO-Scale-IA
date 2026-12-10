@@ -747,7 +747,7 @@ class FakeDFS:
                "seo avocat droit pénal": 10, "seo avocat droit fiscal": 5, "référencement avocat": 880, "seo avocat": 590}
         return {k: {"volume": vol.get(k, 0), "cpc_usd": 3.2, "concurrence_ads": "LOW", "12_mois": []} for k in keywords}
 
-    def serp(self, keyword):
+    def serp(self, keyword, depth=10):
         from seo_platform.sources.dataforseo import parse_serp
 
         self.calls.append(("serp", keyword))
@@ -1243,7 +1243,7 @@ def test_competitor_watch_weekly(env):
     ctx = factory()
 
     class RankDFS(FakeDFS):
-        def serp(self, keyword):
+        def serp(self, keyword, depth=10):
             from seo_platform.sources.dataforseo import parse_serp
 
             self.calls.append(("serp", keyword))
@@ -1253,10 +1253,18 @@ def test_competitor_watch_weekly(env):
                       "title": "Annuaire"},
                      {"type": "organic", "rank_group": 3, "domain": "autre-agence.fr", "url": "https://autre-agence.fr/",
                       "title": "Autre"}]
+            self.depths = getattr(self, "depths", []) + [depth]
             if "seo avocat" == keyword:
                 items.append({"type": "organic", "rank_group": 5, "domain": "www.seo-avocat.fr",
                               "url": "https://www.seo-avocat.fr/", "title": "SEO Scale"})
-            return parse_serp({"keyword": keyword, "item_types": ["organic"], "items": items})
+            else:  # en page 3
+                items += [{"type": "organic", "rank_group": i, "domain": f"site{i}.fr", "url": f"https://site{i}.fr/",
+                           "title": "x"} for i in range(4, 23)]
+                items.append({"type": "organic", "rank_group": 23, "domain": "www.seo-avocat.fr",
+                              "url": "https://www.seo-avocat.fr/blog/referencement-avocat", "title": "SEO Scale"})
+                items.append({"type": "paid", "rank_group": 1, "domain": "www.ourama.fr",
+                              "url": "https://www.ourama.fr/lp", "title": "Agence SEO avocats - Devis gratuit"})
+            return parse_serp({"keyword": keyword, "item_types": ["organic"], "items": items}, depth)
 
     ctx.dataforseo = RankDFS()
     p = get_profile(db)
@@ -1270,7 +1278,10 @@ def test_competitor_watch_weekly(env):
     assert w["domaines"]["Hendy"] == {"domaine": "hendy.fr", "source": "Damien"}
     pos = {r["requete"]: r for r in w["positions"]}
     assert pos["seo avocat"]["nous"] == 5 and pos["seo avocat"]["concurrents"] == {"Ourama": 1}
-    assert pos["référencement avocat"]["nous"] is None
+    assert pos["référencement avocat"]["nous"] == 23 and pos["référencement avocat"]["profondeur"] == 30  # page 3 vue
+    assert ctx.dataforseo.depths.count(30) == 2  # suivi des positions : 30 résultats (recherche de domaine : 10)
+    assert w["annonces"] == [{"domaine": "ourama.fr", "concurrent": "Ourama", "requetes": ["référencement avocat"],
+                              "exemple": "Agence SEO avocats - Devis gratuit"}]
     assert {t["requete"] for t in w["trous"]} == {"seo avocat", "référencement avocat"}
     real = {v["domaine"]: v for v in w["vrais_concurrents"]}
     assert "justifit.fr" not in real and real["autre-agence.fr"]["dans_ta_liste"] is False
@@ -1311,6 +1322,19 @@ def test_competitor_watch_weekly(env):
     client = TestClient(create_app(settings, db, context_factory=factory))
     page = client.get("/concurrents", auth=("damien", "pw")).text
     assert "Positions sur tes requêtes clés" in page and "ourama.fr" in page and "pas dans ta liste" in page
+    assert "Qui paie Google Ads" in page and "Confirmer" in page
+
+    # un clic : confirmé, ou refusé (plus jamais redeviné, on attend l'adresse de Damien)
+    client.post("/concurrents/confirmer", data={"nom": "Ourama", "ok": "0"}, auth=("damien", "pw"),
+                follow_redirects=False)
+    assert competitor_watch.latest(db)["domaines"]["Ourama"]["refuses"] == ["ourama.fr"]
+    assert competitor_watch.resolve_domains(ctx2)["Ourama"]["domaine"] == ""
+    save_profile(db, get_profile(db) | {"sites_concurrents": ["https://www.hendy.fr/", "https://ourama.com/"]})
+    assert competitor_watch.resolve_domains(ctx2)["Ourama"] == {"domaine": "ourama.com", "source": "Damien"}
+    db.set_kv(competitor_watch.DOMAINS_KEY, json.dumps({"Hendy": {"domaine": "hendy.io",
+                                                                  "source": "trouvé automatiquement (à confirmer)"}}))
+    assert competitor_watch.confirm_domain(db, "Hendy", True)
+    assert json.loads(db.get_kv(competitor_watch.DOMAINS_KEY))["Hendy"]["source"] == "confirmé par Damien"
 
 
 def test_authority_agent(env):

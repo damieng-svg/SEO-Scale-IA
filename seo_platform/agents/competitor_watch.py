@@ -84,8 +84,8 @@ def resolve_domains(ctx: Context) -> dict[str, dict]:
         if hit:
             out[name] = {"domaine": hit, "source": "Damien"}
             continue
-        if out.get(name, {}).get("domaine"):
-            continue
+        if out.get(name, {}).get("domaine") or out.get(name, {}).get("refuses"):
+            continue  # déjà trouvé, ou refusé par Damien : on attend son adresse
         dom = next((d for d, _ in known if slug and slug in _slug(d)), None) or next(
             (d for d, t in known if name.lower() in (t or "").lower()), None)
         if not dom and getattr(ctx, "dataforseo", None) is not None and name not in tried:
@@ -115,12 +115,21 @@ def rankings(ctx: Context, domains: dict[str, dict]) -> list[dict]:
         if res.get("indisponible"):
             out.append({"requete": q, "indisponible": res["indisponible"]})
             continue
-        top = [{"position": r.get("position"), "domaine": _host(r.get("url", "")), "url": r.get("url"),
-                "titre": r.get("titre")} for r in res.get("resultats", []) or []]
-        ours = next((t["position"] for t in top if OUR in t["domaine"]), None)
-        comp = {names_by_domain[t["domaine"]]: t["position"] for t in top if t["domaine"] in names_by_domain}
+        conv = lambda rows: [{"position": r.get("position"), "domaine": _host(r.get("url", "")),  # noqa: E731
+                              "url": r.get("url"), "titre": r.get("titre")} for r in rows or []]
+        top = conv(res.get("resultats"))
+        allr = top + conv(res.get("resultats_suite"))  # jusqu'à la 30e place
+        ours = next((t["position"] for t in allr if OUR in t["domaine"]), None)
+        comp = {}
+        for t in allr:
+            if t["domaine"] in names_by_domain and names_by_domain[t["domaine"]] not in comp:
+                comp[names_by_domain[t["domaine"]]] = t["position"]
+        ads = [{"domaine": _host(a.get("url") or a.get("domaine") or ""), "titre": a.get("titre"),
+                "concurrent": names_by_domain.get(_host(a.get("url") or a.get("domaine") or ""))}
+               for a in res.get("annonces") or []]
         ai = res.get("reponse_ia_google") or {}
-        out.append({"requete": q, "nous": ours, "concurrents": comp, "top10": top,
+        out.append({"requete": q, "nous": ours, "concurrents": comp, "top10": top, "annonces": ads,
+                    "profondeur": res.get("profondeur", 10),
                     "ia_google": {"presente": bool(ai), "sources": ai.get("sources_citees", []),
                                   "nous_cites": any(OUR in s for s in ai.get("sources_citees", []))}})
     return out
@@ -208,7 +217,7 @@ def gaps(ranks: list[dict]) -> list[dict]:
         if r["nous"] is None or any(p < r["nous"] for p in r["concurrents"].values()):
             best = min(r["concurrents"].items(), key=lambda x: x[1])
             url = next((t["url"] for t in r["top10"] if t["position"] == best[1]), "")
-            out.append({"requete": r["requete"], "nous": r["nous"] or "absent du top 10", "devant": best[0],
+            out.append({"requete": r["requete"], "nous": r["nous"] or "absent du top 30", "devant": best[0],
                         "leur_position": best[1], "leur_page": url})
     return out
 
@@ -229,6 +238,39 @@ def _moves(ranks: list[dict], previous: dict) -> list[dict]:
     return out
 
 
+def ads_summary(ranks: list[dict]) -> list[dict]:
+    """Qui paie des annonces Google sur nos requêtes clés (lu dans les pages déjà achetées, sans surcoût)."""
+    by: dict[str, dict] = {}
+    for r in ranks:
+        for a in r.get("annonces", []) or []:
+            if not a["domaine"] or OUR in a["domaine"]:
+                continue
+            row = by.setdefault(a["domaine"], {"domaine": a["domaine"], "concurrent": a.get("concurrent"),
+                                               "requetes": [], "exemple": a.get("titre")})
+            if r["requete"] not in row["requetes"]:
+                row["requetes"].append(r["requete"])
+    return sorted(by.values(), key=lambda x: -len(x["requetes"]))[:10]
+
+
+def confirm_domain(db, name: str, ok: bool) -> bool:
+    """Damien confirme ou refuse un domaine trouvé automatiquement (un clic sur la page Concurrents)."""
+    doms = json.loads(db.get_kv(DOMAINS_KEY) or "{}")
+    row = doms.get(name)
+    if not row or not row.get("domaine"):
+        return False
+    if ok:
+        doms[name] = row | {"source": "confirmé par Damien"}
+    else:
+        doms[name] = {"domaine": "", "source": "refusé : ajoute la bonne adresse sur « Agence & plan »",
+                      "refuses": sorted(set(row.get("refuses", [])) | {row["domaine"]})}
+    db.set_kv(DOMAINS_KEY, json.dumps(doms, ensure_ascii=False))
+    last = latest(db)
+    if last.get("domaines"):
+        last["domaines"][name] = doms[name]
+        db.set_kv(KEY, json.dumps(last, ensure_ascii=False))
+    return True
+
+
 # ---- Semaine ------------------------------------------------------------------------------------------
 
 def run(ctx: Context, force: bool = False) -> list[str]:
@@ -242,6 +284,7 @@ def run(ctx: Context, force: bool = False) -> list[str]:
         "jour": ctx.today.isoformat(), "domaines": domains, "positions": ranks,
         "mouvements": _moves(ranks, previous), "vrais_concurrents": real_competitors(ranks, domains),
         "sites": sites, "ia_sans_nous": ai_losses(ctx, domains), "trous": gaps(ranks),
+        "annonces": ads_summary(ranks),
     }
     facts = {k: v for k, v in data.items() if k not in ("sites", "positions")} | {
         "positions": [{k: r.get(k) for k in ("requete", "nous", "concurrents", "ia_google", "indisponible")}
@@ -271,4 +314,4 @@ def for_agents(db) -> dict:
             "positions": [{k: r.get(k) for k in ("requete", "nous", "concurrents")} for r in d.get("positions", [])
                           if not r.get("indisponible")],
             "trous": d.get("trous", []), "ia_sans_nous": d.get("ia_sans_nous", []),
-            "vrais_concurrents": d.get("vrais_concurrents", [])}
+            "vrais_concurrents": d.get("vrais_concurrents", []), "annonces_google_ads": d.get("annonces", [])}

@@ -372,6 +372,13 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
         n = authority.import_gsc_links(db, await fichier.read(), date.today().isoformat())
         return RedirectResponse(f"/autorite?import={n}", status_code=303)
 
+    @app.post("/concurrents/confirmer")
+    def confirm_competitor(nom: str = Form(...), ok: str = Form("1"), user: str = Depends(auth)):
+        from ..agents import competitor_watch
+
+        competitor_watch.confirm_domain(db, nom, ok == "1")
+        return RedirectResponse("/concurrents", status_code=303)
+
     @app.get("/concurrents", response_class=HTMLResponse)
     def competitors_page(request: Request, user: str = Depends(auth)):
         from ..agents import competitor_watch

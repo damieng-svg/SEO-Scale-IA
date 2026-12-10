@@ -35,15 +35,16 @@ class DataForSEO:
             }
         return out
 
-    def serp(self, keyword: str) -> dict:
-        """Page de résultats Google France (bureau, 10 résultats) : classement, « Autres questions », réponse IA.
+    def serp(self, keyword: str, depth: int = 10) -> dict:
+        """Page de résultats Google France (bureau) : classement, annonces, « Autres questions », réponse IA.
 
-        Environ 0,002 $ + 0,002 $ si une réponse IA est chargée (remboursé sinon) + 0,00015 $ par question dépliée.
+        Environ 0,002 $ la première page de 10 résultats, 0,0015 $ chaque page suivante (depth=30 : 0,005 $),
+        + 0,002 $ si une réponse IA est chargée (remboursé sinon) + 0,00015 $ par question dépliée.
         """
         import httpx
 
         body = [{"keyword": keyword, "location_code": FRANCE, "language_code": FRENCH, "device": "desktop",
-                 "depth": 10, "load_async_ai_overview": True, "people_also_ask_click_depth": 1,
+                 "depth": max(10, min(100, depth)), "load_async_ai_overview": True, "people_also_ask_click_depth": 1,
                  "resolve_poisoned_results": False}]
         r = httpx.post(SERP_API, json=body, auth=self.auth, timeout=120)
         r.raise_for_status()
@@ -51,7 +52,7 @@ class DataForSEO:
         if task.get("status_code") not in (20000, None):
             raise RuntimeError(f"DataForSEO : {task.get('status_message')}")
         result = (task.get("result") or [{}])[0] or {}
-        return parse_serp(result)
+        return parse_serp(result, depth)
 
 
 SERP_API = "https://api.dataforseo.com/v3/serp/google/organic/live/advanced"
@@ -67,12 +68,18 @@ def _walk(node):
             yield from _walk(v)
 
 
-def parse_serp(result: dict) -> dict:
-    """Résumé compact et défensif (la structure exacte des blocs varie selon les fonctionnalités affichées)."""
+def parse_serp(result: dict, depth: int = 10) -> dict:
+    """Résumé compact et défensif (la structure exacte des blocs varie selon les fonctionnalités affichées).
+
+    « resultats » = top 10 (lu par les briefs) ; « resultats_suite » = positions 11 à depth (suivi des positions) ;
+    « annonces » = annonces Google Ads de la page (déjà payée, sans surcoût)."""
     items = result.get("items") or []
     organic = [{"position": it.get("rank_group"), "domaine": it.get("domain"), "url": it.get("url"),
                 "titre": it.get("title"), "extrait": (it.get("description") or "")[:200]}
-               for it in items if it.get("type") == "organic"][:10]
+               for it in items if it.get("type") == "organic"][:max(10, depth)]
+    ads = [{"position": it.get("rank_group"), "domaine": it.get("domain"), "url": it.get("url"),
+            "titre": it.get("title"), "extrait": (it.get("description") or "")[:200]}
+           for it in items if it.get("type") == "paid"][:8]
     questions = []
     for it in items:
         if it.get("type") == "people_also_ask":
@@ -87,4 +94,6 @@ def parse_serp(result: dict) -> dict:
         ai_out = {"sources_citees": list(dict.fromkeys(n["domain"] for n in refs))[:12],
                   "texte": text[:1200]}
     return {"requete": result.get("keyword"), "types_de_blocs": result.get("item_types") or [],
-            "resultats": organic, "autres_questions": questions[:8], "reponse_ia_google": ai_out}
+            "resultats": organic[:10], "resultats_suite": [{k: r[k] for k in ("position", "domaine", "url", "titre")}
+                                                          for r in organic[10:]],
+            "annonces": ads, "autres_questions": questions[:8], "reponse_ia_google": ai_out}
