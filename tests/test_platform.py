@@ -746,6 +746,19 @@ class FakeDFS:
                "seo avocat droit pénal": 10, "seo avocat droit fiscal": 5, "référencement avocat": 880, "seo avocat": 590}
         return {k: {"volume": vol.get(k, 0), "cpc_usd": 3.2, "concurrence_ads": "LOW", "12_mois": []} for k in keywords}
 
+    def serp(self, keyword):
+        from seo_platform.sources.dataforseo import parse_serp
+
+        self.calls.append(("serp", keyword))
+        return parse_serp({"keyword": keyword, "item_types": ["ai_overview", "organic", "people_also_ask"], "items": [
+            {"type": "ai_overview", "items": [{"type": "ai_overview_element", "text": "Le référencement d'un avocat…",
+                                               "references": [{"url": "https://ourama.fr/x", "domain": "ourama.fr",
+                                                               "title": "t"}]}]},
+            {"type": "organic", "rank_group": 1, "domain": "ourama.fr", "url": "https://ourama.fr/x", "title": "Guide",
+             "description": "d"},
+            {"type": "people_also_ask", "items": [{"type": "people_also_ask_element",
+                                                   "title": "Combien coûte le référencement d'un avocat ?"}]}]})
+
 
 def test_dataforseo_budget_cache_and_matter_rule(env):
     from seo_platform import content_inventory, keywords
@@ -811,3 +824,53 @@ def test_brief_v2_investigation_and_matter_refusal(env):
     assert content_strategist._store(ctx, low, key="brief:x", summary="") is None  # 5 recherches < 10
     ok = ContentBrief.model_validate(_brief(-1) | {"type": "page_matiere", "mot_cle_principal": "seo avocat droit de la famille"})
     assert content_strategist._store(ctx, ok, key="brief:y", summary="") is not None
+
+
+def test_brief_checks_serp_questions_legal_and_summary(env, monkeypatch):
+    from seo_platform import keywords
+    from seo_platform.agents import content_strategist, content_writer
+    from seo_platform.agents.schemas import ContentBrief
+    from seo_platform.demo import _brief
+
+    settings, db, llm, factory = env
+    ctx = factory()
+    ctx.dataforseo = FakeDFS()
+    # A. vraie page Google : un appel, en cache, compté à part
+    out = keywords.serp(ctx, "Référencement avocat")
+    assert out["resultats"][0]["domaine"] == "ourama.fr" and out["reponse_ia_google"]["sources_citees"] == ["ourama.fr"]
+    assert out["autres_questions"] == ["Combien coûte le référencement d'un avocat ?"]
+    keywords.serp(ctx, "référencement avocat")
+    assert sum(1 for c in ctx.dataforseo.calls if c[0] == "serp") == 1
+    assert keywords.serp_budget(db, settings, ctx.today)["pages_google_ce_mois"] == 1
+
+    # B. contrôle : title trop long et pas de lien vers une page qui vend -> correction par l'agent
+    bad = ContentBrief.model_validate(_brief(880) | {"title": "x" * 80, "cta": "", "questions_pour_damien": []})
+    codes = {p["code"] for p in content_strategist.check_brief(ctx, bad)}
+    assert {"title_long", "sans_cta", "questions"} <= codes
+    n_before = sum(1 for name, _ in llm.calls if name == "ContentBrief")
+    pid = content_strategist._store(ctx, bad, key="brief:z", summary="s")
+    assert pid and sum(1 for name, _ in llm.calls if name == "ContentBrief") == n_before + 1
+    p = db.get_proposal(pid)
+    assert len(p["payload"]["title"]) <= 60
+    # C. relecture déontologique dès le brief
+    assert p["compliance"]["verdict"]
+    # blocage : une mise à jour d'une page qui n'existe pas reste écartée si l'agent ne corrige pas
+    monkeypatch.setattr(content_strategist, "_fix", lambda ctx, b, pb: b)
+    ghost = ContentBrief.model_validate(_brief(880) | {"url_existante": "https://www.seo-avocat.fr/blog/nexiste-pas"})
+    assert any(pb["code"] == "url_inconnue" for pb in content_strategist.check_brief(ctx, ghost))
+    assert content_strategist._store(ctx, ghost, key="brief:g", summary="") is None
+
+    # F + D : résumé en haut, questions dans le formulaire, réponses gardées et transmises au rédacteur
+    client = TestClient(create_app(settings, db, context_factory=factory))
+    page = client.get(f"/p/{pid}", auth=("damien", "pw")).text
+    assert "Décision en 30 secondes" in page and page.count('name="reponses"') == 2 and "À garder" in page
+    client.post(f"/p/{pid}/decision", data={"verdict": "approve", "comment": "",
+                                           "reponses": ["Trois mois chez Maître Cama.", ""]},
+                auth=("damien", "pw"), follow_redirects=False)
+    p = db.get_proposal(pid)
+    assert p["status"] in ("approved", "applied")
+    assert p["payload"]["reponses_damien"] == [{"question": p["payload"]["questions_pour_damien"][0],
+                                               "reponse": "Trois mois chez Maître Cama."}]
+    content_writer._write(ctx, p["payload"])
+    prompt = [pr for name, pr in llm.calls if name == "ArticleDraft"][-1]
+    assert "Trois mois chez Maître Cama." in prompt and "a_garder" in prompt

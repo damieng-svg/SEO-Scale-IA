@@ -13,7 +13,21 @@ AGENT = "content_writer"
 
 
 def _write(ctx: Context, brief: dict, previous: dict | None = None, feedback: str = "") -> ArticleDraft:
-    prompt = "Brief validé par Damien :\n" + json.dumps(brief, ensure_ascii=False, indent=1)
+    answers = brief.get("reponses_damien") or []
+    body = {k: v for k, v in brief.items() if k not in ("reponses_damien", "alertes", "en_bref")}
+    prompt = "Brief validé par Damien :\n" + json.dumps(body, ensure_ascii=False, indent=1)
+    if answers:
+        prompt += ("\n\nRéponses de Damien à tes questions : ce sont des faits réels, vécus par lui. Intègre-les "
+                   "fidèlement (sans enjoliver ni ajouter de chiffres) : ce sont elles qui rendent l'article unique.\n"
+                   + "\n".join(f"- {a['question']}\n  → {a['reponse']}" for a in answers))
+    elif brief.get("questions_pour_damien"):
+        prompt += ("\n\nDamien n'a pas répondu aux questions du brief : n'invente aucune anecdote ni chiffre à sa "
+                   "place ; signale-les dans points_a_verifier.")
+    if brief.get("alertes"):
+        prompt += "\n\nAlertes du contrôle du brief : " + " ".join(brief["alertes"])
+    if brief.get("type") == "mise_a_jour":
+        prompt += ("\n\nMise à jour : ne touche pas à ce qui est listé dans a_garder (sections et requêtes qui "
+                   "marchent), ajoute a_ajouter, retire a_retirer.")
     if brief.get("url_existante"):
         info = ctx.site.page(brief["url_existante"])
         if info:

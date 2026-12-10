@@ -149,6 +149,15 @@ class ContentBrief(BaseModel):
     justification: str = Field(description="Pourquoi ce contenu maintenant : données et enjeu business")
     critere_succes_j28: str
     priorite: Literal["haute", "moyenne", "basse"]
+    en_bref: str = Field(description="Décision en 30 secondes, 3 phrases max : ce qu'on fait, pourquoi maintenant "
+                                     "(chiffre à l'appui), ce que ça peut rapporter en rendez-vous")
+    questions_pour_damien: list[str] = Field(
+        description="2 ou 3 questions que seul Damien peut trancher et qui rendront le contenu unique : anecdote "
+                    "réelle, chiffre d'un client, avis tranché, cas vécu. Pas de questions dont la réponse est en ligne")
+    a_garder: list[str] = Field(description="Mise à jour seulement : sections et requêtes qui marchent déjà, à ne pas "
+                                            "toucher (vide pour un nouveau contenu)")
+    a_ajouter: list[str] = Field(description="Mise à jour seulement : ce qui manque par rapport à Google et aux IA")
+    a_retirer: list[str] = Field(description="Mise à jour seulement : passages datés, faux, hors sujet ou qui diluent")
 
 
 class ContentPlan(BaseModel):

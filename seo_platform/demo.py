@@ -232,6 +232,7 @@ class FakeLLM:
             return _meta_choices()
         if finish_tool == "rendre_brief":
             handlers["lire_page"]({"url": SITE + "blog/referencement-avocat"})
+            handlers["page_google"]({"requete": "référencement avocat"})
             vols = handlers["volumes_recherche"]({"mots_cles": ["référencement avocat", "seo avocat"]})
             return _brief(vols["volumes"].get("référencement avocat"))
         if finish_tool == "rendre_analyse":
@@ -378,6 +379,18 @@ def _brief(volume):
         "justification": "≈930 impressions en position 22 : la page existe, elle est à portée de la page 1.",
         "critere_succes_j28": "Position moyenne ≤ 15 sur « référencement avocat » à J+28.",
         "priorite": "haute",
+        "en_bref": "Remettre à niveau le guide « référencement avocat » plutôt que d'écrire un nouvel article : "
+                   "≈930 impressions en position 22, c'est la plus grosse réserve de trafic du site. Objectif page 1 "
+                   "en 4 semaines, avec l'étude de cas et un encadré « analyse offerte » pour convertir.",
+        "questions_pour_damien": [
+            "Quel est le délai réel avant le premier dossier signé chez Maître Cama (ou un autre client) ?",
+            "Quelle erreur vois-tu le plus souvent chez les avocats qui ont déjà payé une agence généraliste ?",
+        ],
+        "a_garder": ["Section « Google Business Profile » (amène « référencement local avocat », position 8)",
+                     "Introduction actuelle : bonne réponse directe à la question"],
+        "a_ajouter": ["Visibilité dans ChatGPT et la réponse IA de Google (absente, alors que Google l'affiche)",
+                      "Coût par dossier signé, chiffré avec l'étude de cas", "FAQ reprenant les « autres questions »"],
+        "a_retirer": ["Paragraphe sur les annuaires payants de 2023 (daté)"],
     }
 
 
@@ -555,5 +568,6 @@ def _director_daily(schema, prompt):
 
 CANNED = {
     s.AnalystReport: _analyst, s.MetaProposal: _meta, s.ContentPlan: _plan, s.ArticleDraft: _article,
+    s.ContentBrief: lambda: s.ContentBrief.model_validate(_brief(880)),
     s.ComplianceReport: _compliance, s.TechAudit: _audit, s.SchemaProposal: _schema, s.LinkPlan: _links,
 }

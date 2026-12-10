@@ -12,7 +12,7 @@ from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.templating import Jinja2Templates
 
 from .. import ai_visibility, content_inventory, costs, extras, keywords, leads, publisher, tech_crawl
-from ..agents import technical_seo
+from ..agents import content_strategist, technical_seo
 from ..agents.base import add_report_feedback, load_prompt, report_feedback
 from ..config import Settings, load_settings
 from ..profile import get_profile, objectives, save_profile
@@ -195,11 +195,14 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
         return TEMPLATES.TemplateResponse(request, "proposal.html", {"p": p, "parent": parent})
 
     @app.post("/p/{pid}/decision")
-    def decide(pid: int, verdict: str = Form(...), comment: str = Form(""), user: str = Depends(auth)):
+    def decide(pid: int, verdict: str = Form(...), comment: str = Form(""), reponses: list[str] = Form([]),
+               user: str = Depends(auth)):
         if verdict not in ("approve", "revise", "reject"):
             raise HTTPException(400)
         if verdict == "revise" and not comment.strip():
             raise HTTPException(400, "Indique ce qu'il faut corriger.")
+        if verdict != "reject" and reponses:
+            content_strategist.save_answers(db, pid, reponses)
         p = db.decide(pid, verdict, comment.strip())
         if verdict == "approve":
             publisher.apply(db, settings, p)
@@ -229,6 +232,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
         return TEMPLATES.TemplateResponse(request, "contenus.html", {
             "inv": data["inventaire"], "mat": data["pages_par_matiere"], "gaps": content_inventory.ai_gaps(db),
             "budget": keywords.budget(db, settings, date.today()),
+            "serp_budget": keywords.serp_budget(db, settings, date.today()),
             "dfs": bool(settings.dataforseo_login and settings.dataforseo_password),
         })
 

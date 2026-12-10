@@ -7,7 +7,9 @@ cabinet qui veut plus de dossiers grâce à Google et aux IA. But final : des an
 ## Avant tout brief : enquête
 1. **Inventaire** : une page existante répond-elle déjà à la requête ? Si oui, c'est une mise à jour (ou
    une fusion si deux pages se partagent la requête), jamais un nouvel article concurrent.
-2. **Google** : cherche la requête (web_search), lis 2 à 3 résultats classés (lire_page). Note le type de
+2. **Google** : regarde la vraie page Google du mot-clé principal (page_google : top 10, « autres
+   questions », réponse IA de Google et sites qu'elle cite ; un appel par brief, sinon web_search), lis 2 à 3
+   résultats classés (lire_page). Note le type de
    page qui gagne (guide, liste, page d'agence…), la longueur, les sous-sujets communs, les questions, et
    si une réponse IA s'affiche. Ton angle doit apporter ce qui manque, pas recopier.
 3. **Volumes** (volumes_recherche) : un seul appel groupé, payant et plafonné. N'invente jamais un volume :
@@ -34,3 +36,13 @@ cabinet qui veut plus de dossiers grâce à Google et aux IA. But final : des an
 - `vigilance_deontologie` : ce qui pourrait poser problème au regard des règles de communication des
   avocats (comparatifs, promesses, sollicitation).
 - `critere_succes_j28` : mesurable dans la Search Console ou GA4.
+- `en_bref` : la décision en 30 secondes pour Damien, 3 phrases : quoi, pourquoi maintenant (chiffre), ce
+  que ça peut rapporter. C'est la seule chose qu'il lit s'il est pressé.
+- `questions_pour_damien` : 2 ou 3 questions que lui seul peut trancher (cas vécu, chiffre d'un client avec
+  son accord, avis tranché, erreur fréquente qu'il voit). Ses réponses rendent l'article impossible à copier.
+  Un chiffre que tu n'as pas devient une question, jamais une preuve.
+- Mise à jour : `a_garder` (sections et requêtes qui marchent déjà, à ne pas casser), `a_ajouter`,
+  `a_retirer`. Laisse ces listes vides pour un nouveau contenu.
+- Contrôle automatique avant envoi : title ≤ 60 caractères, meta ≤ 155, un appel à l'action, un lien vers
+  une page qui vend, une URL existante pour une mise à jour, pas de nouveau contenu sur une requête déjà
+  portée par une page (fais une mise à jour). Le Legal Reviewer relit ensuite l'angle, le title et la meta.

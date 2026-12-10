@@ -11,7 +11,7 @@
 </div>
 <p>{{ p.summary }}</p>
 {% if d.note_director %}<div class="card" style="border-left:4px solid var(--accent)"><strong>SEO Director :</strong> {{ d.note_director }}{% if d.minutes %} <span class="muted">· ~{{ d.minutes }} min</span>{% endif %}</div>{% endif %}
-{% if d.mission %}{% set m = d.mission %}<div class="card" style="font-size:14px">
+{% if d.mission and p.kind != "content_brief" %}{% set m = d.mission %}<div class="card" style="font-size:14px">
   <strong>Mission confiée par le SEO Director</strong>
   {% if m.score_priorite %}<span class="badge score">Priorité {{ m.score_priorite }}/25</span>{% endif %}
   · intention commerciale <span class="badge">{{ m.intention_commerciale }}</span>
@@ -48,18 +48,35 @@
 </div>
 
 {% elif p.kind == "content_brief" %}
+<div class="card" style="border-left:4px solid var(--accent)">
+  <strong>Décision en 30 secondes</strong>
+  <div class="muted" style="margin:6px 0">
+    <span class="badge">{{ {'mise_a_jour': 'mise à jour', 'page_matiere': 'page matière'}.get(d.type, 'nouvel article') }}</span>
+    « {{ d.mot_cle_principal }} »{% if d.volume_mensuel is defined %} · {{ d.volume_mensuel ~ ' recherches/mois' if d.volume_mensuel >= 0 else 'volume inconnu' }}{% endif %}
+    · priorité {{ d.priorite }}{% if d.etape %} · lecteur en {{ {'decouverte': 'découverte', 'comparaison': 'comparaison', 'decision': 'décision'}[d.etape] }}{% endif %}
+    {% if p.compliance %} · déontologie <span class="badge {{ p.compliance.verdict }}">{{ p.compliance.verdict.replace('_', ' ') }}</span>{% endif %}
+  </div>
+  {% if d.en_bref %}<p style="font-size:16px">{{ d.en_bref }}</p>{% else %}<p>{{ d.justification }}</p>{% endif %}
+  {% if d.url_existante %}<p><strong>Page :</strong> <a href="{{ d.url_existante }}" target="_blank" rel="noopener">{{ d.url_existante }}</a></p>{% endif %}
+  {% if d.critere_succes_j28 %}<p><strong>Réussi si, à J+28 :</strong> {{ d.critere_succes_j28 }}</p>{% endif %}
+  {% for a in d.alertes %}<p class="delta down" style="margin:4px 0">⚠ {{ a }}</p>{% endfor %}
+  {% if d.questions_pour_damien and p.status == 'pending' %}<p class="muted" style="margin-bottom:0">{{ d.questions_pour_damien|length }} question(s) pour toi en bas de page : tes réponses (facultatives) rendent l'article impossible à copier.</p>{% endif %}
+  {% if d.reponses_damien %}<strong>Tes réponses</strong><ul class="tight">{% for r in d.reponses_damien %}<li>{{ r.question }} <br><em>{{ r.reponse }}</em></li>{% endfor %}</ul>{% endif %}
+</div>
 <div class="card">
-  <p><strong>Mot-clé principal :</strong> {{ d.mot_cle_principal }}
-    {% if d.volume_mensuel is defined %} · <strong>volume :</strong> {{ d.volume_mensuel if d.volume_mensuel >= 0 else 'inconnu' }}{% if d.volume_mensuel >= 0 %} recherches/mois{% endif %}{% endif %}
-    · <strong>priorité :</strong> {{ d.priorite }}{% if d.etape %} · <span class="badge">{{ {'decouverte': 'découverte', 'comparaison': 'comparaison', 'decision': 'décision'}[d.etape] }}</span>{% endif %}</p>
+  <details><summary><strong>Détail du brief</strong> <span class="muted">(Google, plan, liens, title… pour le rédacteur)</span></summary>
+  {% if d.mission %}<p><strong>Mission du SEO Director :</strong> {{ d.mission.consigne or d.mission.requete }}{% if d.mission.score_priorite %} · priorité {{ d.mission.score_priorite }}/25{% endif %}{% if d.mission.impact_attendu %} · impact attendu : {{ d.mission.impact_attendu }}{% endif %}</p>{% endif %}
   <p><strong>Mots-clés secondaires :</strong> {{ d.mots_cles_secondaires|join(', ') }}</p>
-  {% if d.url_existante %}<p><strong>Page à mettre à jour :</strong> <a href="{{ d.url_existante }}" target="_blank" rel="noopener">{{ d.url_existante }}</a></p>{% endif %}
   <p><strong>Intention :</strong> {{ d.intention }}</p>
   {% if d.serp %}<p><strong>Ce que montre Google :</strong> {{ d.serp }}</p>{% endif %}
   <p><strong>Angle :</strong> {{ d.angle }}</p>
   <p><strong>Pourquoi maintenant :</strong> {{ d.justification }}</p>
-  {% if d.critere_succes_j28 %}<p><strong>Critère de succès à J+28 :</strong> {{ d.critere_succes_j28 }}</p>{% endif %}
-  <details {% if p.status == 'pending' %}open{% endif %}><summary><strong>Détail du brief pour le rédacteur</strong></summary>
+  {% if d.a_garder or d.a_ajouter or d.a_retirer %}
+  <table style="margin:8px 0"><tr><th>À garder</th><th>À ajouter</th><th>À retirer</th></tr>
+    <tr><td><ul class="tight">{% for x in d.a_garder %}<li>{{ x }}</li>{% endfor %}</ul></td>
+        <td><ul class="tight">{% for x in d.a_ajouter %}<li>{{ x }}</li>{% endfor %}</ul></td>
+        <td><ul class="tight">{% for x in d.a_retirer %}<li>{{ x }}</li>{% endfor %}</ul></td></tr></table>
+  {% endif %}
   {% if d.title %}<p><strong>Title :</strong> {{ d.title }} <span class="muted">({{ d.title|length }})</span><br><strong>Meta :</strong> {{ d.meta_description }} <span class="muted">({{ d.meta_description|length }})</span></p>{% endif %}
   {% if d.longueur_cible %}<p><strong>Longueur cible :</strong> {{ d.longueur_cible }} mots</p>{% endif %}
   <strong>Plan</strong><ul class="tight">{% for h in d.plan %}<li>{{ h }}</li>{% endfor %}</ul>
@@ -73,7 +90,7 @@
   {% if d.maillage_interne %}<strong>Maillage interne</strong><ul class="tight">{% for l in d.maillage_interne %}<li>{{ l }}</li>{% endfor %}</ul>{% endif %}
   {% if d.vigilance_deontologie %}<strong>Vigilance déontologique</strong><ul class="tight">{% for x in d.vigilance_deontologie %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
   </details>
-  <p class="muted">Si tu valides, le Content Writer rédige le contenu au prochain passage des agents.</p>
+  <p class="muted" style="margin-bottom:0">Si tu valides, le Content Writer rédige le contenu au prochain passage des agents.</p>
 </div>
 
 {% elif p.kind == "article_draft" %}
@@ -176,6 +193,11 @@
 {% if p.status == "pending" %}
 <h2>Ta décision</h2>
 <form class="card" method="post" action="/p/{{ p.id }}/decision">
+  {% if p.kind == "content_brief" and d.questions_pour_damien %}
+  <strong>Questions pour toi</strong> <span class="muted">(facultatif : réponds en deux lignes, le rédacteur s'en sert tel quel)</span>
+  {% for q in d.questions_pour_damien %}<p style="margin:10px 0 4px">{{ q }}</p><textarea name="reponses" style="min-height:56px"></textarea>{% endfor %}
+  <p class="muted" style="margin:12px 0 4px">Ton retour</p>
+  {% endif %}
   <textarea name="comment" placeholder="Ton retour (obligatoire pour demander une correction, utile dans tous les cas : les agents s'en servent pour s'améliorer)"></textarea>
   <div style="display:flex;gap:10px;margin-top:12px;flex-wrap:wrap">
     <button class="btn ok" name="verdict" value="approve">Valider</button>

@@ -37,5 +37,5 @@ SEO Director partent de là : retravailler une page existante passe avant d'en c
 <div class="card"><table><tr><th>Question</th><th>Cités à notre place</th><th>Sources utilisées par les IA</th></tr>
 {% for g in gaps %}<tr><td>{{ g.question }}</td><td>{{ g.concurrents_cites|join(', ') or '—' }}</td><td class="muted">{{ g.sources_citees|join(', ') }}</td></tr>{% endfor %}</table></div>{% endif %}
 
-<p class="muted">DataForSEO ce mois-ci : {{ budget.appels_ce_mois }} appel(s) sur {{ budget.plafond }} autorisés (environ 0,09 $ l'appel).</p>
+<p class="muted">DataForSEO ce mois-ci : {{ budget.appels_ce_mois }} appel(s) sur {{ budget.plafond }} autorisés (environ 0,09 $ l'appel) · pages Google : {{ serp_budget.pages_google_ce_mois }} sur {{ serp_budget.plafond }} (environ 0,004 $ la page).</p>
 {% endblock %}

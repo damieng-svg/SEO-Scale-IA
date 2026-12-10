@@ -49,3 +49,40 @@ def volumes(ctx, keywords: list[str]) -> dict[str, dict]:
         out[k] = cache[k]
     ctx.db.set_kv(CACHE_KEY, json.dumps(cache, ensure_ascii=False))
     return out
+
+
+SERP_CACHE_KEY = "serp_cache"
+
+
+def _serp_key(today: date) -> str:
+    return f"dataforseo_serp:{today:%Y-%m}"
+
+
+def serp_budget(db, settings, today: date) -> dict:
+    used = int(db.get_kv(_serp_key(today)) or 0)
+    return {"pages_google_ce_mois": used, "plafond": settings.dataforseo_max_serp,
+            "restantes": max(0, settings.dataforseo_max_serp - used)}
+
+
+def serp(ctx, keyword: str) -> dict:
+    """Vraie page Google France pour une requête (cache 30 jours, plafond mensuel séparé des volumes)."""
+    client = getattr(ctx, "dataforseo", None)
+    k = keyword.strip().lower()
+    cache = json.loads(ctx.db.get_kv(SERP_CACHE_KEY) or "{}")
+    fresh_after = (ctx.today - timedelta(days=CACHE_DAYS)).isoformat()
+    hit = cache.get(k) or cache.get(normalize(k))
+    if hit and hit.get("jour", "") >= fresh_after:
+        return hit
+    if client is None:
+        return {"indisponible": "DataForSEO non connecté : utilise web_search."}
+    used = int(ctx.db.get_kv(_serp_key(ctx.today)) or 0)
+    if used >= ctx.settings.dataforseo_max_serp:
+        ctx.log("DataForSEO : plafond mensuel de pages Google atteint.")
+        return {"indisponible": "plafond mensuel atteint : utilise web_search."}
+    ctx.db.set_kv(_serp_key(ctx.today), str(used + 1))
+    costs.track("dataforseo", "serp", usage="Page Google (DataForSEO)")
+    out = client.serp(k) | {"jour": ctx.today.isoformat()}
+    cache = {q: v for q, v in cache.items() if v.get("jour", "") >= fresh_after}
+    cache[k] = out
+    ctx.db.set_kv(SERP_CACHE_KEY, json.dumps(cache, ensure_ascii=False))
+    return out

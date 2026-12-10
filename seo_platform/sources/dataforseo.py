@@ -34,3 +34,57 @@ class DataForSEO:
                 "12_mois": [m.get("search_volume") for m in months[-12:]],
             }
         return out
+
+    def serp(self, keyword: str) -> dict:
+        """Page de résultats Google France (bureau, 10 résultats) : classement, « Autres questions », réponse IA.
+
+        Environ 0,002 $ + 0,002 $ si une réponse IA est chargée (remboursé sinon) + 0,00015 $ par question dépliée.
+        """
+        import httpx
+
+        body = [{"keyword": keyword, "location_code": FRANCE, "language_code": FRENCH, "device": "desktop",
+                 "depth": 10, "load_async_ai_overview": True, "people_also_ask_click_depth": 1,
+                 "resolve_poisoned_results": False}]
+        r = httpx.post(SERP_API, json=body, auth=self.auth, timeout=120)
+        r.raise_for_status()
+        task = (r.json().get("tasks") or [{}])[0]
+        if task.get("status_code") not in (20000, None):
+            raise RuntimeError(f"DataForSEO : {task.get('status_message')}")
+        result = (task.get("result") or [{}])[0] or {}
+        return parse_serp(result)
+
+
+SERP_API = "https://api.dataforseo.com/v3/serp/google/organic/live/advanced"
+
+
+def _walk(node):
+    if isinstance(node, dict):
+        yield node
+        for v in node.values():
+            yield from _walk(v)
+    elif isinstance(node, list):
+        for v in node:
+            yield from _walk(v)
+
+
+def parse_serp(result: dict) -> dict:
+    """Résumé compact et défensif (la structure exacte des blocs varie selon les fonctionnalités affichées)."""
+    items = result.get("items") or []
+    organic = [{"position": it.get("rank_group"), "domaine": it.get("domain"), "url": it.get("url"),
+                "titre": it.get("title"), "extrait": (it.get("description") or "")[:200]}
+               for it in items if it.get("type") == "organic"][:10]
+    questions = []
+    for it in items:
+        if it.get("type") == "people_also_ask":
+            for el in it.get("items") or []:
+                if el.get("title") and el["title"] not in questions:
+                    questions.append(el["title"])
+    ai = next((it for it in items if "ai_overview" in str(it.get("type", ""))), None)
+    ai_out = None
+    if ai:
+        refs = [n for n in _walk(ai) if isinstance(n, dict) and n.get("url") and n.get("domain")]
+        text = " ".join(n.get("text") or "" for n in (ai.get("items") or []) if isinstance(n, dict))
+        ai_out = {"sources_citees": list(dict.fromkeys(n["domain"] for n in refs))[:12],
+                  "texte": text[:1200]}
+    return {"requete": result.get("keyword"), "types_de_blocs": result.get("item_types") or [],
+            "resultats": organic, "autres_questions": questions[:8], "reponse_ia_google": ai_out}
