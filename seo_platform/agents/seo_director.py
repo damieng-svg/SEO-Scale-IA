@@ -7,7 +7,7 @@ from datetime import date, timedelta
 
 from pydantic import BaseModel, Field
 
-from .. import ai_visibility, content_inventory, extras, google_watch, impact, leads, tech_crawl
+from .. import ai_visibility, content_inventory, extras, google_rules, google_watch, impact, leads, tech_crawl
 from ..db import REVISION, now_iso
 from ..analysis import normalize
 from ..profile import get_profile, objectives, profile_block
@@ -325,6 +325,7 @@ def run_day(ctx: Context) -> dict:
     done += step("Contrôle technique", technical_seo.daily_check, ctx) or []
     done += step("Inventaire du contenu", content_inventory.collect, ctx) or []
     done += step("Veille Google", google_watch.collect, ctx) or []
+    done += step("Calibrage du Relecteur Google", google_rules.calibrate_existing, ctx) or []
     analysis = step("SEO Analyst (collecte)", seo_analyst.collect, ctx)
     analyst_report = step("SEO Analyst (analyse)", seo_analyst.report, ctx, analysis) if analysis else None
 

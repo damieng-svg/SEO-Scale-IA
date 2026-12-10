@@ -211,7 +211,7 @@ class FakeLLM:
     def __init__(self):
         self.calls: list[tuple[str, str]] = []
 
-    def structured(self, *, system, prompt, schema, effort="high", max_tokens=32000):
+    def structured(self, *, system, prompt, schema, effort="high", max_tokens=32000, images=None):
         from . import costs
         self.calls.append((schema.__name__, prompt))
         costs.track("anthropic", "claude-opus-5-5", 12000, 2500, 0,
@@ -639,6 +639,11 @@ CANNED = {
                           constat="Aucune promesse de résultat.", correction=""),
             s.GoogleCheck(regle_id="utile-longueur", statut="ok", gravite="", extrait="",
                           constat="Longueur présentée comme indicative.", correction="")]),
+    s.VisualReview: lambda: s.VisualReview(
+        verdict="a_corriger", premier_ecran="Titre et chapô visibles, la réponse commence sous la bannière cookies.",
+        encadre_visible=True, problemes=[s.VisualIssue(
+            probleme="Le tableau comparatif dépasse à droite sur mobile.", gravite="important",
+            correction="Dans l'Embed, entoure le tableau d'un bloc avec défilement horizontal (overflow-x:auto).")]),
     s.GoogleRecheck: lambda: s.GoogleRecheck(points=[
         s.RecheckPoint(regle_id="utile-original", corrige=True, constat="Le délai réel est maintenant cité.")]),
     s.GuidelineWatch: lambda: s.GuidelineWatch(pertinent=True, resume="Google rappelle l'importance de l'expérience "

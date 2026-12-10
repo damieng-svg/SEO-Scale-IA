@@ -66,6 +66,21 @@ class PageSpeed:
         r.raise_for_status()
         return parse(url, r.json())
 
+    def screenshots(self, url: str) -> dict:
+        """Captures mobiles de Lighthouse : premier écran et page entière (data URL base64)."""
+        import httpx
+
+        params = {"url": url, "strategy": "mobile", "category": "performance", "locale": "fr"}
+        if self.key:
+            params["key"] = self.key
+        r = httpx.get(API, params=params, timeout=120)
+        r.raise_for_status()
+        lh = r.json().get("lighthouseResult", {})
+        first = ((lh.get("audits", {}).get("final-screenshot") or {}).get("details") or {}).get("data")
+        full = ((lh.get("fullPageScreenshot") or (lh.get("audits", {}).get("full-page-screenshot") or {}).get("details")
+                 or {}).get("screenshot") or {}).get("data")
+        return {"premier_ecran": first, "page_entiere": full}
+
     def run_many(self, urls: list[str]) -> list[dict]:
         def one(u):
             try:

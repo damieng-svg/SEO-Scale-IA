@@ -14,7 +14,7 @@ class LLMError(RuntimeError):
 
 class LLM(Protocol):
     def structured(self, *, system: str, prompt: str, schema: type[T], effort: str = "high",
-                   max_tokens: int = 32000) -> T: ...
+                   max_tokens: int = 32000, images: list[tuple[str, str]] | None = None) -> T: ...
 
     def run_agent(self, *, system: str, prompt: str, tools: list[dict], handlers: dict, finish_tool: str,
                   max_turns: int = 25, effort: str = "high", web_search: bool = True) -> dict: ...
@@ -36,13 +36,17 @@ class ClaudeLLM:
         self.model = model
 
     def structured(self, *, system: str, prompt: str, schema: type[T], effort: str = "high",
-                   max_tokens: int = 32000) -> T:
+                   max_tokens: int = 32000, images: list[tuple[str, str]] | None = None) -> T:
+        content: str | list = prompt
+        if images:  # captures d'écran (type MIME, base64) avant la consigne
+            content = [{"type": "image", "source": {"type": "base64", "media_type": m, "data": b}} for m, b in images]
+            content.append({"type": "text", "text": prompt})
         try:
             with self.client.beta.messages.stream(
                 model=self.model,
                 max_tokens=max_tokens,
                 system=system,
-                messages=[{"role": "user", "content": prompt}],
+                messages=[{"role": "user", "content": content}],
                 output_format=schema,
                 output_config={"effort": effort},
                 betas=["server-side-fallback-2026-07-01"],
@@ -155,5 +159,5 @@ def _usage_label(raw: str) -> str:
             "DirectorDaily": "SEO Director (rapport)", "ComplianceReport": "Legal Reviewer",
             "MetaProposal": "Technical SEO", "TechAudit": "Technical SEO", "SchemaProposal": "Technical SEO", "LinkPlan": "Technical SEO",
             "agent:proposer_balises": "Technical SEO", "ContentPlan": "Content Strategist",
-            "ArticleDraft": "Content Writer", "Corrections": "Content Writer", "DiagramSet": "Content Writer", "GoogleReview": "Relecteur Google", "GoogleRecheck": "Contre-vérification Google",
+            "ArticleDraft": "Content Writer", "Corrections": "Content Writer", "DiagramSet": "Content Writer", "GoogleReview": "Relecteur Google", "GoogleRecheck": "Contre-vérification Google", "VisualReview": "Relecture de la page publiée",
             "GuidelineWatch": "Veille Google", "ContentBrief": "Content Strategist", "AnalystReport": "SEO Analyst"}.get(raw, raw if not raw.startswith("agent:") else "Agents")

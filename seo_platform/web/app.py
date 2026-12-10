@@ -294,7 +294,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
         return TEMPLATES.TemplateResponse(request, "google.html", {
             "families": families, "n": len(rules), "watch": google_watch.latest(db),
             "grille": google_rules.GRILLE, "contestations": list(reversed(google_rules.disagreements(db)))[:20],
-            "calibrage": google_rules.calibration(db)})
+            "calibrage": google_rules.calibration(db), "base": google_rules.baseline(db)})
 
     @app.get("/technique", response_class=HTMLResponse)
     def technique(request: Request, user: str = Depends(auth)):

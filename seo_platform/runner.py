@@ -38,6 +38,12 @@ def _extra_sources(settings: Settings) -> dict:
     from .google_watch import _get
 
     out: dict = {"pagespeed": PageSpeed(settings.pagespeed_api_key), "google_feeds": _get}
+    import os
+
+    if os.environ.get("GEMINI_API_KEY"):  # deuxième avis sur les articles, même clé que le panel IA
+        from .article_review import GeminiReviewer
+        out["second_reviewer"] = GeminiReviewer(os.environ["GEMINI_API_KEY"], os.environ.get(
+            "GEMINI_REVIEW_MODEL", os.environ.get("GEMINI_MODEL", "gemini-3.8-flash")))
     if settings.dataforseo_login and settings.dataforseo_password:
         from .sources.dataforseo import DataForSEO
         out["dataforseo"] = DataForSEO(settings.dataforseo_login, settings.dataforseo_password)

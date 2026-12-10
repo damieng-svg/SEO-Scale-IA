@@ -181,6 +181,11 @@
 <div class="card"><strong>Vérification en ligne ({{ v.jour }})</strong> :
   {% if v.ok %}✓ page accessible et indexable{% if v.bing %}, envoyée à Bing{% endif %}{% if v.liens_internes %}, <a href="/p/{{ v.liens_internes }}">liens internes proposés</a>{% endif %}{% if v.questions_panel %}, {{ v.questions_panel|length }} question(s) ajoutée(s) au panel IA{% endif %}.
   {% else %}<ul class="tight">{% for x in v.problemes %}<li class="delta down">{{ x }}</li>{% endfor %}</ul><span class="muted">Revérifié chaque jour ({{ v.essais|length }}/7).</span>{% endif %}
+  {% if v.page %}<p style="margin:8px 0 2px"><strong>Sur la page en ligne :</strong></p><ul class="tight">{% for x in v.page %}<li class="delta down">{{ x }}</li>{% endfor %}</ul>{% elif v.ok %}<p class="muted" style="margin:6px 0 0">Encadré, bloc auteur, données structurées et images présents.</p>{% endif %}
+  {% if v.visuel and not v.visuel.erreur %}<p style="margin:8px 0 2px"><strong>Relecture visuelle sur mobile</strong> <span class="badge {{ 'conforme' if v.visuel.verdict == 'ok' else 'a_corriger' }}">{{ 'ok' if v.visuel.verdict == 'ok' else 'à corriger' }}</span> <span class="muted">({{ v.visuel.captures }} capture(s) PageSpeed)</span></p>
+  <p style="margin:2px 0">Premier écran : {{ v.visuel.premier_ecran }} · encadré « analyse offerte » {{ 'visible' if v.visuel.encadre_visible else 'NON visible' }}</p>
+  {% if v.visuel.problemes %}<ul class="tight">{% for x in v.visuel.problemes %}<li><span class="badge {{ 'bloquant' if x.gravite == 'bloquant' else ('a_corriger' if x.gravite == 'important' else '') }}">{{ x.gravite }}</span> {{ x.probleme }}<br><span class="muted">→ {{ x.correction }}</span></li>{% endfor %}</ul>{% endif %}
+  {% elif v.visuel and v.visuel.erreur %}<p class="muted">Relecture visuelle indisponible : {{ v.visuel.erreur }}</p>{% endif %}
 </div>
 {% endif %}
 
@@ -276,6 +281,16 @@
     </td></tr>
     <tr><th>Réponse IA de Google</th><td>{{ rv.comparaison.resume_ia }}</td></tr>
   </table>{% endif %}
+  {% if rv.second_avis and not rv.second_avis.erreur %}{% set sa = rv.second_avis %}
+  <div style="border:1px solid var(--line, #e4e4df);border-radius:10px;padding:10px 14px;margin:10px 0">
+    <strong>Deuxième avis (Gemini)</strong> <span class="badge {{ 'conforme' if sa.accord_global and not sa.ecart_notes else 'a_corriger' }}">{{ "d'accord" if sa.accord_global else 'désaccord' }}</span>
+    <span class="muted">· besoin {{ nm[sa.besoin_satisfait] if nm is defined else sa.besoin_satisfait }} · qualité {{ pq[sa.qualite_page] if pq is defined else sa.qualite_page }}</span>
+    <p style="margin:6px 0">{{ sa.synthese }}</p>
+    {% if sa.desaccords %}<strong>Points où les deux IA ne sont pas d'accord (à toi de trancher) :</strong><ul class="tight">{% for x in sa.desaccords %}<li><strong>{{ x.sujet }}</strong>{% if x.extrait %} · « {{ x.extrait }} »{% endif %}<br><span class="muted">Relecteur Google : {{ x.premier_relecteur }}<br>Gemini : {{ x.second_avis }}</span></li>{% endfor %}</ul>{% endif %}
+    {% if sa.oublis %}<strong>Ce que le Relecteur Google n'a pas vu :</strong><ul class="tight">{% for x in sa.oublis %}<li><span class="badge {{ 'bloquant' if x.gravite == 'bloquant' else ('a_corriger' if x.gravite == 'important' else '') }}">{{ x.gravite }}</span> {{ x.probleme }}{% if x.extrait %} · « {{ x.extrait }} »{% endif %}</li>{% endfor %}</ul>{% endif %}
+    <p class="muted" style="margin:0">Le deuxième avis n'est jamais appliqué automatiquement.</p>
+  </div>
+  {% endif %}
   {% if rv.contre_verification %}<p class="muted">Contre-vérification après correction : {{ rv.contre_verification.verifies - rv.contre_verification.restants }}/{{ rv.contre_verification.verifies }} point(s) confirmés corrigés.</p>{% endif %}
   {% set todo = rv.criteres|selectattr('statut', 'equalto', 'a_corriger')|list %}
   {% if todo %}<table>

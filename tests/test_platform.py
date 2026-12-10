@@ -1157,3 +1157,74 @@ def test_google_reviewer_v2_compares_grades_rechecks_and_learns(env):
     cal = google_rules.calibration(db)
     assert cal[0]["resultat_j28"]["clics_14j"] == 9 and cal[0]["resultat_j28"]["cite_par_les_ia"] == "1/1 réponses"
     assert "résultats réels à J+28" in google_rules._reviewer_memory(db)
+
+
+def test_second_opinion_published_page_review_and_baseline(env):
+    import base64
+    import io
+
+    from PIL import Image
+
+    from seo_platform import article_review, google_rules
+
+    settings, db, llm, factory = env
+    ctx = factory()
+    rv = google_rules.review(ctx, "article", {"x": 1})
+    article = {"titre_h1": "T", "corps_html": "<p>Texte</p>", "images": [{"description": "schéma", "alt": "a"}]}
+
+    # 3. deuxième avis : rien sans Gemini ; avec, désaccords et oublis montrés, jamais appliqués
+    assert article_review.second_opinion(ctx, article, rv) is None
+
+    class FakeGemini:
+        def __init__(self):
+            self.prompts = []
+
+        def review(self, system, prompt):
+            self.prompts.append(prompt)
+            return {"accord_global": False, "besoin_satisfait": "moyen", "qualite_page": "moyenne",
+                    "synthese": "Plutôt d'accord, mais l'introduction promet trop.",
+                    "desaccords": [{"sujet": "utile-original", "premier_relecteur": "à corriger",
+                                    "second_avis": "Le cas Cama suffit", "extrait": "Chez Maître Cama"}],
+                    "oublis": [{"probleme": "Promesse implicite de résultat", "extrait": "vous serez premier",
+                                "gravite": "important"}]}
+
+    ctx.second_reviewer = FakeGemini()
+    sa = article_review.second_opinion(ctx, article, rv)
+    assert sa["desaccords"][0]["sujet"] == "utile-original" and sa["oublis"][0]["gravite"] == "important"
+    assert sa["ecart_notes"] and "utile-original" in ctx.second_reviewer.prompts[0]
+
+    class BrokenGemini:
+        def review(self, system, prompt):
+            raise RuntimeError("quota")
+
+    ctx.second_reviewer = BrokenGemini()
+    assert article_review.second_opinion(ctx, article, rv)["erreur"] == "quota"
+
+    # 4. page publiée : contrôles HTML + captures mobiles PageSpeed relues par Claude
+    html = ('<html><head><script type="application/ld+json">{"@type": "BlogPosting"}</script></head><body>'
+            '<nav><img src="logo.png"></nav><h1>T</h1><div class="encadre-analyse"></div><p>x</p></body></html>')
+    issues = article_review.html_checks(html, article)
+    assert any("bloc auteur" in i for i in issues) and any("0 image(s)" in i for i in issues)
+    assert not any("BlogPosting" in i for i in issues) and not any("analyse offerte" in i for i in issues)
+
+    buf = io.BytesIO()
+    Image.new("RGB", (412, 5000), "white").save(buf, "JPEG")
+    tall = "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
+
+    class FakePS:
+        def screenshots(self, url):
+            return {"premier_ecran": tall, "page_entiere": tall}
+
+    ctx.pagespeed = FakePS()
+    vis = article_review.visual_review(ctx, SITE + "blog/t", article)
+    assert vis["verdict"] == "a_corriger" and vis["captures"] == 1 + 3  # page entière découpée en 3 morceaux
+
+    # 5. calibrage de départ : articles déjà en ligne notés et comparés à leurs 90 jours, une fois par trimestre
+    db.set_kv(google_rules.BASELINE_KEY, "null")
+    assert google_rules.calibrate_existing(ctx)
+    base = google_rules.baseline(db)
+    assert base and base[0]["notes_relecteur"]["qualite_page"] and "clics" in base[0]["resultat_90j"]
+    assert google_rules.calibrate_existing(ctx) == []  # pas avant 90 jours
+    assert "Calibrage : tes notes" in google_rules._reviewer_memory(db)
+    client = TestClient(create_app(settings, db, context_factory=factory))
+    assert "Calibrage de départ" in client.get("/google", auth=("damien", "pw")).text

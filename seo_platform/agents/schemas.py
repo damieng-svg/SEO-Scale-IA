@@ -299,6 +299,41 @@ class GoogleRecheck(BaseModel):
     points: list[RecheckPoint]
 
 
+class Desaccord(BaseModel):
+    sujet: str
+    premier_relecteur: str
+    second_avis: str
+    extrait: str = ""
+
+
+class Oubli(BaseModel):
+    probleme: str
+    extrait: str = ""
+    gravite: Literal["bloquant", "important", "mineur"] = "important"
+
+
+class SecondOpinion(BaseModel):
+    accord_global: bool
+    besoin_satisfait: Literal["echec", "faible", "moyen", "eleve", "total"]
+    qualite_page: Literal["tres_faible", "faible", "moyenne", "elevee", "tres_elevee"]
+    synthese: str
+    desaccords: list[Desaccord] = []
+    oublis: list[Oubli] = []
+
+
+class VisualIssue(BaseModel):
+    probleme: str = Field(description="Ce que tu vois, précisément (où sur la page)")
+    gravite: Literal["bloquant", "important", "mineur"]
+    correction: str = Field(description="Ce que Damien doit changer dans Webflow")
+
+
+class VisualReview(BaseModel):
+    verdict: Literal["ok", "a_corriger"]
+    premier_ecran: str = Field(description="Ce qu'on voit sans défiler, en une phrase")
+    encadre_visible: bool = Field(description="L'encadré « Réserver mon analyse offerte » est visible et lisible")
+    problemes: list[VisualIssue]
+
+
 class NewRule(BaseModel):
     regle: str = Field(description="Règle concrète et vérifiable sur un contenu, en une phrase")
     famille: str

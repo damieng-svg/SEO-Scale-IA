@@ -7,7 +7,7 @@ import re
 from datetime import timedelta
 from urllib.parse import urlparse
 
-from .. import ai_visibility, article_tools, content_inventory, diagrams, google_rules, tech_crawl, writing_quality
+from .. import ai_visibility, article_review, article_tools, content_inventory, diagrams, google_rules, tech_crawl, writing_quality
 from ..db import APPLIED, SUPERSEDED, now_iso
 from .base import Context
 from .legal_reviewer import review
@@ -227,6 +227,9 @@ def _save(ctx: Context, brief_proposal: dict, draft: ArticleDraft, parent_id: in
                 only=[c["regle_id"] for c in failed], previous=failed))
         if any(i["gravite"] in ("bloquant", "a_corriger") for i in compliance.get("problemes", [])):
             compliance = _legal(ctx, d)  # la déontologie est revérifiée après correction
+    second = article_review.second_opinion(ctx, d, revue)
+    if second:
+        revue["second_avis"] = second
     update = bp.get("type") == "mise_a_jour" and bool(bp.get("url_existante"))
     if update and not d.get("changements"):
         alertes.append("Mise à jour sans le détail de ce qui change : compare avec la page en ligne avant de publier.")
@@ -331,6 +334,11 @@ def after_publication(ctx: Context) -> list[str]:
                     ctx.log(f"Content Writer : envoi Bing en erreur ({exc})")
             from . import technical_seo
 
+            verif["page"] = article_review.html_checks(html, d)
+            try:
+                verif["visuel"] = article_review.visual_review(ctx, url, d)
+            except Exception as exc:  # noqa: BLE001
+                ctx.log(f"Content Writer : relecture visuelle en erreur ({exc})")
             if d.get("questions_cles"):
                 verif["questions_panel"] = ai_visibility.add_article_questions(
                     ctx.db, url, d["questions_cles"], ctx.today)

@@ -305,6 +305,53 @@ def calibration(db, limit: int = 10) -> list[dict]:
     return out
 
 
+BASELINE_KEY = "reviewer_baseline"
+
+
+def calibrate_existing(ctx, limit: int = 6) -> list[str]:
+    """Calibrage de départ : le Relecteur note les articles déjà en ligne, comparés à leurs 90 derniers jours
+    réels dans la Search Console. Une fois par trimestre (≈ 0,60 € pour 6 articles)."""
+    from datetime import date, timedelta
+
+    from . import article_tools, content_inventory, impact, tech_crawl
+
+    cached = json.loads(ctx.db.get_kv(BASELINE_KEY) or "null")
+    if cached and date.fromisoformat(cached["jour"]) > ctx.today - timedelta(days=90):
+        return []
+    if ctx.gsc is None:
+        return []
+    inv = (content_inventory.latest(ctx.db).get("inventaire") or {}).get("pages", [])
+    urls = [r["url"] for r in inv if tech_crawl.is_article(r["url"])]
+    if not urls:
+        try:
+            urls = [u for u in ctx.site.sitemap_urls() if tech_crawl.is_article(u)]
+        except Exception:  # noqa: BLE001
+            urls = []
+    fetch = getattr(ctx.site, "fetch", None)
+    out = []
+    for url in urls[:limit]:
+        got = fetch(url) if fetch else None
+        if got is None or got.status != 200 or not got.html:
+            continue
+        text = article_tools.main_content(got.html, 30000)
+        title = re.search(r"<title[^>]*>(.*?)</title>", got.html, re.S | re.I)
+        rv = review(ctx, "article déjà publié (calibrage : notes seulement, rien ne sera corrigé)",
+                    {"url": url, "texte": text})
+        res = impact.page_metrics(ctx.gsc, url, ctx.today - timedelta(days=93), ctx.today - timedelta(days=3))
+        out.append({"article": (title.group(1).strip() if title else url)[:120], "url": url,
+                    "notes_relecteur": {"besoin_satisfait": rv.get("besoin_satisfait"),
+                                        "qualite_page": rv.get("qualite_page"), "verdict": rv.get("verdict")},
+                    "resultat_90j": {k: res.get(k) for k in ("clics", "impressions", "ctr", "position")}})
+    if not out:
+        return []
+    ctx.db.set_kv(BASELINE_KEY, json.dumps({"jour": ctx.today.isoformat(), "articles": out}, ensure_ascii=False))
+    return [f"Relecteur Google calibré sur {len(out)} article(s) déjà en ligne"]
+
+
+def baseline(db) -> list[dict]:
+    return (json.loads(db.get_kv(BASELINE_KEY) or "null") or {}).get("articles", [])
+
+
 def _reviewer_memory(db) -> str:
     parts = []
     dis = disagreements(db)[-15:]
@@ -313,6 +360,11 @@ def _reviewer_memory(db) -> str:
                      "erreurs ; applique son raisonnement aux cas semblables.\n" + "\n".join(
                          f"- {x['date']} [{x['regle_id']}] tu avais dit « {x['statut_relecteur']} » : {x['constat']} → "
                          f"Damien : {x['commentaire']}" for x in dis))
+    base = baseline(db)
+    if base:
+        parts.append("## Calibrage : tes notes sur les articles déjà en ligne face à leurs 90 derniers jours\n"
+                     "Un article que tu notes haut mais qui ne fait ni clics ni impressions doit te rendre plus "
+                     "exigeant (et inversement).\n" + json.dumps(base, ensure_ascii=False))
     cal = calibration(db)
     if cal:
         parts.append("## Tes notes passées face aux résultats réels à J+28\nSi tes notes élevées ne donnent pas de "

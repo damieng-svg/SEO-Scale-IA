@@ -44,6 +44,7 @@ class Context:
     calcom: object | None = None    # réservations cal.com
     ga4: object | None = None       # Google Analytics 4
     pagespeed: object | None = None  # PageSpeed Insights (Core Web Vitals)
+    second_reviewer: object | None = None  # deuxième avis sur les articles (Gemini)
     dataforseo: object | None = None  # volumes de recherche (budget plafonné)
     google_feeds: object | None = None  # lecture des flux de Google pour la veille (fonction url -> texte)
     run_id: int | None = None
