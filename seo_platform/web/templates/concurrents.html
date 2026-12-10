@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}Concurrents · SEO Scale IA{% endblock %}
+{% block content %}
+<h1>Veille concurrents</h1>
+<p class="muted">Chaque semaine : tes vraies positions Google sur tes requêtes clés, celles de tes concurrents, leurs nouvelles pages et offres, et ce que les IA citent à ta place. Suivi des positions : {{ budget.suivis_ce_mois }}/{{ budget.plafond }} pages Google ce mois-ci{% if not dfs %} · <strong>DataForSEO non connecté : positions indisponibles</strong>{% endif %}.</p>
+
+{% if not w.jour %}
+<div class="card">Premier relevé au prochain passage des agents.</div>
+{% else %}
+{% set r = w.rapport or {} %}
+<div class="card" style="border-left:4px solid var(--accent)">
+  <strong>Semaine du {{ w.jour }}</strong>
+  <p style="margin:6px 0">{{ r.synthese }}</p>
+  {% if r.alerte %}<p class="delta down" style="margin:6px 0">⚠ <strong>{{ r.alerte.titre }}</strong> : {{ r.alerte.pourquoi }} <span class="muted">(le Director arbitre)</span></p>{% endif %}
+  {% if r.faits_marquants %}<ul class="tight">{% for f in r.faits_marquants %}<li>{{ f }}</li>{% endfor %}</ul>{% endif %}
+</div>
+
+<h2>Positions sur tes requêtes clés</h2>
+{% set names = w.domaines.keys()|list %}
+<div class="card"><table>
+  <tr><th>Requête</th><th>Toi</th>{% for n in names %}<th>{{ n }}</th>{% endfor %}<th>Réponse IA de Google</th></tr>
+  {% for p in w.positions %}<tr><td>{{ p.requete }}</td>
+    {% if p.indisponible %}<td colspan="{{ names|length + 2 }}" class="muted">{{ p.indisponible }}</td>{% else %}
+    <td><strong>{{ p.nous or '—' }}</strong></td>
+    {% for n in names %}<td>{{ p.concurrents.get(n) or '—' }}</td>{% endfor %}
+    <td>{% if p.ia_google.presente %}{{ 'tu es cité' if p.ia_google.nous_cites else 'sans toi' }}<br><span class="muted">{{ p.ia_google.sources[:4]|join(', ') }}</span>{% else %}<span class="muted">aucune</span>{% endif %}</td>{% endif %}
+  </tr>{% endfor %}
+</table>
+{% if w.mouvements %}<p style="margin-bottom:4px"><strong>Mouvements depuis le {{ w.semaine_precedente }}</strong></p><ul class="tight">{% for m in w.mouvements %}<li>{{ m.qui }} sur « {{ m.requete }} » : {{ m.avant or 'absent' }} → {{ m.maintenant or 'absent' }}</li>{% endfor %}</ul>{% endif %}
+</div>
+
+{% if r.opportunites or w.trous %}
+<h2>Où ils sont devant toi</h2>
+<div class="card">
+  {% if w.trous %}<table><tr><th>Requête</th><th>Toi</th><th>Devant</th><th>Leur page</th></tr>{% for t in w.trous %}<tr><td>{{ t.requete }}</td><td>{{ t.nous }}</td><td>{{ t.devant }} ({{ t.leur_position }})</td><td>{% if t.leur_page %}<a href="{{ t.leur_page }}" target="_blank" rel="noopener">voir</a>{% endif %}</td></tr>{% endfor %}</table>{% endif %}
+  {% if r.opportunites %}<p style="margin-bottom:4px"><strong>Opportunités transmises au Content Strategist</strong></p><ul class="tight">{% for o in r.opportunites %}<li>{{ o.sujet }} <span class="muted">({{ o.concurrent }} · {{ o.pourquoi }})</span></li>{% endfor %}</ul>{% endif %}
+</div>
+{% endif %}
+
+{% if w.ia_sans_nous %}
+<h2>Questions où les IA les citent et pas toi</h2>
+<div class="card"><table>{% for q in w.ia_sans_nous %}<tr><td>{{ q.question }}</td><td>{{ q.concurrents|join(', ') }}</td><td class="muted">{{ q.ia|join(', ') }}</td></tr>{% endfor %}</table></div>
+{% endif %}
+
+<h2>Leurs sites</h2>
+<div class="card"><table>
+  <tr><th>Concurrent</th><th>Site</th><th>Pages</th><th>Cette semaine</th><th>Offre affichée</th></tr>
+  {% for n, d in w.domaines.items() %}{% set s = w.sites.get(n) %}<tr>
+    <td>{{ n }}</td>
+    <td>{% if d.domaine %}<a href="https://{{ d.domaine }}" target="_blank" rel="noopener">{{ d.domaine }}</a><br><span class="muted">{{ d.source }}</span>{% else %}<span class="muted">introuvable : ajoute l'adresse sur « Agence & plan »</span>{% endif %}</td>
+    <td>{{ s.pages if s else '—' }}</td>
+    <td>{% if s %}{% if s.nouvelles_pages %}{{ s.nouvelles_pages|length }} nouvelle(s) :<ul class="tight">{% for u in s.nouvelles_pages[:5] %}<li><a href="{{ u }}" target="_blank" rel="noopener">{{ u.split('/')[3:]|join('/') or u }}</a></li>{% endfor %}</ul>{% endif %}{% if s.pages_retirees %}{{ s.pages_retirees|length }} retirée(s){% endif %}{% for c in s.changements_offre or [] %}<br>{{ c }}{% endfor %}{% if not (s.nouvelles_pages or s.pages_retirees or s.changements_offre) %}<span class="muted">{{ 'rien de nouveau' if w.semaine_precedente else 'premier relevé' }}</span>{% endif %}{% endif %}</td>
+    <td class="muted">{% if s %}{{ s.offre.prix|join(', ') }}{% for p in s.offre.promesses[:2] %}<br>« {{ p }} »{% endfor %}{% endif %}</td>
+  </tr>{% endfor %}
+</table></div>
+
+{% if w.vrais_concurrents %}
+<h2>Qui apparaît vraiment dans ton top 10</h2>
+<div class="card"><table>{% for v in w.vrais_concurrents %}<tr><td>{{ v.domaine }}</td><td>{{ v.requetes }} requête(s) sur {{ w.positions|length }}</td><td>{% if not v.dans_ta_liste %}<span class="badge a_corriger">pas dans ta liste</span>{% endif %}</td></tr>{% endfor %}</table>
+<p class="muted" style="margin-bottom:0">Annuaires et plateformes exclus. Un site hors de ta liste qui revient souvent est peut-être un concurrent à ajouter.</p></div>
+{% endif %}
+{% endif %}
+{% endblock %}

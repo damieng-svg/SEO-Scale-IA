@@ -373,3 +373,25 @@ class DirectorBrief(BaseModel):
     alertes: list[str]
     priorites: list[Priority]
     decisions_attendues: list[str] = Field(description="Ce que Damien doit trancher aujourd'hui")
+
+
+class Opportunite(BaseModel):
+    sujet: str = Field(description="Sujet ou requête à travailler")
+    concurrent: str
+    url_concurrent: str = Field(description="Leur page qui se classe ou est citée, sinon vide")
+    pourquoi: str = Field(description="Le fait qui le justifie (position, citation IA, nouvelle page)")
+
+
+class AlerteConcurrent(BaseModel):
+    titre: str
+    pourquoi: str = Field(description="Le fait précis et ce qu'il menace (rendez-vous, requête qui rapporte, offre)")
+    concurrent: str
+
+
+class CompetitorReport(BaseModel):
+    synthese: str = Field(description="3 phrases max : ce qui a bougé cette semaine chez les concurrents")
+    faits_marquants: list[str] = Field(description="Faits datés et chiffrés, 5 au plus")
+    opportunites: list[Opportunite] = Field(description="3 au plus, pour le Content Strategist")
+    alerte: AlerteConcurrent | None = Field(
+        description="Seulement si un fait menace vraiment les rendez-vous (concurrent qui passe devant sur une "
+                    "requête qui rapporte, offre qui attaque la nôtre) ; sinon null")

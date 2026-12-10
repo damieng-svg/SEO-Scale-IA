@@ -64,25 +64,41 @@ def serp_budget(db, settings, today: date) -> dict:
             "restantes": max(0, settings.dataforseo_max_serp - used)}
 
 
-def serp(ctx, keyword: str) -> dict:
-    """Vraie page Google France pour une requête (cache 30 jours, plafond mensuel séparé des volumes)."""
+def _rank_key(today: date) -> str:
+    return f"dataforseo_rank:{today:%Y-%m}"
+
+
+def rank_budget(db, settings, today: date) -> dict:
+    used = int(db.get_kv(_rank_key(today)) or 0)
+    return {"suivis_ce_mois": used, "plafond": settings.dataforseo_max_rank,
+            "restants": max(0, settings.dataforseo_max_rank - used)}
+
+
+def serp(ctx, keyword: str, max_age_days: int = CACHE_DAYS, cap: str = "serp") -> dict:
+    """Vraie page Google France pour une requête (cache, plafond mensuel séparé des volumes).
+
+    cap="serp" : briefs (cache 30 jours) ; cap="rank" : suivi hebdomadaire des positions (plafond à part)."""
     client = getattr(ctx, "dataforseo", None)
     k = keyword.strip().lower()
     cache = json.loads(ctx.db.get_kv(SERP_CACHE_KEY) or "{}")
-    fresh_after = (ctx.today - timedelta(days=CACHE_DAYS)).isoformat()
+    fresh_after = (ctx.today - timedelta(days=max_age_days)).isoformat()
     hit = cache.get(k) or cache.get(normalize(k))
     if hit and hit.get("jour", "") >= fresh_after:
         return hit
     if client is None:
         return {"indisponible": "DataForSEO non connecté : utilise web_search."}
-    used = int(ctx.db.get_kv(_serp_key(ctx.today)) or 0)
-    if used >= ctx.settings.dataforseo_max_serp:
+    key, limit = ((_rank_key(ctx.today), ctx.settings.dataforseo_max_rank) if cap == "rank"
+                  else (_serp_key(ctx.today), ctx.settings.dataforseo_max_serp))
+    used = int(ctx.db.get_kv(key) or 0)
+    if used >= limit:
         ctx.log("DataForSEO : plafond mensuel de pages Google atteint.")
         return {"indisponible": "plafond mensuel atteint : utilise web_search."}
-    ctx.db.set_kv(_serp_key(ctx.today), str(used + 1))
-    costs.track("dataforseo", "serp", usage="Page Google (DataForSEO)")
+    ctx.db.set_kv(key, str(used + 1))
+    costs.track("dataforseo", "serp", usage="Suivi des positions (DataForSEO)" if cap == "rank"
+                else "Page Google (DataForSEO)")
     out = client.serp(k) | {"jour": ctx.today.isoformat()}
-    cache = {q: v for q, v in cache.items() if v.get("jour", "") >= fresh_after}
+    keep_after = (ctx.today - timedelta(days=CACHE_DAYS)).isoformat()
+    cache = {q: v for q, v in cache.items() if v.get("jour", "") >= keep_after}
     cache[k] = out
     ctx.db.set_kv(SERP_CACHE_KEY, json.dumps(cache, ensure_ascii=False))
     return out

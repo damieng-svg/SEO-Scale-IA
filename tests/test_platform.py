@@ -1228,3 +1228,85 @@ def test_second_opinion_published_page_review_and_baseline(env):
     assert "Calibrage : tes notes" in google_rules._reviewer_memory(db)
     client = TestClient(create_app(settings, db, context_factory=factory))
     assert "Calibrage de départ" in client.get("/google", auth=("damien", "pw")).text
+
+
+def test_competitor_watch_weekly(env):
+    import json
+
+    from seo_platform import keywords
+    from seo_platform.agents import competitor_watch
+    from seo_platform.profile import get_profile, save_profile
+    from seo_platform.sources.site import Fetched
+
+    settings, db, llm, factory = env
+    ctx = factory()
+
+    class RankDFS(FakeDFS):
+        def serp(self, keyword):
+            from seo_platform.sources.dataforseo import parse_serp
+
+            self.calls.append(("serp", keyword))
+            items = [{"type": "organic", "rank_group": 1, "domain": "ourama.fr", "url": "https://ourama.fr/x",
+                      "title": "Ourama, agence SEO pour avocats"},
+                     {"type": "organic", "rank_group": 2, "domain": "justifit.fr", "url": "https://justifit.fr/a",
+                      "title": "Annuaire"},
+                     {"type": "organic", "rank_group": 3, "domain": "autre-agence.fr", "url": "https://autre-agence.fr/",
+                      "title": "Autre"}]
+            if "seo avocat" == keyword:
+                items.append({"type": "organic", "rank_group": 5, "domain": "www.seo-avocat.fr",
+                              "url": "https://www.seo-avocat.fr/", "title": "SEO Scale"})
+            return parse_serp({"keyword": keyword, "item_types": ["organic"], "items": items})
+
+    ctx.dataforseo = RankDFS()
+    p = get_profile(db)
+    save_profile(db, p | {"concurrents": ["Ourama", "Hendy"], "requetes_cles": ["seo avocat", "référencement avocat"],
+                          "sites_concurrents": ["https://www.hendy.fr/"]})
+
+    # 1re semaine : domaines (saisi par Damien, retrouvé par recherche), positions, sites
+    done = competitor_watch.run(ctx)
+    w = competitor_watch.latest(db)
+    assert done and w["domaines"]["Ourama"]["domaine"] == "ourama.fr" and "automatiquement" in w["domaines"]["Ourama"]["source"]
+    assert w["domaines"]["Hendy"] == {"domaine": "hendy.fr", "source": "Damien"}
+    pos = {r["requete"]: r for r in w["positions"]}
+    assert pos["seo avocat"]["nous"] == 5 and pos["seo avocat"]["concurrents"] == {"Ourama": 1}
+    assert pos["référencement avocat"]["nous"] is None
+    assert {t["requete"] for t in w["trous"]} == {"seo avocat", "référencement avocat"}
+    real = {v["domaine"]: v for v in w["vrais_concurrents"]}
+    assert "justifit.fr" not in real and real["autre-agence.fr"]["dans_ta_liste"] is False
+    assert w["sites"]["Ourama"]["pages"] == 45 and w["rapport"]["alerte"]
+    assert keywords.rank_budget(db, settings, ctx.today)["suivis_ce_mois"] == 2  # plafond à part
+    assert competitor_watch.run(ctx) == []  # une fois par semaine
+
+    # semaine suivante : nouvelles pages et changement d'offre détectés, mouvements de positions
+    from datetime import timedelta
+
+    import seo_platform.demo as demo
+
+    class NewComp(demo.FakeCompetitor):
+        def sitemap_urls_from(self, url):
+            return super().sitemap_urls_from(url) + (["https://ourama.fr/blog/ia-avocat"] if "post" in url else [])
+
+        def fetch(self, url, user_agent=None):
+            return Fetched(url, 200, {}, "<html><body><h1>Agence</h1><p>Pack à 1 490 € HT par mois. Résultats "
+                                          "garantis ou remboursés.</p></body></html>", 100)
+
+    ctx2 = factory()
+    ctx2.today = ctx.today + timedelta(days=7)
+    ctx2.dataforseo = RankDFS()
+    ctx2.site.for_site = lambda u: NewComp(u)
+    competitor_watch.run(ctx2)
+    w = competitor_watch.latest(db)
+    o = w["sites"]["Ourama"]
+    assert o["nouvelles_pages"] == ["https://ourama.fr/blog/ia-avocat"]
+    assert any("1 490 €" in c for c in o["changements_offre"]) and any("garantis" in c for c in o["changements_offre"])
+    assert w["semaine_precedente"] == ctx.today.isoformat()
+
+    # transmis au Director, à l'Analyst, au Strategist ; page « Concurrents »
+    fa = competitor_watch.for_agents(db)
+    assert fa["alerte"] and fa["trous"]
+    from seo_platform.agents import content_strategist
+
+    assert "veille_concurrents" in content_strategist._context_block(ctx2, None)
+    client = TestClient(create_app(settings, db, context_factory=factory))
+    page = client.get("/concurrents", auth=("damien", "pw")).text
+    assert "Positions sur tes requêtes clés" in page and "ourama.fr" in page and "pas dans ta liste" in page

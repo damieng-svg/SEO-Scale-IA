@@ -30,6 +30,7 @@ AGENTS = [
     ("content_writer", "Content Writer", "Rédige les articles à partir des briefs que tu valides."),
     ("legal_reviewer", "Legal Reviewer", "Contrôle chaque contenu au regard du RIN et des règles de publicité."),
     ("google_reviewer", "Relecteur Google", "Relit chaque brief et chaque article avec les règles de Google, et suit leurs mises à jour."),
+    ("competitor_watch", "Veille concurrents", "Positions réelles sur tes requêtes clés, nouveautés et offres des concurrents, citations IA, trous à combler."),
 ]
 
 # Fiche de poste de chaque agent : quand il travaille, ce qu'il lit, ce qu'il produit, ce que tu fais.
@@ -111,6 +112,17 @@ FICHES = {
         "produit": "Un verdict (conforme, à corriger, bloquant) et les passages problématiques avec une correction.",
         "toi": "Tu tranches : son avis est affiché sur chaque proposition, il ne bloque rien seul.",
         "limites": "Il signale « à vérifier » quand il n'est pas sûr d'un article du RIN : ce n'est pas un avis juridique.",
+    },
+    "competitor_watch": {
+        "quand": "Une fois par semaine.",
+        "lit": "La vraie page Google de tes requêtes clés (DataForSEO, plafonné), les plans de site et pages d'offre "
+               "des concurrents (gratuit), le relevé de visibilité IA.",
+        "produit": "Positions et mouvements, vrais concurrents du top 10, nouvelles pages et changements d'offre, "
+                   "questions où les IA les citent et pas toi, sujets où ils sont classés et pas toi, une synthèse "
+                   "et au plus une alerte. Le Director arbitre, le Content Strategist s'en sert pour ses briefs.",
+        "toi": "Tu lis la page « Concurrents » si tu veux. Tu peux corriger leurs adresses sur « Agence & plan ».",
+        "limites": "Aucune copie de leurs contenus, aucun dénigrement. Les domaines trouvés automatiquement sont à "
+                   "confirmer. Suivi des positions : 10 requêtes par semaine, 50 pages Google par mois au plus.",
     },
 }
 AGENT_NAMES = {k: n for k, n, _ in AGENTS}
@@ -284,6 +296,14 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
             "serp_budget": keywords.serp_budget(db, settings, date.today()),
             "dfs": bool(settings.dataforseo_login and settings.dataforseo_password),
         })
+
+    @app.get("/concurrents", response_class=HTMLResponse)
+    def competitors_page(request: Request, user: str = Depends(auth)):
+        from ..agents import competitor_watch
+
+        return TEMPLATES.TemplateResponse(request, "concurrents.html", {
+            "w": competitor_watch.latest(db), "budget": keywords.rank_budget(db, settings, date.today()),
+            "dfs": bool(settings.dataforseo_login and settings.dataforseo_password)})
 
     @app.get("/google", response_class=HTMLResponse)
     def google_page(request: Request, user: str = Depends(auth)):

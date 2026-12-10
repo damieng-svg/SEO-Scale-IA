@@ -11,6 +11,7 @@ from urllib.parse import urlparse
 from .. import content_inventory, google_rules, keywords, leads, tech_crawl
 from ..analysis import Analysis, normalize
 from ..db import SUPERSEDED
+from . import competitor_watch
 from .base import Context
 from .legal_reviewer import review
 from .schemas import ContentBrief
@@ -79,6 +80,8 @@ def _context_block(ctx: Context, analysis: Analysis | None) -> str:
         "briefs_deja_en_cours_ou_faits": [p["payload"].get("mot_cle_principal") for p in pipeline],
         "rendez_vous": leads.summary(ctx.db, ctx.today),
         **content_inventory.brief_for_agents(ctx.db),
+        "veille_concurrents": {k: v for k, v in competitor_watch.for_agents(ctx.db).items()
+                               if k in ("disponible", "opportunites", "trous", "ia_sans_nous")},
     }
     if analysis:
         data |= {"requetes_position_4_20": analysis.striking_distance, "cannibalisation": analysis.cannibalisation,

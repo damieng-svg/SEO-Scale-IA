@@ -58,6 +58,7 @@ class Settings:
     dataforseo_password: str = ""
     dataforseo_max_calls: int = 20  # appels par mois (~0,09 $ chacun) : plafond de dépense
     dataforseo_max_serp: int = 40  # pages Google par mois (~0,002 $ chacune)
+    dataforseo_max_rank: int = 50  # suivi hebdomadaire des requêtes clés (~0,004 $ chacune)
     pagespeed_api_key: str = ""  # facultatif : PageSpeed Insights marche sans clé (quota réduit)
     calcom_api_key: str = ""
     ga4_property_id: str = ""
@@ -101,6 +102,7 @@ def load_settings(env_file: str | Path = ".env") -> Settings:
     s.dataforseo_password = env.get("DATAFORSEO_PASSWORD", "")
     s.dataforseo_max_calls = int(env.get("DATAFORSEO_MAX_CALLS_PER_MONTH", s.dataforseo_max_calls))
     s.dataforseo_max_serp = int(env.get("DATAFORSEO_MAX_SERP_PER_MONTH", s.dataforseo_max_serp))
+    s.dataforseo_max_rank = int(env.get("DATAFORSEO_MAX_RANK_PER_MONTH", s.dataforseo_max_rank))
     s.calcom_api_key = env.get("CALCOM_API_KEY", "")
     s.ga4_property_id = env.get("GA4_PROPERTY_ID", "")
     s.dashboard_user = env.get("DASHBOARD_USER", s.dashboard_user)

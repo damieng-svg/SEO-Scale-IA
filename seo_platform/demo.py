@@ -639,6 +639,15 @@ CANNED = {
                           constat="Aucune promesse de résultat.", correction=""),
             s.GoogleCheck(regle_id="utile-longueur", statut="ok", gravite="", extrait="",
                           constat="Longueur présentée comme indicative.", correction="")]),
+    s.CompetitorReport: lambda: s.CompetitorReport(
+        synthese="Ourama gagne 3 places sur « référencement avocat » et publie 2 pages sur la visibilité IA.",
+        faits_marquants=["Ourama passe de 6 à 3 sur « référencement avocat » (relevé DataForSEO)."],
+        opportunites=[s.Opportunite(sujet="Être cité par ChatGPT quand on est avocat", concurrent="Ourama",
+                                    url_concurrent="https://ourama.fr/x",
+                                    pourquoi="Cité par 2 IA sur cette question, pas nous.")],
+        alerte=s.AlerteConcurrent(titre="Ourama devant nous sur « référencement avocat »",
+                                  pourquoi="Requête qui rapporte : il passe 3e, nous restons absents du top 10.",
+                                  concurrent="Ourama")),
     s.VisualReview: lambda: s.VisualReview(
         verdict="a_corriger", premier_ecran="Titre et chapô visibles, la réponse commence sous la bannière cookies.",
         encadre_visible=True, problemes=[s.VisualIssue(
