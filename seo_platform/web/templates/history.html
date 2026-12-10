@@ -3,7 +3,7 @@
 <h1>Historique</h1>
 <h2 id="couts">Coûts API</h2>
 <div class="card">
-  <p style="margin-top:0"><strong>{{ costs.mois_usd }} $</strong> dépensés ce mois-ci · projection fin de mois : <strong>{{ costs.projection_mois_usd }} $</strong>
+  <p style="margin-top:0"><strong>{{ costs.mois_usd }} $</strong> dépensés ce mois-ci · projection fin de mois : <strong>{{ costs.projection_mois_usd }} $</strong> · plafonds Claude : {{ costs.plafond_passage_usd }} $ par passage, {{ costs.plafond_mois_usd }} $ par mois (variables ANTHROPIC_MAX_USD_PER_RUN / ANTHROPIC_MAX_USD_PER_MONTH dans Railway)
   <span class="muted">(estimation d'après les jetons et recherches comptés ; les factures des fournisseurs font foi)</span></p>
   <div class="grid">
     <div><strong>Par usage</strong><table>{% for k, v in costs.par_usage.items() %}<tr><td>{{ k }}</td><td>{{ v }} $</td></tr>{% else %}<tr><td class="muted">Rien encore.</td></tr>{% endfor %}</table></div>

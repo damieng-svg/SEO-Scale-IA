@@ -12,6 +12,12 @@ class LLMError(RuntimeError):
     pass
 
 
+# Tâches simples confiées à un modèle moins cher (ANTHROPIC_MODEL_LIGHT, Sonnet par défaut).
+LIGHT_SCHEMAS = {"GuidelineWatch", "CompetitorReport", "DiagramSet", "VisualReview", "GoogleRecheck",
+                 "ComplianceReport"}
+LIGHT_AGENTS = {"proposer_balises"}
+
+
 class LLM(Protocol):
     def structured(self, *, system: str, prompt: str, schema: type[T], effort: str = "high",
                    max_tokens: int = 32000, images: list[tuple[str, str]] | None = None) -> T: ...
@@ -28,22 +34,28 @@ class ClaudeLLM:
     - Repli automatique côté serveur si une requête est refusée par les filtres de sécurité.
     """
 
-    def __init__(self, model: str = "claude-opus-5-5"):
+    def __init__(self, model: str = "claude-opus-5-5", light_model: str = "claude-sonnet-5-5"):
         import anthropic  # import tardif : les tests n'en ont pas besoin
 
         self._anthropic = anthropic
         self.client = anthropic.Anthropic()  # lit ANTHROPIC_API_KEY
         self.model = model
+        self.light_model = light_model or model
+
+    def model_for(self, task: str) -> str:
+        return self.light_model if task in LIGHT_SCHEMAS or task in LIGHT_AGENTS else self.model
 
     def structured(self, *, system: str, prompt: str, schema: type[T], effort: str = "high",
                    max_tokens: int = 32000, images: list[tuple[str, str]] | None = None) -> T:
+        _check_budget(schema.__name__)
+        model = self.model_for(schema.__name__)
         content: str | list = prompt
         if images:  # captures d'écran (type MIME, base64) avant la consigne
             content = [{"type": "image", "source": {"type": "base64", "media_type": m, "data": b}} for m, b in images]
             content.append({"type": "text", "text": prompt})
         try:
             with self.client.beta.messages.stream(
-                model=self.model,
+                model=model,
                 max_tokens=max_tokens,
                 system=system,
                 messages=[{"role": "user", "content": content}],
@@ -60,7 +72,7 @@ class ClaudeLLM:
         except self._anthropic.APIConnectionError as exc:
             raise LLMError(f"Connexion à Claude impossible : {exc}") from exc
 
-        _track(self.model, message, schema.__name__)
+        _track(model, message, schema.__name__)
         if message.stop_reason == "refusal":
             raise LLMError("Claude a refusé la demande.")
         if message.stop_reason == "max_tokens":
@@ -94,10 +106,14 @@ def _run_agent(llm: "ClaudeLLM", *, system: str, prompt: str, tools: list[dict],
     all_tools = list(tools) + ([WEB_SEARCH_TOOL] if web_search else [])
     messages: list[dict] = [{"role": "user", "content": prompt}]
     container_id = None
+    model = llm.model_for(finish_tool) if hasattr(llm, "model_for") else llm.model
     for _ in range(max_turns):
+        _check_budget(f"agent:{finish_tool}")
         kwargs = dict(
-            model=llm.model, max_tokens=16000, system=system, tools=all_tools, messages=messages,
+            model=model, max_tokens=16000, system=system, tools=all_tools, messages=messages,
             output_config={"effort": effort}, betas=["server-side-fallback-2026-07-01"], fallbacks="default",
+            # Mise en cache automatique : à chaque tour, l'historique déjà envoyé est relu à 5 % du prix.
+            cache_control={"type": "ephemeral"},
         )
         if container_id:
             kwargs["container"] = container_id
@@ -107,7 +123,7 @@ def _run_agent(llm: "ClaudeLLM", *, system: str, prompt: str, tools: list[dict],
             raise LLMError(f"Erreur API Claude ({exc.status_code}) : {exc}") from exc
         except llm._anthropic.APIConnectionError as exc:
             raise LLMError(f"Connexion à Claude impossible : {exc}") from exc
-        _track(llm.model, response, f"agent:{finish_tool}")
+        _track(model, response, f"agent:{finish_tool}")
         if getattr(response, "container", None):
             container_id = response.container.id
         if response.stop_reason == "refusal":
@@ -138,6 +154,16 @@ def _run_agent(llm: "ClaudeLLM", *, system: str, prompt: str, tools: list[dict],
 
 
 
+def _check_budget(usage: str) -> None:
+    from . import costs
+
+    try:
+        costs.check(_usage_label(usage) if usage.startswith("agent:") else usage)
+    except costs.BudgetExceeded as exc:
+        raise LLMError(f"Appel Claude non lancé : {exc}. Réglable avec ANTHROPIC_MAX_USD_PER_RUN / "
+                       "ANTHROPIC_MAX_USD_PER_MONTH dans Railway.") from exc
+
+
 def _track(model: str, message, usage: str) -> None:
     """Note les jetons et recherches web d'une réponse Claude pour le compteur de coûts."""
     from . import costs
@@ -147,7 +173,7 @@ def _track(model: str, message, usage: str) -> None:
         return
     stu = getattr(u, "server_tool_use", None)
     costs.track("anthropic", model,
-                (getattr(u, "input_tokens", 0) or 0) + (getattr(u, "cache_creation_input_tokens", 0) or 0)
+                (getattr(u, "input_tokens", 0) or 0) + int((getattr(u, "cache_creation_input_tokens", 0) or 0) * 1.25)
                 + int((getattr(u, "cache_read_input_tokens", 0) or 0) * 0.05),
                 getattr(u, "output_tokens", 0) or 0,
                 getattr(stu, "web_search_requests", 0) if stu else 0,

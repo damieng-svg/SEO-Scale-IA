@@ -41,7 +41,7 @@
   {% endif %}
   {% if tech.disponible %}<a class="card kpi" href="/technique"><div class="l" style="margin:0 0 4px">Santé technique</div><div class="v">{{ tech.score_sante }}<span class="muted" style="font-size:16px">/100</span></div>
     <div class="delta {{ 'down' if tech.evolution.regressions else '' }}">{% if tech.score_precedent is not none and tech.score_precedent != tech.score_sante %}{{ '%+d'|format(tech.score_sante - tech.score_precedent) }}{% endif %}{% if tech.evolution.regressions %} · {{ tech.evolution.regressions|length }} régression(s){% endif %}</div></a>{% endif %}
-  <a class="card kpi" href="/historique#couts"><div class="l" style="margin:0 0 4px">coût API · ce mois-ci</div><div class="v">{{ costs.mois_usd }} $</div><div class="l">projection {{ costs.projection_mois_usd }} $</div></a>
+  <a class="card kpi" href="/historique#couts"><div class="l" style="margin:0 0 4px">coût API · ce mois-ci</div><div class="v">{{ costs.mois_usd }} $</div><div class="l">projection {{ costs.projection_mois_usd }} $ · plafond {{ costs.plafond_mois_usd|round|int }} $</div></a>
 </div>
 
 <div class="split" style="margin-top:8px">

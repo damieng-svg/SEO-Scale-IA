@@ -31,6 +31,8 @@ class Settings:
 
     # Claude
     anthropic_model: str = "claude-opus-5-5"
+    anthropic_model_light: str = "claude-sonnet-5-5"  # tâches simples (relectures, veilles, schémas)
+    max_heavy_tasks_per_run: int = 1  # tâches hebdomadaires coûteuses lancées par passage
 
     # Google Search Console (compte de service, JSON complet ou chemin du fichier)
     gsc_credentials_json: str = ""
@@ -91,6 +93,8 @@ def load_settings(env_file: str | Path = ".env") -> Settings:
     s.gsc_property = env.get("GSC_PROPERTY", s.gsc_property)
     s.database_path = env.get("DATABASE_PATH", s.database_path)
     s.anthropic_model = env.get("ANTHROPIC_MODEL", s.anthropic_model)
+    s.anthropic_model_light = env.get("ANTHROPIC_MODEL_LIGHT", s.anthropic_model_light)
+    s.max_heavy_tasks_per_run = int(env.get("MAX_HEAVY_TASKS_PER_RUN", s.max_heavy_tasks_per_run))
     s.gsc_credentials_json = env.get("GSC_CREDENTIALS_JSON", "")
     s.gsc_credentials_file = env.get("GSC_CREDENTIALS_FILE", "")
     s.webflow_token = env.get("WEBFLOW_TOKEN", "")

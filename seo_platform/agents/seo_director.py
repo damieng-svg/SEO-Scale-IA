@@ -253,7 +253,7 @@ def investigate(ctx: Context, analysis, analyst_report, weekly: bool = True) -> 
     missions: list[dict] = []
     result = ctx.llm.run_agent(
         system=ctx.system_prompt(AGENT), prompt=prompt, tools=TOOLS, handlers=_handlers(ctx, missions, weekly),
-        finish_tool="terminer_journee", effort="high" if weekly else "low", max_turns=25 if weekly else 8,
+        finish_tool="terminer_journee", effort="high" if weekly else "low", max_turns=15 if weekly else 8,
         web_search=weekly and bool(profile.get("visibilite_ia", True)),
     )
     return result, missions
@@ -333,11 +333,19 @@ def run_day(ctx: Context) -> dict:
     done += step("Contrôle technique", technical_seo.daily_check, ctx) or []
     done += step("Inventaire du contenu", content_inventory.collect, ctx) or []
     done += step("Veille Google", google_watch.collect, ctx) or []
-    done += step("Calibrage du Relecteur Google", google_rules.calibrate_existing, ctx) or []
-    done += step("Veille concurrents", competitor_watch.run, ctx) or []
-    done += step("Autorité", authority.run, ctx) or []
     done += step("Conversion (Clarity, mesure des tests)", conversion.daily, ctx) or []
-    done += step("Conversion", conversion.run, ctx) or []
+    # Tâches hebdomadaires coûteuses : une seule par passage, les autres attendent le lendemain.
+    # Au premier lancement elles s'étalent donc sur plusieurs jours au lieu de tout payer le même jour.
+    heavy = [("Veille concurrents", competitor_watch.run, lambda: competitor_watch.is_due(ctx.db, ctx.today)),
+             ("Autorité", authority.run, lambda: authority.is_due(ctx.db, ctx.today)),
+             ("Conversion", conversion.run, lambda: conversion.is_due(ctx.db, ctx.today)),
+             ("Calibrage du Relecteur Google", google_rules.calibrate_existing, lambda: google_rules.baseline_due(ctx))]
+    due = [h for h in heavy if step(f"{h[0]} (échéance)", h[2])]
+    max_heavy = ctx.settings.max_heavy_tasks_per_run
+    for name, fn, _ in due[:max_heavy]:
+        done += step(name, fn, ctx) or []
+    if due[max_heavy:]:
+        done.append("Reporté à demain pour étaler les coûts : " + ", ".join(h[0] for h in due[max_heavy:]))
     analysis = step("SEO Analyst (collecte)", seo_analyst.collect, ctx)
     analyst_report = step("SEO Analyst (analyse)", seo_analyst.report, ctx, analysis) if analysis else None
 

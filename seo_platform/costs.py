@@ -21,6 +21,72 @@ SEARCH_PRICE = {"anthropic": 0.01, "openai": 0.01, "gemini": 0.0, "mistral": 0.0
 _lock = threading.Lock()
 _buffer: list[dict] = []
 
+# ---- Plafonds de dépense Claude (contrôlés avant chaque appel) ----------------
+# Réglables dans Railway : ANTHROPIC_MAX_USD_PER_RUN et ANTHROPIC_MAX_USD_PER_MONTH (0 = sans plafond).
+DEFAULT_MAX_RUN = 3.0
+DEFAULT_MAX_MONTH = 50.0
+RESERVE_USD = 0.40  # gardé pour le rapport du Director, écrit en dernier
+RESERVED_USAGES = {"DirectorDaily"}
+_budget = {"max_run": 0.0, "max_month": 0.0, "month_before": 0.0}
+
+
+class BudgetExceeded(RuntimeError):
+    """Le plafond de dépense est atteint : les appels suivants sont refusés jusqu'au prochain passage."""
+
+
+def _env_float(name: str, default: float) -> float:
+    import os
+
+    try:
+        return float(os.environ.get(name, default))
+    except ValueError:
+        return default
+
+
+def begin_run(db, today: date) -> dict:
+    """Appelé au début d'un passage : lit les plafonds et ce qui a déjà été dépensé ce mois-ci."""
+    with db.tx() as c:
+        c.executescript(SCHEMA)
+    spent = db._conn.execute("SELECT COALESCE(SUM(usd), 0) FROM api_costs WHERE day >= ?",
+                             (today.replace(day=1).isoformat(),)).fetchone()[0]
+    _budget.update(max_run=_env_float("ANTHROPIC_MAX_USD_PER_RUN", DEFAULT_MAX_RUN),
+                   max_month=_env_float("ANTHROPIC_MAX_USD_PER_MONTH", DEFAULT_MAX_MONTH), month_before=float(spent))
+    return budget_state()
+
+
+def end_run() -> None:
+    _budget.update(max_run=0.0, max_month=0.0, month_before=0.0)
+
+
+def run_spend() -> float:
+    """Dépense du passage en cours (appels notés mais pas encore enregistrés)."""
+    with _lock:
+        items = list(_buffer)
+    total = 0.0
+    for it in items:
+        if it["provider"] == "dataforseo":
+            total += {"serp": 0.004, "serp_30": 0.007}.get(it["model"], 0.09)
+        else:
+            total += price(it["model"], it["input"], it["output"], it["searches"], it["provider"])
+    return total
+
+
+def budget_state() -> dict:
+    run = run_spend()
+    return {"passage_usd": round(run, 3), "plafond_passage_usd": _budget["max_run"],
+            "mois_usd": round(_budget["month_before"] + run, 2), "plafond_mois_usd": _budget["max_month"]}
+
+
+def check(usage: str = "") -> None:
+    """Refuse l'appel si un plafond est atteint. Le rapport du Director garde une petite réserve."""
+    reserve = 0.0 if usage in RESERVED_USAGES else RESERVE_USD
+    run = run_spend()
+    if _budget["max_run"] and run >= _budget["max_run"] - reserve:
+        raise BudgetExceeded(f"plafond du passage atteint ({run:.2f} $ / {_budget['max_run']:.2f} $)")
+    if _budget["max_month"] and _budget["month_before"] + run >= _budget["max_month"] - reserve:
+        raise BudgetExceeded(f"plafond du mois atteint ({_budget['month_before'] + run:.2f} $ / "
+                             f"{_budget['max_month']:.2f} $)")
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS api_costs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -98,4 +164,6 @@ def summary(db, today: date) -> dict:
         "par_usage": by_usage,
         "par_fournisseur": by_provider,
         "derniers_passages": last_runs,
+        "plafond_passage_usd": _env_float("ANTHROPIC_MAX_USD_PER_RUN", DEFAULT_MAX_RUN),
+        "plafond_mois_usd": _env_float("ANTHROPIC_MAX_USD_PER_MONTH", DEFAULT_MAX_MONTH),
     }

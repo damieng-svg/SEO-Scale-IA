@@ -308,6 +308,13 @@ def calibration(db, limit: int = 10) -> list[dict]:
 BASELINE_KEY = "reviewer_baseline"
 
 
+def baseline_due(ctx) -> bool:
+    from datetime import date, timedelta
+
+    cached = json.loads(ctx.db.get_kv(BASELINE_KEY) or "null")
+    return ctx.gsc is not None and not (cached and date.fromisoformat(cached["jour"]) > ctx.today - timedelta(days=90))
+
+
 def calibrate_existing(ctx, limit: int = 6) -> list[str]:
     """Calibrage de départ : le Relecteur note les articles déjà en ligne, comparés à leurs 90 derniers jours
     réels dans la Search Console. Une fois par trimestre (≈ 0,60 € pour 6 articles)."""

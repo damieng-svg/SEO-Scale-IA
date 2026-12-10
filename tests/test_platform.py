@@ -1574,3 +1574,56 @@ def test_conversion_agent(env):
     client.post(f"/rendez-vous/{r['id']}", data={"raison": "timing"}, auth=("damien", "pw"), follow_redirects=False)
     assert "Pourquoi perdu" in client.get("/rendez-vous", auth=("damien", "pw")).text
     assert "Conversion" in client.get("/equipe/conversion", auth=("damien", "pw")).text
+
+
+def test_budget_caps_light_model_and_staggered_weekly_tasks(env, monkeypatch):
+    from types import SimpleNamespace
+
+    from seo_platform import costs, llm as llm_mod
+
+    settings, db, fake, factory = env
+    # 1. Plafond par passage : refus avant l'appel, réserve gardée pour le rapport du Director
+    monkeypatch.setenv("ANTHROPIC_MAX_USD_PER_RUN", "1")
+    monkeypatch.setenv("ANTHROPIC_MAX_USD_PER_MONTH", "100")
+    costs._buffer.clear()
+    costs.begin_run(db, date(2026, 12, 10))
+    costs.track("anthropic", "claude-opus-5-5", 100_000, 15_000)  # 0,70 $
+    with pytest.raises(costs.BudgetExceeded):
+        costs.check("ContentBrief")
+    costs.check("DirectorDaily")  # la réserve passe
+    with pytest.raises(llm_mod.LLMError, match="plafond du passage"):
+        llm_mod._check_budget("agent:terminer_journee")
+    # 2. Plafond mensuel : tient compte de ce qui est déjà enregistré
+    costs.flush(db, 1, date(2026, 12, 10))
+    monkeypatch.setenv("ANTHROPIC_MAX_USD_PER_MONTH", "0.9")
+    costs.begin_run(db, date(2026, 12, 11))
+    with pytest.raises(costs.BudgetExceeded, match="mois"):
+        costs.check("ContentBrief")
+    assert costs.summary(db, date(2026, 12, 11))["plafond_mois_usd"] == 0.9
+    costs.end_run()
+    costs.check("ContentBrief")  # hors passage : pas de plafond
+    monkeypatch.delenv("ANTHROPIC_MAX_USD_PER_MONTH")
+
+    # 3. Modèle léger pour les tâches simples, cache automatique dans la boucle d'agent
+    c = llm_mod.ClaudeLLM.__new__(llm_mod.ClaudeLLM)
+    c.model, c.light_model = "claude-opus-5-5", "claude-sonnet-5-5"
+    assert c.model_for("ComplianceReport") == "claude-sonnet-5-5"
+    assert c.model_for("ArticleDraft") == "claude-opus-5-5"
+    seen = {}
+
+    def create(**kw):
+        seen.update(kw)
+        return SimpleNamespace(usage=None, container=None, stop_reason="tool_use",
+                               content=[SimpleNamespace(type="tool_use", name="fin", id="t", input={"ok": 1})])
+    c.client = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(create=create)))
+    c._anthropic = None
+    assert llm_mod._run_agent(c, system="s", prompt="p", tools=[], handlers={}, finish_tool="fin") == {"ok": 1}
+    assert seen["cache_control"] == {"type": "ephemeral"} and seen["model"] == "claude-opus-5-5"
+
+    # 4. Une seule tâche hebdomadaire coûteuse par passage : les autres sont reportées au lendemain
+    costs._buffer.clear()
+    result = run_once(factory())
+    assert any(d.startswith("Reporté à demain") for d in result["done"])
+    from seo_platform.agents import authority, competitor_watch
+    assert not competitor_watch.is_due(db, date.today())
+    assert authority.is_due(db, date.today())

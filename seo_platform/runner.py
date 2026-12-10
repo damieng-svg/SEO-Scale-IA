@@ -23,7 +23,7 @@ def build_context(settings: Settings, db: Database, llm: LLM | None = None, gsc:
     return Context(
         settings=settings,
         db=db,
-        llm=llm or ClaudeLLM(settings.anthropic_model),
+        llm=llm or ClaudeLLM(settings.anthropic_model, settings.anthropic_model_light),
         site=site or HttpSiteReader(settings.site_url),
         gsc=gsc,
         ai_engines=ai_engines if ai_engines is not None else (engines_from_env() if llm is None else []),
@@ -68,7 +68,9 @@ def run_once(ctx: Context) -> dict | None:
         return None
     try:
         ctx.run_id = ctx.db.start_run()
-        ctx.log("Début de la journée de travail des agents.")
+        b = costs.begin_run(ctx.db, ctx.today)
+        ctx.log(f"Début de la journée de travail des agents (plafond Claude : {b['plafond_passage_usd']} $ par passage, "
+                f"{b['plafond_mois_usd']} $ par mois, déjà {b['mois_usd']} $ ce mois-ci).")
         try:
             result = run_day(ctx)
         except Exception as exc:
@@ -82,4 +84,5 @@ def run_once(ctx: Context) -> dict | None:
         ctx.log("Fin de la journée de travail.")
         return result
     finally:
+        costs.end_run()
         _lock.release()
