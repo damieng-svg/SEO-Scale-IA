@@ -84,6 +84,18 @@ RULES: list[tuple[str, str, str, str, str]] = [
      "validées ; pas indispensables pour l'IA.", "consigne", GUIDE26),
     ("fraicheur-dates", "Fraîcheur", "Ne changer la date d'une page qu'après une modification significative ; "
      "mettre à jour ce qui est daté, retirer ce qui ne sert plus.", "code", H),
+    ("reponse-directe", "Écriture pour la recherche et l'IA", "Répondre clairement et tôt : sous chaque intertitre, "
+     "la réponse en 40 à 60 mots, puis le détail ; chapô de 3 phrases au plus.", "code", GUIDE26),
+    ("passage-autonome", "Écriture pour la recherche et l'IA", "Chaque section se comprend seule (sujet nommé, pas de "
+     "« comme vu plus haut »), sans découper artificiellement le texte.", "code", AI),
+    ("format-intention", "Écriture pour la recherche et l'IA", "Le format suit l'intention : tableau pour comparer, "
+     "liste numérotée pour des étapes, définition en une phrase.", "code", GUIDE26),
+    ("passage-source", "Écriture pour la recherche et l'IA", "Chaque chiffre a sa source (et sa date) dans la même "
+     "phrase.", "code", H),
+    ("passage-entites", "Écriture pour la recherche et l'IA", "Nommer les acteurs, lieux et notions (SEO Scale, la "
+     "matière, la ville) plutôt que des pronoms vagues.", "code", GUIDE26),
+    ("passage-citable", "Écriture pour la recherche et l'IA", "Couvrir les passages citables et les questions IA du "
+     "brief, chacune avec une section ou une FAQ dédiée.", "code", CONV),
     ("mesure-business", "Mesure", "Mesurer des résultats business (rendez-vous), pas seulement des clics.", "code", GUIDE26),
 ]
 

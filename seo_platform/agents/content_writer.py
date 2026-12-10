@@ -7,7 +7,7 @@ import re
 from datetime import timedelta
 from urllib.parse import urlparse
 
-from .. import article_tools, content_inventory, diagrams, google_rules, tech_crawl
+from .. import ai_visibility, article_tools, content_inventory, diagrams, google_rules, tech_crawl, writing_quality
 from ..db import APPLIED, SUPERSEDED, now_iso
 from .base import Context
 from .legal_reviewer import review
@@ -59,6 +59,10 @@ def _current_text(ctx: Context, url: str, limit: int = 30000) -> str:
     return info.text[:limit] if info else ""
 
 
+def _system(ctx: Context) -> str:
+    return (ctx.system_prompt(AGENT) + "\n\n" + writing_quality.GUIDE + "\n\n" + google_rules.for_prompt(ctx.db))
+
+
 def _write(ctx: Context, brief: dict, previous: dict | None = None, feedback: str = "") -> ArticleDraft:
     answers = brief.get("reponses_damien") or []
     body = {k: v for k, v in brief.items() if k not in ("reponses_damien", "alertes", "en_bref", "controle_google")}
@@ -93,8 +97,7 @@ def _write(ctx: Context, brief: dict, previous: dict | None = None, feedback: st
                          ensure_ascii=False)[:60000]
             + f"\n\nRetour de Damien à appliquer : {feedback}"
         )
-    return ctx.llm.structured(system=ctx.system_prompt(AGENT) + "\n\n" + google_rules.for_prompt(ctx.db),
-                              prompt=prompt, schema=ArticleDraft,
+    return ctx.llm.structured(system=_system(ctx), prompt=prompt, schema=ArticleDraft,
                               effort="high", max_tokens=64000)
 
 
@@ -155,8 +158,7 @@ def _correct(ctx: Context, d: dict, issues: list[str]) -> list[dict]:
               + "\n".join(f"- {i}" for i in issues)
               + "\n\nArticle :\n" + json.dumps({k: d[k] for k in ("titre_h1", "meta_title", "meta_description",
                                                                     "chapo", "corps_html", "faq")}, ensure_ascii=False))
-    fix = ctx.llm.structured(system=ctx.system_prompt(AGENT) + "\n\n" + google_rules.for_prompt(ctx.db),
-                             prompt=prompt, schema=Corrections, effort="medium", max_tokens=12000)
+    fix = ctx.llm.structured(system=_system(ctx), prompt=prompt, schema=Corrections, effort="medium", max_tokens=12000)
     log = article_tools.apply_replacements(d, [r.model_dump() for r in fix.remplacements])
     for k in ("meta_title", "meta_description"):
         if getattr(fix, k).strip():
@@ -208,7 +210,7 @@ def _save(ctx: Context, brief_proposal: dict, draft: ArticleDraft, parent_id: in
     d = draft.model_dump()
     keyword = bp.get("mot_cle_principal", "")
     compliance = _legal(ctx, d)
-    alertes = check_draft(draft, keyword)
+    alertes = check_draft(draft, keyword) + writing_quality.check(d, bp)[0]
     revue = google_rules.review(ctx, "article rédigé, avant publication", {
         "brief": {k: bp.get(k) for k in ("mot_cle_principal", "angle", "apport_original", "reponses_damien",
                                           "auteur", "serp")}, "article": d})
@@ -216,7 +218,7 @@ def _save(ctx: Context, brief_proposal: dict, draft: ArticleDraft, parent_id: in
     corrections: list[dict] = []
     if issues:
         corrections = _correct(ctx, d, issues)
-        alertes = check_draft(ArticleDraft.model_validate(d), keyword)
+        alertes = check_draft(ArticleDraft.model_validate(d), keyword) + writing_quality.check(d, bp)[0]
         if any(i["gravite"] in ("bloquant", "a_corriger") for i in compliance.get("problemes", [])):
             compliance = _legal(ctx, d)  # la déontologie est revérifiée après correction
     update = bp.get("type") == "mise_a_jour" and bool(bp.get("url_existante"))
@@ -234,6 +236,7 @@ def _save(ctx: Context, brief_proposal: dict, draft: ArticleDraft, parent_id: in
         "url_existante": bp.get("url_existante", ""), "mot_cle_principal": keyword,
         "controle_google": {"regles_verifiees": len(google_rules.all_rules(ctx.db)), "alertes": alertes,
                             "revue": revue},
+        "ecriture": writing_quality.check(d, bp)[1],
         "corrections_auto": corrections, "faits_a_verifier": facts,
         "sources_verifiees": _sources_check(ctx, d.get("sources", [])),
         "pret_a_coller": article_tools.webflow_package(d, site_url=ctx.settings.site_url, url=url,
@@ -322,6 +325,9 @@ def after_publication(ctx: Context) -> list[str]:
                     ctx.log(f"Content Writer : envoi Bing en erreur ({exc})")
             from . import technical_seo
 
+            if d.get("questions_cles"):
+                verif["questions_panel"] = ai_visibility.add_article_questions(
+                    ctx.db, url, d["questions_cles"], ctx.today)
             try:
                 verif["liens_internes"] = technical_seo.propose_links(ctx, target=url)
             except Exception as exc:  # noqa: BLE001

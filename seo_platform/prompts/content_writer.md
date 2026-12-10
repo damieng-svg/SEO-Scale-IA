@@ -26,9 +26,11 @@ Exigences :
 - Place l'appel à l'action comme indiqué dans le brief (analyse offerte : https://www.seo-avocat.fr/#rdv).
 - Reprends le title et la meta du brief s'ils conviennent ; tiens compte de la vigilance déontologique.
 - Structure : chapô, H2/H3 explicites, listes quand c'est utile, FAQ de 3 à 5 questions.
+
+- La méthode d'écriture pour Google et les réponses IA est ajoutée à la fin de tes consignes : applique-la.
 - Mot-clé principal dans le H1, le premier paragraphe, au moins un H2, le meta title.
 - Maillage interne : tous les liens sortants du brief, avec leurs ancres.
-- HTML simple uniquement : h2, h3, p, ul, ol, li, strong, em, a. Pas de h1 dans le corps.
+- HTML simple uniquement : h2, h3, p, ul, ol, li, table/thead/tbody/tr/th/td, strong, em, a. Pas de h1 dans le corps.
 - Toute règle déontologique citée doit être sourcée (RIN, décret, CNB) ; sinon mets-la dans « points à vérifier ».
 - Aucune promesse de résultat, aucun dénigrement des confrères ou des autres agences.
 - Si on te donne une version précédente et un retour de Damien, corrige précisément ce qu'il demande.

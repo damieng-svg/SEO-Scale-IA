@@ -987,6 +987,8 @@ def test_writer_update_fix_facts_voice_package_and_publication(env):
     client = TestClient(create_app(settings, db, context_factory=factory))
     page = client.get(f"/p/{art['id']}", auth=("damien", "pw")).text
     assert "Prêt à coller dans Webflow" in page and "Ce qui change" in page and "Chiffres à confirmer" in page
+    assert "Écriture pour Google et les réponses IA" in page and d["ecriture"]["reponses_directes"]
+    assert 'border-collapse' in pk["corps_html"]  # tableau aux couleurs du design system
 
     # F. validé -> dans tes actions -> « Publié » -> vérification en ligne + liens internes + mesure sur l'URL
     client.post(f"/p/{art['id']}/decision", data={"verdict": "approve", "comment": ""}, auth=("damien", "pw"),
@@ -1030,3 +1032,50 @@ def test_diagrams_rendered_as_svg(env):
     r = client.get(f"/p/{art['id']}/visuel/0?download=1", auth=("damien", "pw"))
     assert r.headers["content-type"].startswith("image/svg+xml") and img["fichier"] in r.headers["content-disposition"]
     assert "Télécharger" in client.get(f"/p/{art['id']}", auth=("damien", "pw")).text
+
+
+def test_writing_quality_for_google_and_ai_answers(env):
+    from datetime import date
+
+    from seo_platform import ai_visibility, writing_quality as wq
+
+    brief = {"mot_cle_principal": "agence seo ou google ads avocat", "titre": "Référencement naturel ou annonces : que choisir ?",
+             "passages_citables": ["Le référencement naturel d'un cabinet construit une visibilité durable."],
+             "questions_ia": ["Quelle agence SEO choisir pour un avocat ?"],
+             "reponses_damien": [{"question": "Un cas ?", "reponse": "Maître Cama a reçu douze appels par mois "
+                                                                    "après la refonte de sa page divorce à Nice."}]}
+    bad = {"chapo": "Un. Deux phrases ici. Trois phrases ici. Quatre phrases ici.", "faq": [],
+           "corps_html": "<h2>Pourquoi ?</h2><ul><li>Point</li></ul><h2>Ensuite</h2><p>Comme vu plus haut, cela "
+                         "dépend du backlink et du budget de votre cabinet sur plusieurs années de travail.</p>"
+                         "<p>Les cabinets gagnent 40 % de visites en plus.</p>"}
+    alerts, score = wq.check(bad, brief)
+    text = " ".join(alerts)
+    for rid in ("reponse-directe", "passage-autonome", "format-intention", "passage-source", "passage-entites",
+                "passage-citable", "eeat-experience", "structure-lisible"):
+        assert f"« {rid} »" in text, rid
+    assert score["reponses_directes"] == "0/2" and "backlink" in score["jargon"]
+    assert "comparaison" in score["formats_attendus"]
+
+    good = {"chapo": "Le référencement naturel apporte des dossiers durables. Les annonces sont immédiates.",
+            "faq": [{"question": "Quelle agence SEO choisir pour un avocat ?", "reponse": "..."}],
+            "corps_html": "<h2>Référencement naturel ou annonces : que choisir pour un avocat ?</h2><p>Le "
+                          "référencement naturel d'un cabinet construit une visibilité durable, alors que les "
+                          "annonces Google s'arrêtent avec le budget. SEO Scale conseille de commencer par les "
+                          "matières réellement recherchées dans votre ressort.</p><table><tr><th>Critère</th>"
+                          "<th>Annonces</th></tr><tr><td>Délai</td><td>Immédiat</td></tr></table>"
+                          "<h2>Ce que nous constatons chez nos clients</h2><p>Maître Cama, avocate à Nice, a reçu "
+                          "douze appels par mois après la refonte de sa page divorce, selon son suivi d'appels de "
+                          "2026 partagé avec SEO Scale.</p>"}
+    alerts, score = wq.check(good, brief)
+    assert alerts == [] and score["reponses_directes"] == "2/2", alerts
+    assert 'style="width:100%' in wq.style_tables(good["corps_html"])
+
+    # F. questions clés d'un article publié -> panel IA (4 au plus, 8 semaines)
+    _, db, _, _ = env
+    today = date(2026, 12, 10)
+    added = ai_visibility.add_article_questions(db, "https://x/blog/a", ["Q1 ?", "Q2 ?", "Q3 ?"], today)
+    assert added == ["Q1 ?", "Q2 ?"]
+    ai_visibility.add_article_questions(db, "https://x/blog/b", ["Q4 ?", "Q5 ?", "Q1 ?"], today)
+    qs = [q for f, q in ai_visibility.panel_prompts(db, today) if f == "article"]
+    assert qs == ["Q1 ?", "Q2 ?", "Q4 ?", "Q5 ?"]
+    assert not [f for f, _ in ai_visibility.panel_prompts(db, date(2027, 3, 1)) if f == "article"]

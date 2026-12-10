@@ -59,6 +59,11 @@ Il interroge les IA dont la clé est configurée dans Railway : <code>OPENAI_API
 
 <h2>Panel de questions</h2>
 {% if saved %}<div class="card" style="border-color:var(--ok)">Panel enregistré : il sera utilisé au prochain relevé.</div>{% endif %}
+{% if articles %}
+<div class="card"><strong>Questions des articles publiés</strong> <span class="muted">(ajoutées automatiquement, suivies 8 semaines, 4 au plus)</span>
+  <table>{% for a in articles %}<tr><td>{{ a.question }}</td><td><a href="{{ a.url }}" target="_blank" rel="noopener">{{ a.url.split('/')[-1] or a.url }}</a></td><td class="muted">jusqu'au {{ a.fin }}</td></tr>{% endfor %}</table>
+</div>
+{% endif %}
 <form method="post" action="/visibilite-ia" class="card">
   <p class="muted" style="margin-top:0">Une question par ligne, au format « famille | question ». Formule-les comme un avocat les poserait.</p>
   <textarea name="prompts" style="min-height:280px">{{ prompts }}</textarea>

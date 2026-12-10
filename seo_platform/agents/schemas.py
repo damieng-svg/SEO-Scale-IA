@@ -202,9 +202,13 @@ class ArticleDraft(BaseModel):
     meta_title: str
     meta_description: str
     chapo: str = Field(description="Résumé de 2 phrases affiché en tête et dans la liste du blog")
-    corps_html: str = Field(description="Corps de l'article en HTML (h2, h3, p, ul, li, strong, a)")
+    corps_html: str = Field(description="Corps de l'article en HTML (h2, h3, p, ul, ol, li, table, thead, tbody, "
+                                        "tr, th, td, strong, em, a). Sous chaque h2 : d'abord la réponse en 40 à 60 mots")
     faq: list[FaqItem]
     sources: list[str] = Field(description="Textes ou sources officielles cités (RIN, décrets, CNB...)")
+    questions_cles: list[str] = Field(
+        description="2 questions, formulées comme un avocat les poserait à ChatGPT ou Google, auxquelles cet article "
+                    "répond le mieux ; elles rejoindront le panel IA hebdomadaire pour mesurer si l'article est cité")
     points_a_verifier: list[str] = Field(description="Affirmations que Damien doit vérifier avant publication")
     signature_auteur: str = Field(description="Signature et bio courte de l'auteur, exactes (celles du brief)")
     images: list[Media] = Field(description="Visuels à produire et à placer, avec texte alternatif")

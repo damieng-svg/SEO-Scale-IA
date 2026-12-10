@@ -499,14 +499,24 @@ def _article():
                          "et règles déontologiques. Guide pratique.",
         chapo="Être trouvé sur Google ne suffit pas : il faut être choisi puis appelé. Voici comment y parvenir "
               "dans le respect de vos règles professionnelles.",
-        corps_html="<h2>Pourquoi Google reste le premier canal</h2><p>Lorsqu'un justiciable cherche un avocat, "
-                   "il commence presque toujours par une recherche locale. Chez Maître Cama, 34 % des appels "
-                   "viennent de Google.</p><!--CTA--><h2>Les 4 leviers</h2><ul><li>La fiche "
+        corps_html="<h2>Pourquoi Google reste-t-il le premier canal pour un cabinet d'avocats ?</h2><p>Google reste "
+                   "le premier canal parce qu'un justiciable qui cherche un avocat commence presque toujours par une "
+                   "recherche locale, avec sa ville et son problème. Le cabinet qui apparaît à ce moment, avec une "
+                   "page claire sur la matière, reçoit l'appel. Chez Maître Cama, 34 % des appels viennent de Google."
+                   "</p><!--CTA--><h2>Quels sont les 4 leviers du référencement d'un avocat ?</h2><ul><li>La fiche "
                    "Google Business Profile</li><li>Une page par domaine d'intervention</li><li>Des contenus utiles"
-                   "</li><li>La réputation</li></ul><p>Vous êtes le meilleur avocat de Lyon ? Dites-le.</p>",
+                   "</li><li>La réputation</li></ul><p>Vous êtes le meilleur avocat de Lyon ? Dites-le.</p>"
+                   "<h2>Référencement naturel ou annonces Google : que choisir ?</h2><p>Le référencement naturel "
+                   "d'un cabinet d'avocats construit une visibilité durable qui ne s'arrête pas avec le budget, "
+                   "alors que les annonces Google donnent une visibilité immédiate mais payée à chaque clic. "
+                   "SEO Scale recommande de commencer par le naturel sur les matières réellement recherchées.</p>"
+                   "<table><tr><th>Critère</th><th>Annonces Google</th><th>Référencement naturel</th></tr>"
+                   "<tr><td>Délai</td><td>Quelques jours</td><td>3 à 6 mois</td></tr></table>",
         faq=[s.FaqItem(question="Combien coûte le référencement d'un cabinet ?",
                        reponse="Comptez quelques centaines d'euros par mois pour un cabinet local.")],
         sources=["Règlement intérieur national (RIN), article 10"],
+        questions_cles=["Comment un avocat peut-il trouver des clients grâce à Google ?",
+                        "Quelle agence SEO choisir pour un cabinet d'avocats ?"],
         points_a_verifier=["Formulation exacte de l'article 10 du RIN sur les mentions comparatives"],
         signature_auteur="Damien Gendron, fondateur de SEO Scale, agence SEO dédiée aux cabinets d'avocats.",
         images=[s.Media(type="schema", description="Les 4 leviers du plus rapide au plus durable",

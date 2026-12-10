@@ -202,6 +202,38 @@ def get_prompts(db: Database) -> list[tuple[str, str]]:
     return [tuple(x) for x in json.loads(raw)] if raw else list(DEFAULT_PROMPTS)
 
 
+ARTICLE_KEY = "ai_prompts_articles"
+ARTICLE_MAX = 4      # questions d'articles actives en même temps (+25 % de coût du panel au plus)
+ARTICLE_WEEKS = 8    # suivies 8 semaines après publication
+
+
+def article_questions(db: Database, today: date | None = None) -> list[dict]:
+    items = json.loads(db.get_kv(ARTICLE_KEY) or "[]")
+    if today:
+        items = [i for i in items if i["fin"] >= today.isoformat()]
+    return items
+
+
+def add_article_questions(db: Database, url: str, questions: list[str], today: date) -> list[str]:
+    """Questions clés d'un article publié : ajoutées au panel hebdomadaire pour voir s'il est cité."""
+    items = article_questions(db, today)
+    known = {normalize(i["question"]) for i in items} | {normalize(q) for _, q in get_prompts(db)}
+    added = []
+    for q in questions[:2]:
+        q = q.strip()
+        if q and normalize(q) not in known:
+            items.append({"question": q, "url": url, "ajoutee": today.isoformat(),
+                          "fin": (today + timedelta(weeks=ARTICLE_WEEKS)).isoformat()})
+            known.add(normalize(q))
+            added.append(q)
+    db.set_kv(ARTICLE_KEY, json.dumps(items[-ARTICLE_MAX:], ensure_ascii=False))  # les plus anciennes sortent
+    return added
+
+
+def panel_prompts(db: Database, today: date) -> list[tuple[str, str]]:
+    return get_prompts(db) + [("article", i["question"]) for i in article_questions(db, today)]
+
+
 def parse_prompts(text: str) -> list[tuple[str, str]]:
     """Une question par ligne, préfixe facultatif « famille | »."""
     out = []
@@ -277,7 +309,7 @@ def run_panel(db: Database, engines: list[Engine], today: date, competitors: lis
               log=lambda m: None, workers: int = 8) -> dict:
     """Pose tout le panel à toutes les IA (en parallèle) et enregistre les résultats."""
     ensure_schema(db)
-    prompts = get_prompts(db)
+    prompts = panel_prompts(db, today)
     jobs = [(e, fam, q, i) for e in engines for fam, q in prompts for i in range(1, REPETITIONS + 1)]
 
     def one(job):

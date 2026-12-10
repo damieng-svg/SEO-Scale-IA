@@ -111,6 +111,19 @@
   {% for a in (d.controle_google.alertes if d.controle_google else []) %}<p class="delta down" style="margin:4px 0 0">⚠ {{ a }}</p>{% endfor %}
 </div>
 
+{% if d.ecriture %}{% set e = d.ecriture %}
+<div class="card"><strong>Écriture pour Google et les réponses IA</strong>
+  <table>
+    <tr><th style="width:260px">Réponse directe sous chaque H2</th><td>{{ e.reponses_directes }}</td></tr>
+    <tr><th>Mots par phrase (cible 15-20)</th><td>{{ e.mots_par_phrase }}{% if e.phrases_longues %} · {{ e.phrases_longues }} phrase(s) de plus de 35 mots{% endif %}</td></tr>
+    <tr><th>Formats attendus</th><td>{{ {'comparaison': 'tableau comparatif', 'etapes': 'liste numérotée', 'definition': 'définition'}.items()|selectattr(0, 'in', e.formats_attendus)|map(attribute=1)|join(', ') or 'texte et listes' }}</td></tr>
+    <tr><th>Chiffres sans source dans la phrase</th><td>{{ e.chiffres_non_sources }}</td></tr>
+    <tr><th>Jargon non expliqué</th><td>{{ e.jargon|join(', ') or 'aucun' }}</td></tr>
+    {% if d.questions_cles %}<tr><th>Questions suivies dans le panel IA</th><td>{{ d.questions_cles|join(' · ') }}<br><span class="muted">Ajoutées au panel hebdomadaire après publication, pour voir à J+28 si l'article est cité.</span></td></tr>{% endif %}
+  </table>
+</div>
+{% endif %}
+
 {% if d.changements %}
 <div class="card"><strong>Ce qui change par rapport à la page en ligne</strong>
   <table>{% for c in d.changements %}<tr><td style="width:90px"><span class="badge {{ {'garde': 'conforme', 'retire': 'a_corriger'}.get(c.type, '') }}">{{ {'garde': 'gardé', 'ajoute': 'ajouté', 'reecrit': 'réécrit', 'retire': 'retiré'}[c.type] }}</span></td><td style="width:220px">{{ c.section }}</td><td>{{ c.detail }}</td></tr>{% endfor %}</table>
@@ -166,7 +179,7 @@
 {% endif %}
 {% if d.verif_publication %}{% set v = d.verif_publication %}
 <div class="card"><strong>Vérification en ligne ({{ v.jour }})</strong> :
-  {% if v.ok %}✓ page accessible et indexable{% if v.bing %}, envoyée à Bing{% endif %}{% if v.liens_internes %}, <a href="/p/{{ v.liens_internes }}">liens internes proposés</a>{% endif %}.
+  {% if v.ok %}✓ page accessible et indexable{% if v.bing %}, envoyée à Bing{% endif %}{% if v.liens_internes %}, <a href="/p/{{ v.liens_internes }}">liens internes proposés</a>{% endif %}{% if v.questions_panel %}, {{ v.questions_panel|length }} question(s) ajoutée(s) au panel IA{% endif %}.
   {% else %}<ul class="tight">{% for x in v.problemes %}<li class="delta down">{{ x }}</li>{% endfor %}</ul><span class="muted">Revérifié chaque jour ({{ v.essais|length }}/7).</span>{% endif %}
 </div>
 {% endif %}

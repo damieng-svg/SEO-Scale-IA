@@ -117,7 +117,9 @@ def with_cta(body: str, site_url: str) -> str:
 
 
 def webflow_package(draft: dict, *, site_url: str, url: str, today: str, update: bool) -> dict:
-    body = with_cta(draft["corps_html"], site_url) + faq_html(draft.get("faq", [])) + author_box(
+    from .writing_quality import style_tables
+
+    body = with_cta(style_tables(draft["corps_html"]), site_url) + faq_html(draft.get("faq", [])) + author_box(
         draft.get("signature_auteur", ""))
     ld = {"@context": "https://schema.org", "@type": "BlogPosting", "headline": draft["titre_h1"][:110],
           "description": draft["meta_description"], "inLanguage": "fr-FR", "mainEntityOfPage": url,

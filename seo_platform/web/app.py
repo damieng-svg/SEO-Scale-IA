@@ -397,6 +397,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
             "s": ai_visibility.summary(db), "questions": questions, "engines": engines,
             "gia": extras.latest(db).get("hebdomadaire", {}).get("ia_google"),
             "prompts": "\n".join(f"{f} | {q}" for f, q in ai_visibility.get_prompts(db)),
+            "articles": ai_visibility.article_questions(db, date.today()),
             "saved": request.query_params.get("ok"),
         })
 
