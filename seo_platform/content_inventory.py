@@ -16,7 +16,7 @@ from .analysis import family, normalize
 from .sources.gsc import period
 
 INVENTORY_KEY, MATTER_KEY = "content_inventory", "matter_opportunities"
-MIN_MATTER_VOLUME = 30  # recherches / mois cumulées : en dessous, pas de page dédiée (décision de Damien)
+MIN_MATTER_VOLUME = 10  # recherches / mois cumulées : en dessous, pas de page dédiée (décision de Damien, 10/12/2026)
 MATIERES = [
     "droit de la famille", "divorce", "droit du travail", "droit pénal", "droit immobilier", "droit des affaires",
     "droit fiscal", "dommage corporel", "droit des étrangers", "droit des successions", "droit routier",

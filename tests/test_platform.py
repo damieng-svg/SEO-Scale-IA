@@ -743,7 +743,7 @@ class FakeDFS:
     def search_volume(self, keywords):
         self.calls.append(list(keywords))
         vol = {"seo avocat droit de la famille": 40, "référencement avocat droit de la famille": 20,
-               "seo avocat droit pénal": 10, "référencement avocat": 880, "seo avocat": 590}
+               "seo avocat droit pénal": 10, "seo avocat droit fiscal": 5, "référencement avocat": 880, "seo avocat": 590}
         return {k: {"volume": vol.get(k, 0), "cpc_usd": 3.2, "concurrence_ads": "LOW", "12_mois": []} for k in keywords}
 
 
@@ -764,8 +764,10 @@ def test_dataforseo_budget_cache_and_matter_rule(env):
     mat = content_inventory.matter_opportunities(ctx)
     fam = next(m for m in mat["matieres"] if m["matiere"] == "droit de la famille")
     pen = next(m for m in mat["matieres"] if m["matiere"] == "droit pénal")
+    fis = next(m for m in mat["matieres"] if m["matiere"] == "droit fiscal")
     assert fam["volume_mensuel_total"] == 60 and fam["page_justifiee"]
-    assert not pen["page_justifiee"]  # 10 recherches : pas de page (règle de Damien)
+    assert pen["page_justifiee"]  # 10 recherches : seuil atteint (règle de Damien)
+    assert not fis["page_justifiee"]  # 5 recherches : pas de page
     assert len(ctx.dataforseo.calls) == 2  # toutes les matières en un seul appel
 
 
@@ -805,7 +807,7 @@ def test_brief_v2_investigation_and_matter_refusal(env):
     client = TestClient(create_app(settings, db, context_factory=factory))
     assert "Ce que montre Google" in client.get(f"/p/{pid}", auth=("damien", "pw")).text
 
-    low = ContentBrief.model_validate(_brief(-1) | {"type": "page_matiere", "mot_cle_principal": "seo avocat droit pénal"})
-    assert content_strategist._store(ctx, low, key="brief:x", summary="") is None  # 10 recherches < 30
+    low = ContentBrief.model_validate(_brief(-1) | {"type": "page_matiere", "mot_cle_principal": "seo avocat droit fiscal"})
+    assert content_strategist._store(ctx, low, key="brief:x", summary="") is None  # 5 recherches < 10
     ok = ContentBrief.model_validate(_brief(-1) | {"type": "page_matiere", "mot_cle_principal": "seo avocat droit de la famille"})
     assert content_strategist._store(ctx, ok, key="brief:y", summary="") is not None

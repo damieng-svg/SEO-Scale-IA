@@ -76,7 +76,7 @@ FICHES = {
                    "citables par les IA, preuves, appel à l'action, liens, title/meta, vigilance déontologique, critère J+28.",
         "toi": "Tu valides le sujet et l'angle. Le Content Writer rédige l'article le lendemain.",
         "limites": "Il ne repropose pas un mot-clé déjà en cours ou refusé depuis moins de 30 jours. Pas de page par "
-                   "matière sans volume mesuré suffisant (30 recherches/mois). DataForSEO : 20 appels par mois au plus.",
+                   "matière sans volume mesuré suffisant (10 recherches/mois). DataForSEO : 20 appels par mois au plus.",
     },
     "content_writer": {
         "quand": "Chaque matin, s'il y a des briefs validés (2 articles par jour au maximum).",
