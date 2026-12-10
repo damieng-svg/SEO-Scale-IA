@@ -88,7 +88,7 @@ def test_daily_run_creates_proposals_with_compliance(env):
     pending = db.list_proposals(status="pending")
     kinds = {p["kind"] for p in pending}
     assert {"meta_update", "content_brief"} <= kinds
-    assert len(pending) <= settings.max_daily_proposals + 5  # tech_fix hors quota possible le lundi
+    assert len(pending) <= settings.max_daily_proposals + 6  # tech_fix, autorité, conversion : hors quota (hebdo)
     meta = next(p for p in pending if p["kind"] == "meta_update")
     assert meta["compliance"]["verdict"] == "a_corriger"
     assert db.latest_metrics()["current"]["impressions"] > 0
@@ -1400,3 +1400,89 @@ def test_authority_agent(env):
     page = client.get("/autorite", auth=("damien", "pw")).text
     assert "Registre des contacts" in page and "Baromètre" in page and "à créer" in page
     assert "Village de la Justice" in client.get(f"/p/{vj['id']}", auth=("damien", "pw")).text
+
+
+def test_conversion_agent(env):
+    from datetime import timedelta
+
+    from seo_platform import leads
+    from seo_platform.agents import conversion
+    from seo_platform.demo import FakeCalCom, FakeClarity, FakeGA4
+    from seo_platform.sources.clarity import parse
+
+    settings, db, llm, factory = env
+    ctx = factory()
+    ctx.ga4, ctx.clarity, ctx.calcom = FakeGA4(), FakeClarity(), FakeCalCom()
+
+    # Clarity : parseur tolérant, relevé quotidien cumulé (2 appels par jour au plus)
+    rows = parse([{"metricName": "Traffic", "information": [{"totalSessionCount": "9", "URL": "https://x.fr/a",
+                                                             "Device": "Mobile"}]},
+                  {"metricName": "Dead Click Count", "information": [{"URL": "https://x.fr/a", "Device": "Mobile",
+                                                                      "inconnu": "3.5"}]}], ("URL", "Device"))
+    assert rows == [{"URL": "https://x.fr/a", "Device": "Mobile", "sessions": 9.0, "sessions_robots": 0,
+                     "pages_par_session": None, "clics_morts": 3.5}]
+    assert conversion.collect_clarity(ctx) and ctx.clarity.calls == 2
+    assert conversion.collect_clarity(ctx) == [] and ctx.clarity.calls == 2  # une fois par jour
+    cp = conversion.clarity_pages(db, ctx.today - timedelta(days=28), ctx.today)
+    assert cp["/"]["sessions"] == 55 and cp["/"]["par_appareil"]["Mobile"]["defilement"] == 38.0
+    assert cp["/"]["clics_rage"] == round((4.2 * 40 + 0.8 * 15) / 55, 1)
+
+    # registre : non venus et raison des analyses perdues
+    for st, raison in (("faite", ""), ("perdu", "prix"), ("perdu", "prix"), ("absent", ""), ("signe", "")):
+        leads.add(db, day=(ctx.today - timedelta(days=10)).isoformat(), source="google", canal="cal.com",
+                  statut=st, raison=raison)
+    assert leads.summary(db, ctx.today)["objections_90_jours"] == {"Prix": 2}
+
+    # entonnoir : fuite principale
+    fun = conversion.funnel(ctx)
+    assert fun["etapes"]["clics_reserver"] == 17 and fun["etapes"]["non_venus"] == 1
+    assert fun["fuite_principale"] == "reserver_par_visite" and "ctr_google" in fun["ecart_au_repere"]
+
+    # garde-fous du code
+    prof = {"places_annoncees": "2 places restantes 2026"}
+    assert "urgence" in conversion.guard({"texte_nouveau": "Dernière chance !"}, "", prof)
+    assert "avis" in conversion.guard({"texte_nouveau": "Noté 4,9/5 par nos clients"}, "", prof)
+    assert "places" in conversion.guard({"texte_nouveau": "Plus que 3 places"}, "", prof)
+    assert conversion.guard({"texte_nouveau": "Encore 2 places en 2026"}, "", prof) == ""
+    assert "introuvable" in conversion.guard({"texte_actuel": "absent", "texte_nouveau": "x"}, "texte", prof)
+
+    # semaine : diagnostic, 1 test créé (l'autre écarté pour fausse urgence), relu par le Legal Reviewer
+    done = conversion.run(ctx)
+    c = conversion.latest(db)
+    props = db.list_proposals(status="pending", kind=conversion.KIND)
+    assert len(props) == 1 and "objection annuaires" in props[0]["title"] and props[0]["compliance"]
+    assert c["refuses"][0]["raison"].startswith("fausse urgence") and "1 test" in done[0]
+    assert c["apres_clic"]["objections_90j"] == {"Prix": 2} and c["apres_clic"]["taux_non_venus"] == 0.2
+    assert c["apres_clic"]["types_rendez_vous"][0]["duree_min"] == 30
+    assert "ConversionReport" in [n for n, _ in llm.calls]
+    assert conversion.run(ctx) == []  # une fois par semaine
+
+    # validé -> C'est fait -> mesuré à J+28 ; page en test = pas de nouveau test dessus
+    client = TestClient(create_app(settings, db, context_factory=factory))
+    pid = props[0]["id"]
+    client.post(f"/p/{pid}/decision", data={"verdict": "approve", "comment": ""}, auth=("damien", "pw"),
+                follow_redirects=False)
+    assert "C'est fait" in client.get("/", auth=("damien", "pw")).text
+    client.post(f"/p/{pid}/fait", auth=("damien", "pw"), follow_redirects=False)
+    assert db.get_proposal(pid)["status"] == "applied"
+    assert [p["id"] for p in conversion.running_tests(db)] == [pid]
+    applied = ctx.today - timedelta(days=31)
+    db._conn.execute("UPDATE proposals SET applied_at = ? WHERE id = ?", (applied.isoformat(), pid))
+    db._conn.commit()
+    ctx.ga4 = FakeGA4(boost_after=applied)
+    msgs = conversion.measure(ctx)
+    m = db.get_proposal(pid)["payload"]["mesure"]
+    assert m["clic_reserver"]["verdict"] == "amelioration" and "mesuré à J+28" in msgs[0]
+    assert conversion.learnings(db)[-1]["resultat"] == "amelioration" and conversion.measure(ctx) == []
+    assert conversion.verdict((2, 40), (6, 45))["verdict"] == "pas_concluant"
+
+    # pages
+    html = client.get("/conversion", auth=("damien", "pw")).text
+    assert "Fuite principale" in html and "clics de rage" in html and "Consentement" in html
+    assert "amelioration" in html
+    card = client.get(f"/p/{pid}", auth=("damien", "pw")).text
+    assert "Nouveau texte" in card and "Résultat à J+28" in card
+    r = leads.list_all(db)[0]
+    client.post(f"/rendez-vous/{r['id']}", data={"raison": "timing"}, auth=("damien", "pw"), follow_redirects=False)
+    assert "Pourquoi perdu" in client.get("/rendez-vous", auth=("damien", "pw")).text
+    assert "Conversion" in client.get("/equipe/conversion", auth=("damien", "pw")).text

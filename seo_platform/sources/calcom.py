@@ -30,6 +30,23 @@ class CalCom:
                 break
         return out
 
+    def event_types(self) -> list[dict]:
+        """Types de rendez-vous : durée et questions du formulaire (format de l'API v2, non vérifié en direct)."""
+        import httpx
+
+        r = httpx.get("https://api.cal.com/v2/event-types", timeout=60,
+                      headers={"Authorization": f"Bearer {self.key}", "cal-api-version": "2024-06-14"})
+        r.raise_for_status()
+        data = r.json().get("data") or []
+        if isinstance(data, dict):  # certaines versions groupent par profil
+            data = [et for g in data.get("eventTypeGroups", []) for et in g.get("eventTypes", [])]
+        return [{"titre": et.get("title"), "slug": et.get("slug"),
+                 "duree_min": et.get("lengthInMinutes") or et.get("length"),
+                 "questions": [{"nom": f.get("label") or f.get("name") or f.get("slug"),
+                                "obligatoire": bool(f.get("required"))}
+                               for f in (et.get("bookingFields") or []) if not f.get("hidden")],
+                 "delai_min_minutes": et.get("minimumBookingNotice")} for et in data]
+
 
 def sync(db, cal: CalCom, today: date, days: int = 60) -> int:
     """Ajoute au registre les réservations absentes (source « inconnue », à compléter par Damien). Aucun nom stocké."""

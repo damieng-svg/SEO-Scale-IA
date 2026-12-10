@@ -228,6 +228,27 @@
   {% endif %}
 </div>
 
+{% elif p.kind == "conversion_test" %}
+<div class="card">
+  <p><strong>Page :</strong> <a href="{{ d.url }}" target="_blank" rel="noopener">{{ d.url }}</a> · {{ d.minutes }} minutes dans Webflow · impact {{ d.impact }}/5 · confiance {{ d.confiance }}/5</p>
+  <p><strong>Où dans Webflow :</strong> {{ d.emplacement }}</p>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+    <div><strong>Texte actuel</strong><div style="background:#f5f5f3;border:1px solid var(--line);border-radius:10px;padding:10px;white-space:pre-wrap">{{ d.texte_actuel or '(ajout)' }}</div></div>
+    <div><strong>Nouveau texte</strong><textarea readonly onclick="this.select()" style="min-height:90px;background:#fbfdf4">{{ d.texte_nouveau }}</textarea></div>
+  </div>
+  <p><strong>Pourquoi :</strong> {{ d.hypothese }}</p>
+  <p><strong>Ce qu'on mesure :</strong> {{ {'clic_reserver': 'taux de clic « Réserver » de la page (GA4)', 'rendez_vous': 'rendez-vous du registre', 'defilement': 'défilement moyen (Clarity)', 'clics_rage': 'clics de rage (Clarity)', 'retours_rapides': 'retours rapides (Clarity)'}[d.indicateur] }} · effet attendu : {{ d.effet_attendu }}</p>
+  {% if d.base and d.base.ga4 %}<p class="muted">Point de départ (28 j) : {{ d.base.ga4.sessions or 0 }} visites, {{ d.base.ga4.reserver_analyse or 0 }} clics « Réserver ».</p>{% endif %}
+  {% if d.mesure %}{% set m = d.mesure %}
+  <div style="border-top:1px solid var(--line);padding-top:8px"><strong>Résultat à J+28</strong>
+    {% if m.clic_reserver %}<p>Clic « Réserver » : {{ m.clic_reserver.avant.conversions if m.clic_reserver.avant else '?' }}/{{ m.clic_reserver.avant.visites if m.clic_reserver.avant else '?' }} avant → {{ m.clic_reserver.apres.conversions if m.clic_reserver.apres else '?' }}/{{ m.clic_reserver.apres.visites if m.clic_reserver.apres else '?' }} après · <span class="badge">{{ m.clic_reserver.verdict.replace('_', ' ') }}</span><br><span class="muted">{{ m.clic_reserver.explication }}</span></p>{% endif %}
+    {% if m.clarity %}<p class="muted">Clarity avant → après : défilement {{ m.clarity.avant.defilement }} → {{ m.clarity.apres.defilement }} %, clics de rage {{ m.clarity.avant.clics_rage }} → {{ m.clarity.apres.clics_rage }} %</p>{% endif %}
+    <p class="muted">Rendez-vous (tout le site) : {{ m.rendez_vous_site.avant }} → {{ m.rendez_vous_site.apres }}. {{ m.rendez_vous_site.note }}</p>
+  </div>{% endif %}
+  <p class="muted">Valide pour l'ajouter à « Tes actions en cours ». Fais le changement dans Webflow, publie, puis clique « C'est fait » : la mesure avant / après part de ce jour-là. Ne touche pas au reste de la page pendant 28 jours.</p>
+  {% if p.status == "approved" %}<form method="post" action="/p/{{ p.id }}/fait"><button class="btn ok">C'est fait</button></form>{% endif %}
+</div>
+
 {% elif p.kind == "owner_action" %}
 <div class="card">
   <p><strong>Temps estimé pour toi :</strong> {{ d.minutes_action or "?" }} minutes{% if d.url %} · page : <a href="{{ d.url }}" target="_blank" rel="noopener">{{ d.url }}</a>{% endif %}</p>

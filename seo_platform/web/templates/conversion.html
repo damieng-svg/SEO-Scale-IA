@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block title %}Conversion · SEO Scale IA{% endblock %}
+{% block content %}
+<h1>Conversion</h1>
+<p class="muted">Des visites aux rendez-vous, puis aux cabinets signés. L'agent repère où les cabinets se perdent, diagnostique tes pages qui vendent et propose 2 changements au plus par semaine, mesurés honnêtement à J+28.
+{% if not ga4 %} <strong>GA4 non connecté : clics « Réserver » indisponibles.</strong>{% endif %}
+{% if not clarity %} <strong>Clarity non connecté : ajoute CLARITY_API_TOKEN dans Railway.</strong>{% else %} <span>Clarity : {{ jours_clarity }} jour(s) de relevé cumulés.</span>{% endif %}</p>
+
+{% if not c.jour %}
+<div class="card">Premier diagnostic au prochain passage hebdomadaire des agents.</div>
+{% else %}
+{% set f = c.entonnoir %}{% set e = f.etapes %}{% set t = f.taux %}
+{% set labels = {'ctr_google': 'Google → clic', 'reserver_par_visite': 'Visite → clic « Réserver »', 'rdv_par_clic_reserver': 'Clic « Réserver » → rendez-vous cal.com', 'venus_par_rdv': 'Rendez-vous → cabinet présent', 'signes_par_analyse': 'Analyse → signé'} %}
+<div class="card" style="border-left:4px solid var(--accent)"><strong>Semaine du {{ c.jour }}</strong><p style="margin:6px 0">{{ c.rapport.synthese }}</p>
+  {% if f.fuite_principale %}<p style="margin:0"><span class="badge a_corriger">Fuite principale</span> {{ labels[f.fuite_principale] }}</p>{% endif %}
+  {% if c.refuses %}<p class="muted" style="margin:6px 0 0">Écartés : {% for r in c.refuses %}{{ r.titre }} ({{ r.raison }}){% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}</div>
+
+<h2>L'entonnoir (28 jours, du {{ f.periode[0] }} au {{ f.periode[1] }})</h2>
+<div class="card">
+<div style="display:grid;grid-template-columns:repeat(7,1fr);gap:8px;text-align:center">
+  {% for label, v in [('Impressions Google', e.impressions_google), ('Clics Google', e.clics_google), ('Visites (GA4)', e.visites), ('Clics « Réserver »', e.clics_reserver), ('Rendez-vous', e.rendez_vous), ('Analyses faites', e.analyses_faites), ('Signés', e.signes)] %}
+  <div style="background:#fbfdf4;border:1px solid var(--line);border-radius:10px;padding:10px"><div style="font-size:22px;font-weight:600">{{ v if v is not none else '—' }}</div><div class="muted" style="font-size:12px">{{ label }}</div></div>
+  {% endfor %}
+</div>
+<table style="margin-top:12px"><tr><th>Étape</th><th>Taux</th><th>Repère</th><th>Écart</th></tr>
+{% for k, lab in labels.items() %}<tr {% if f.fuite_principale == k %}style="background:#fff6e5"{% endif %}><td>{{ lab }}</td><td>{{ ('%.1f %%'|format(t[k]*100)) if t[k] is not none else '—' }}</td><td class="muted">{{ '%.0f %%'|format(f.reperes[k]*100) }}</td><td>{{ ('×%.2f'|format(f.ecart_au_repere[k])) if k in f.ecart_au_repere else 'pas assez de volume' }}</td></tr>{% endfor %}
+</table>
+<p class="muted" style="margin-bottom:0">{{ f.note }} {% if e.non_venus %}{{ e.non_venus }} rendez-vous non honoré(s).{% endif %}</p>
+</div>
+
+<h2>Tes pages qui vendent</h2>
+{% for d in c.rapport.diagnostics %}{% set pg = (c.pages|selectattr('url', 'equalto', d.url)|list or [{}])[0] %}
+<div class="card">
+  <p style="margin-top:0"><a href="{{ d.url }}" target="_blank" rel="noopener"><strong>{{ d.url }}</strong></a> · {{ d.resume }}</p>
+  {% if pg.chiffres_28j %}<p class="muted" style="margin:0 0 8px">{{ pg.chiffres_28j.sessions or 0 }} visites · {{ pg.chiffres_28j.reserver_analyse or 0 }} clics « Réserver »{% if pg.chiffres_28j.taux_reserver is not none %} ({{ '%.1f'|format(pg.chiffres_28j.taux_reserver*100) }} %){% endif %} · {{ pg.chiffres_28j.clics_google or 0 }} clics Google</p>{% endif %}
+  {% if pg.clarity_28j %}{% set k = pg.clarity_28j %}<p class="muted" style="margin:0 0 8px">Clarity : {{ k.sessions }} sessions{% if k.defilement is defined %} · défilement moyen {{ k.defilement }} %{% endif %}{% if k.clics_rage is defined %} · clics de rage {{ k.clics_rage }} %{% endif %}{% if k.clics_morts is defined %} · clics morts {{ k.clics_morts }} %{% endif %}{% if k.retours_rapides is defined %} · retours rapides {{ k.retours_rapides }} %{% endif %}
+    {% for dev, v in k.par_appareil.items() %}<br>{{ dev }} : {{ v.sessions }} sessions{% if v.defilement is defined %}, défilement {{ v.defilement }} %{% endif %}{% if v.clics_rage is defined %}, rage {{ v.clics_rage }} %{% endif %}{% endfor %}</p>{% endif %}
+  <table>{% for ck in d.controles %}<tr><td style="width:190px">{{ {'promesse_premier_ecran': 'Promesse sans défiler', 'preuves': 'Preuves', 'bouton_visible': 'Bouton visible', 'objections': 'Objections traitées', 'mots_des_requetes': 'Mots des requêtes', 'mobile': 'Mobile', 'comportement_clarity': 'Comportement (Clarity)', 'parcours_apres_clic': 'Après le clic'}[ck.point] }}</td><td style="width:80px"><span class="badge {{ 'conforme' if ck.etat == 'ok' else 'a_corriger' }}">{{ ck.etat }}</span></td><td>{{ ck.constat }}</td></tr>{% endfor %}</table>
+</div>
+{% endfor %}
+
+<h2>Tests</h2>
+<div class="card">{% if tests %}<table><tr><th>Test</th><th>Page</th><th>État</th><th>Résultat</th></tr>
+{% for p in tests %}{% set m = p.payload.mesure %}<tr><td><a href="/p/{{ p.id }}">{{ p.payload.titre }}</a></td><td class="muted">{{ p.payload.chemin }}</td>
+<td>{% if p.status == 'pending' %}à valider{% elif p.status == 'approved' %}à faire dans Webflow{% elif not m %}en test depuis le {{ p.applied_at[:10] }}{% else %}mesuré{% endif %}</td>
+<td>{% if m and m.clic_reserver %}<span class="badge {{ 'conforme' if m.clic_reserver.verdict == 'amelioration' else 'a_corriger' if m.clic_reserver.verdict == 'degradation' else '' }}">{{ m.clic_reserver.verdict.replace('_', ' ') }}</span>{% elif m %}mesuré sans GA4{% else %}—{% endif %}</td></tr>{% endfor %}</table>
+<p class="muted" style="margin-bottom:0">Une seule modification testée par page à la fois, sinon on ne sait pas ce qui a marché.</p>
+{% else %}<p class="muted" style="margin:0">Aucun test pour l'instant.</p>{% endif %}</div>
+
+{% if learnings %}<h2>Ce que les tests ont appris</h2><div class="card"><ul class="tight">{% for l in learnings %}<li>{{ l.jour }} · {{ l.page }} · {{ l.test }} : <strong>{{ l.resultat.replace('_', ' ') }}</strong></li>{% endfor %}</ul></div>{% endif %}
+
+<h2>Après le clic et objections</h2>
+<div class="card">
+  {% set a = c.apres_clic %}
+  <p style="margin-top:0">Rendez-vous non honorés (90 j) : <strong>{{ a.non_venus_90j }}</strong>{% if a.taux_non_venus is not none %} ({{ '%.0f'|format(a.taux_non_venus*100) }} %){% endif %}{% if a.perdus_sans_raison %} · <a href="/rendez-vous">{{ a.perdus_sans_raison }} analyse(s) perdue(s) sans raison notée</a>{% endif %}</p>
+  {% if a.objections_90j %}<p>Objections : {% for k, v in a.objections_90j.items() %}{{ k }} ({{ v }}){% if not loop.last %} · {% endif %}{% endfor %}</p>{% endif %}
+  {% if a.types_rendez_vous and a.types_rendez_vous is not mapping %}<p class="muted">cal.com : {% for et in a.types_rendez_vous %}{{ et.titre }} ({{ et.duree_min }} min, {{ et.questions|selectattr('obligatoire')|list|length }} question(s) obligatoire(s)){% if not loop.last %} · {% endif %}{% endfor %}</p>{% endif %}
+  {% if c.rapport.apres_clic %}<ul class="tight">{% for x in c.rapport.apres_clic %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+  {% if c.rapport.reponses_objections %}<strong>Répondre aux objections sur le site</strong><ul class="tight">{% for x in c.rapport.reponses_objections %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+</div>
+
+{% if c.rapport.sessions_a_regarder %}
+<h2>Sessions Clarity à regarder (5 minutes)</h2>
+<div class="card"><ul class="tight">{% for x in c.rapport.sessions_a_regarder %}<li>{{ x }}</li>{% endfor %}</ul><a class="btn" href="{{ clarity_url }}" target="_blank" rel="noopener">Ouvrir Clarity</a></div>
+{% endif %}
+
+{% if c.consentement and c.consentement.verifie %}{% set k = c.consentement %}
+<h2>Consentement (RGPD)</h2>
+<div class="card"><p style="margin-top:0">Clarity installé : <strong>{{ 'oui' if k.clarity_installe else 'non détecté' }}</strong> · bandeau cookies : <strong>{{ k.bandeau_detecte|join(', ') if k.bandeau_detecte else 'non détecté' }}</strong> · signal de consentement envoyé à Clarity : <strong>{{ 'oui' if k.signal_consentement else 'non détecté' }}</strong></p>
+<p class="muted" style="margin:0">{{ k.note }} Sans ce signal, Clarity passe en mode restreint pour les visiteurs européens (pas de suivi des parcours).</p></div>
+{% endif %}
+{% endif %}
+{% endblock %}

@@ -19,7 +19,12 @@ SOURCES = {
 }
 ORGANIC = ("google", "ia")
 CANAUX = ("cal.com", "WhatsApp", "Téléphone")
-STATUTS = {"a_venir": "À venir", "faite": "Analyse faite", "signe": "Signé", "perdu": "Perdu"}
+STATUTS = {"a_venir": "À venir", "faite": "Analyse faite", "signe": "Signé", "perdu": "Perdu",
+           "absent": "Pas venu"}
+# Pourquoi une analyse faite n'a pas signé (demandé à Damien : 10 secondes, sert à l'agent Conversion)
+RAISONS = {"prix": "Prix", "timing": "Pas le bon moment", "deja_agence": "A déjà une agence / un prestataire",
+           "pas_convaincu": "Pas convaincu par le SEO", "garantie": "Doute sur la garantie / les résultats",
+           "exclusivite": "Exclusivité déjà prise", "hors_cible": "Hors cible", "autre": "Autre"}
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS rendez_vous (
@@ -44,6 +49,8 @@ def ensure_schema(db: Database) -> None:
             c.execute("ALTER TABLE rendez_vous ADD COLUMN ext_id TEXT")
         if "montant" not in cols:  # montant du contrat signé, en € TTC
             c.execute("ALTER TABLE rendez_vous ADD COLUMN montant REAL")
+        if "raison" not in cols:  # raison de la non-signature (clé de RAISONS)
+            c.execute("ALTER TABLE rendez_vous ADD COLUMN raison TEXT")
 
 
 def has_external(db: Database, ext_id: str) -> bool:
@@ -52,16 +59,17 @@ def has_external(db: Database, ext_id: str) -> bool:
 
 
 def add(db: Database, *, day: str, source: str, canal: str, matiere: str = "", ville: str = "",
-        statut: str = "a_venir", note: str = "", ext_id: str | None = None, montant: float | None = None) -> int:
+        statut: str = "a_venir", note: str = "", ext_id: str | None = None, montant: float | None = None,
+        raison: str = "") -> int:
     ensure_schema(db)
-    if source not in SOURCES or statut not in STATUTS:
-        raise ValueError("source ou statut inconnu")
+    if source not in SOURCES or statut not in STATUTS or raison and raison not in RAISONS:
+        raise ValueError("source, statut ou raison inconnu")
     with db.tx() as c:
         cur = c.execute(
-            "INSERT INTO rendez_vous (created_at, day, source, canal, matiere, ville, statut, note, ext_id, montant) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO rendez_vous (created_at, day, source, canal, matiere, ville, statut, note, ext_id, montant, "
+            "raison) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (now_iso(), day, source, canal, matiere.strip(), ville.strip(), statut, note.strip(), ext_id,
-             montant if montant and montant > 0 else None))
+             montant if montant and montant > 0 else None, raison or None))
         return cur.lastrowid
 
 
@@ -76,11 +84,13 @@ def parse_montant(raw: str | None) -> float | None:
 
 
 def set_status(db: Database, rdv_id: int, statut: str | None = None, source: str | None = None,
-               montant: float | None = None) -> None:
-    if statut and statut not in STATUTS or source and source not in SOURCES:
-        raise ValueError("statut ou source inconnu")
+               montant: float | None = None, raison: str | None = None) -> None:
+    if statut and statut not in STATUTS or source and source not in SOURCES or raison and raison not in RAISONS:
+        raise ValueError("statut, source ou raison inconnu")
     ensure_schema(db)
     with db.tx() as c:
+        if raison:
+            c.execute("UPDATE rendez_vous SET raison = ? WHERE id = ?", (raison, rdv_id))
         if montant is not None:
             c.execute("UPDATE rendez_vous SET montant = ? WHERE id = ?", (montant if montant > 0 else None, rdv_id))
         if statut:
@@ -127,5 +137,17 @@ def summary(db: Database, today: date, objectif_mensuel: int | None = None) -> d
         "renseigne": bool(rows),
         "mois_en_cours": stats(cur) | ({"objectif_analyses": objectif_mensuel} if objectif_mensuel else {}),
         "90_jours": stats([r for r in rows if r["day"] >= since90]),
-        "derniers": [{k: r.get(k) for k in ("day", "source", "matiere", "ville", "statut", "montant")} for r in rows[:10]],
+        "derniers": [{k: r.get(k) for k in ("day", "source", "matiere", "ville", "statut", "montant", "raison")}
+                     for r in rows[:10]],
+        "objections_90_jours": objections(rows, since90),
     }
+
+
+def objections(rows: list[dict], since: str) -> dict:
+    """Raisons des analyses perdues, de la plus fréquente à la moins fréquente."""
+    lost = [r for r in rows if r["day"] >= since and r["statut"] == "perdu"]
+    counts: dict[str, int] = {}
+    for r in lost:
+        label = RAISONS.get(r.get("raison") or "", "Non renseignée")
+        counts[label] = counts.get(label, 0) + 1
+    return dict(sorted(counts.items(), key=lambda x: -x[1]))

@@ -436,3 +436,44 @@ class AuthorityPlan(BaseModel):
                                                            "sur les profils qui comptent pour Google et les IA")
     contenu_aimant: LinkableAsset | None = Field(description="Une idée de contenu qui attire des liens (une fois "
                                                              "par mois, sinon null)")
+
+
+# ---- Conversion ---------------------------------------------------------
+class PageCheck(BaseModel):
+    point: Literal["promesse_premier_ecran", "preuves", "bouton_visible", "objections", "mots_des_requetes",
+                   "mobile", "comportement_clarity", "parcours_apres_clic"]
+    etat: Literal["ok", "faible", "absent"]
+    constat: str = Field(description="Ce que tu vois précisément (texte cité, capture, chiffre Clarity ou GA4)")
+
+
+class PageDiagnosis(BaseModel):
+    url: str
+    resume: str = Field(description="Une phrase : pourquoi cette page convertit ou pas")
+    controles: list[PageCheck]
+
+
+class ConversionTest(BaseModel):
+    url: str = Field(description="Page à modifier, parmi les pages diagnostiquées")
+    titre: str = Field(description="Ce qu'on change, en 8 mots")
+    emplacement: str = Field(description="Où exactement dans Webflow (section, bloc, élément)")
+    texte_actuel: str = Field(description="Texte exact actuellement sur la page (copié de la page), vide si ajout")
+    texte_nouveau: str = Field(description="Texte exact à mettre, prêt à coller")
+    hypothese: str = Field(description="Pourquoi cela devrait aider, appuyé sur un fait mesuré (fuite, Clarity, "
+                                       "objection d'appel, requêtes de la page)")
+    indicateur: Literal["clic_reserver", "rendez_vous", "defilement", "clics_rage", "retours_rapides"]
+    effet_attendu: str = Field(description="Effet réaliste et chiffré, ex. « +20 % de clics Réserver »")
+    minutes: int = Field(description="Temps pour Damien dans Webflow, 30 max")
+    impact: int = Field(description="1 à 5 : effet probable sur les rendez-vous")
+    confiance: int = Field(description="1 à 5 : solidité des preuves")
+
+
+class ConversionReport(BaseModel):
+    synthese: str = Field(description="3 phrases max : où se perdent les cabinets et quoi faire en premier")
+    diagnostics: list[PageDiagnosis]
+    apres_clic: list[str] = Field(description="Constats sur le formulaire cal.com, les rendez-vous non honorés et "
+                                              "le suivi (3 au plus)")
+    reponses_objections: list[str] = Field(description="Pour chaque objection fréquente des appels : où et comment "
+                                                       "y répondre sur le site (3 au plus)")
+    tests: list[ConversionTest] = Field(description="2 au plus, les plus rentables ; aucun sur une page déjà en test")
+    sessions_a_regarder: list[str] = Field(description="1 ou 2 filtres d'enregistrements Clarity à regarder et "
+                                                       "pourquoi (vide sans Clarity)")

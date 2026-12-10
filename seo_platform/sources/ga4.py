@@ -57,3 +57,27 @@ class GA4:
             "pages_entree_seo": [{"page": p["landingPage"], "sessions": int(p["sessions"]),
                                   "taux_engagement": round(p["engagementRate"], 2)} for p in pages],
         }
+
+    def funnel(self, start: date, end: date) -> dict:
+        """Par page d'entrée : sessions (toutes et Google), clics « Réserver », WhatsApp, téléphone."""
+        rng = [{"startDate": start.isoformat(), "endDate": end.isoformat()}]
+        sessions = self._report({"dateRanges": rng,
+                                 "dimensions": [{"name": "landingPage"}, {"name": "sessionDefaultChannelGroup"}],
+                                 "metrics": [{"name": "sessions"}], "limit": 500})
+        events = self._report({
+            "dateRanges": rng, "dimensions": [{"name": "eventName"}, {"name": "landingPage"}],
+            "metrics": [{"name": "eventCount"}],
+            "dimensionFilter": {"filter": {"fieldName": "eventName", "inListFilter": {"values": list(KEY_EVENTS)}}},
+            "limit": 500})
+        out: dict[str, dict] = {}
+        for s in sessions:
+            p = out.setdefault(s["landingPage"], {"sessions": 0, "sessions_google": 0, "reserver_analyse": 0,
+                                                  "contact_whatsapp": 0, "appel_telephone": 0})
+            p["sessions"] += int(s["sessions"])
+            if s["sessionDefaultChannelGroup"] == "Organic Search":
+                p["sessions_google"] += int(s["sessions"])
+        for e in events:
+            p = out.setdefault(e["landingPage"], {"sessions": 0, "sessions_google": 0, "reserver_analyse": 0,
+                                                  "contact_whatsapp": 0, "appel_telephone": 0})
+            p[e["eventName"]] = p.get(e["eventName"], 0) + int(e["eventCount"])
+        return out

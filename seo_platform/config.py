@@ -62,6 +62,8 @@ class Settings:
     pagespeed_api_key: str = ""  # facultatif : PageSpeed Insights marche sans clé (quota réduit)
     calcom_api_key: str = ""
     ga4_property_id: str = ""
+    clarity_api_token: str = ""  # Microsoft Clarity > Settings > Data Export
+    clarity_project_id: str = ""  # facultatif : pour les liens directs vers les enregistrements
 
     # Tableau de bord et déclenchement
     dashboard_user: str = "damien"
@@ -105,6 +107,8 @@ def load_settings(env_file: str | Path = ".env") -> Settings:
     s.dataforseo_max_rank = int(env.get("DATAFORSEO_MAX_RANK_PER_MONTH", s.dataforseo_max_rank))
     s.calcom_api_key = env.get("CALCOM_API_KEY", "")
     s.ga4_property_id = env.get("GA4_PROPERTY_ID", "")
+    s.clarity_api_token = env.get("CLARITY_API_TOKEN", "")
+    s.clarity_project_id = env.get("CLARITY_PROJECT_ID", "")
     s.dashboard_user = env.get("DASHBOARD_USER", s.dashboard_user)
     s.dashboard_password = env.get("DASHBOARD_PASSWORD", "")
     s.run_token = env.get("RUN_TOKEN", "")

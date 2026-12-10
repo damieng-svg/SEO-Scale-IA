@@ -53,6 +53,9 @@ def _extra_sources(settings: Settings) -> dict:
     if settings.calcom_api_key:
         from .sources.calcom import CalCom
         out["calcom"] = CalCom(settings.calcom_api_key)
+    if settings.clarity_api_token:
+        from .sources.clarity import Clarity
+        out["clarity"] = Clarity(settings.clarity_api_token, settings.clarity_project_id)
     if settings.ga4_property_id and settings.gsc_enabled:
         from .sources.ga4 import GA4
         out["ga4"] = GA4(settings.ga4_property_id, settings.gsc_credentials_json, settings.gsc_credentials_file)

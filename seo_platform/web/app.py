@@ -13,7 +13,7 @@ from fastapi.templating import Jinja2Templates
 
 from .. import (ai_visibility, content_inventory, costs, extras, google_rules, google_watch, keywords, leads,
                publisher, tech_crawl)
-from ..agents import authority, content_strategist, technical_seo
+from ..agents import authority, content_strategist, conversion, technical_seo
 from ..agents.base import add_report_feedback, load_prompt, report_feedback
 from ..config import Settings, load_settings
 from ..profile import get_profile, objectives, save_profile
@@ -31,6 +31,7 @@ AGENTS = [
     ("legal_reviewer", "Legal Reviewer", "Contrôle chaque contenu au regard du RIN et des règles de publicité."),
     ("google_reviewer", "Relecteur Google", "Relit chaque brief et chaque article avec les règles de Google, et suit leurs mises à jour."),
     ("authority", "Autorité", "Fait citer SEO Scale là où Google et les IA puisent leurs sources : médias juridiques, podcasts, partenaires. Sans achat de liens."),
+    ("conversion", "Conversion", "Transforme les visites en rendez-vous : entonnoir, diagnostic des pages qui vendent, comportement Clarity, tests mesurés honnêtement."),
     ("competitor_watch", "Veille concurrents", "Positions réelles sur tes requêtes clés, nouveautés et offres des concurrents, citations IA, trous à combler."),
 ]
 
@@ -127,6 +128,24 @@ FICHES = {
         "limites": "Aucun achat, échange ou réseau de liens ; vendeurs de liens écartés ; pas de recontact d'un "
                    "même site avant 6 mois ; 45 minutes par semaine pour toi au plus. Rien n'est envoyé seul.",
     },
+    "conversion": {
+        "quand": "Relevé Clarity chaque jour (gratuit) ; diagnostic et propositions une fois par semaine ; mesure "
+                 "de chaque test à J+28.",
+        "lit": "Search Console, GA4 (visites et clics « Réserver » par page), le registre des rendez-vous (dont "
+               "les non venus et la raison des analyses perdues), cal.com (formulaire), Microsoft Clarity "
+               "(défilement, clics de rage, clics morts, retours rapides, par page et appareil), le texte et la "
+               "capture mobile de tes pages qui vendent.",
+        "produit": "L'entonnoir et sa fuite principale, un diagnostic point par point de chaque page, 2 tests au "
+                   "plus par semaine (emplacement Webflow, texte actuel et nouveau, hypothèse, indicateur, effet "
+                   "attendu), les réponses aux objections des appels, les sessions Clarity à regarder, et le "
+                   "résultat de chaque test à J+28.",
+        "toi": "Tu valides, tu fais le changement dans Webflow, tu cliques « C'est fait ». Après chaque analyse "
+               "perdue, tu notes la raison dans « Rendez-vous » (10 secondes) et « Pas venu » si le cabinet ne "
+               "s'est pas présenté.",
+        "limites": "Une seule modification testée par page à la fois. Aucune fausse urgence, aucun faux avis, "
+                   "aucune promesse fausse (vérifié par le code puis le Legal Reviewer). Avec peu de visites, il "
+                   "dit « pas concluant » plutôt que de crier victoire. Clarity : pas d'enregistrements par l'API.",
+    },
     "competitor_watch": {
         "quand": "Une fois par semaine.",
         "lit": "La vraie page Google de tes requêtes clés (DataForSEO, plafonné), les plans de site et pages d'offre "
@@ -150,6 +169,7 @@ KIND_LABELS = {
     "strategy_update": "Plan SEO",
     "owner_action": "Action pour toi",
     "authority_outreach": "Autorité",
+    "conversion_test": "Test conversion",
     "google_rules": "Règles Google",
 }
 STATUS_LABELS = {
@@ -218,7 +238,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
         return TEMPLATES.TemplateResponse(request, "dashboard.html", {
             "pending": pending,
             "my_actions": sorted((p for k in ("owner_action", "tech_fix", "schema_markup", "internal_links",
-                                              "article_draft", "authority_outreach")
+                                              "article_draft", "authority_outreach", "conversion_test")
                                   for p in db.list_proposals(status="approved", kind=k, limit=20)), key=lambda p: -p["id"]),
             "tech": tech_crawl.summary(technical_seo.latest(db), for_agent=False),
             "relances": authority.follow_ups(db, date.today()),
@@ -273,10 +293,12 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
         if p and p["kind"] == "authority_outreach":
             authority.mark_sent(db, pid, date.today().isoformat())
             return RedirectResponse("/", status_code=303)
-        if p and p["kind"] in ("owner_action", "tech_fix", "schema_markup", "internal_links") and p["status"] == "approved":
+        if p and p["kind"] in ("owner_action", "tech_fix", "schema_markup", "internal_links", "conversion_test") \
+                and p["status"] == "approved":
             from ..db import now_iso
             db.set_status(pid, "applied", applied_at=now_iso(), apply_result=(
                 "Fait. L'impact sera mesuré à J+14 et J+28 quand c'est mesurable." if p["kind"] == "owner_action"
+                else "En test depuis aujourd'hui : mesure avant / après à J+28." if p["kind"] == "conversion_test"
                 else "Fait selon toi : le contrôle technique de demain vérifie que c'est bien corrigé."))
         return RedirectResponse("/", status_code=303)
 
@@ -330,6 +352,18 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
             "contacts": authority.contacts(db),
             "registre": sorted(reg.items(), key=lambda x: x[1].get("contacte_le", ""), reverse=True),
             "bing": bool(settings.bing_api_key)})
+
+    @app.get("/conversion", response_class=HTMLResponse)
+    def conversion_page(request: Request, user: str = Depends(auth)):
+        tests = [p for st in ("pending", "approved", "applied") for p in db.list_proposals(status=st, kind=conversion.KIND,
+                                                                                           limit=30)]
+        return TEMPLATES.TemplateResponse(request, "conversion.html", {
+            "c": conversion.latest(db), "tests": tests, "today": date.today(),
+            "learnings": list(reversed(conversion.learnings(db)))[:12],
+            "clarity": bool(settings.clarity_api_token), "ga4": bool(settings.ga4_property_id),
+            "clarity_url": (f"https://clarity.microsoft.com/projects/view/{settings.clarity_project_id}/impressions"
+                            if settings.clarity_project_id else "https://clarity.microsoft.com/projects"),
+            "jours_clarity": len(conversion.clarity_days(db))})
 
     @app.get("/concurrents", response_class=HTMLResponse)
     def competitors_page(request: Request, user: str = Depends(auth)):
@@ -418,6 +452,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
         today = date.today()
         return TEMPLATES.TemplateResponse(request, "leads.html", {
             "rdv": leads.list_all(db), "sources": leads.SOURCES, "canaux": leads.CANAUX, "statuts": leads.STATUTS,
+            "raisons": leads.RAISONS,
             "s": leads.summary(db, today, objectives(prof)["analyses_offertes_necessaires_par_mois"]),
             "today": today.isoformat(),
         })
@@ -434,9 +469,9 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
 
     @app.post("/rendez-vous/{rdv_id}")
     def update_rendez_vous(rdv_id: int, statut: str = Form(""), source: str = Form(""), montant: str = Form(None),
-                           user: str = Depends(auth)):
+                           raison: str = Form(""), user: str = Depends(auth)):
         value = None if montant is None else (leads.parse_montant(montant) or 0.0)
-        leads.set_status(db, rdv_id, statut or None, source or None, value)
+        leads.set_status(db, rdv_id, statut or None, source or None, value, raison or None)
         return RedirectResponse("/rendez-vous", status_code=303)
 
     @app.post("/retour/{agent}")

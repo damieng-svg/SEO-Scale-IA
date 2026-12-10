@@ -2,7 +2,7 @@
 {% block title %}Rendez-vous · SEO Scale IA{% endblock %}
 {% block content %}
 <h1>Rendez-vous</h1>
-<p class="muted">Note chaque analyse offerte et d'où vient le cabinet (demande-le pendant l'appel). C'est la seule
+<p class="muted">Note chaque analyse offerte et d'où vient le cabinet (demande-le pendant l'appel). Si l'analyse ne signe pas, choisis la raison (10 secondes) : l'agent Conversion en fait des réponses sur tes pages. « Pas venu » compte les rendez-vous non honorés. C'est la seule
 mesure qui dit si le SEO rapporte : le Director et l'Analyst la lisent chaque matin. Pas de nom, la matière et la ville suffisent.</p>
 
 {% set m = s.mois_en_cours %}
@@ -42,7 +42,8 @@ mesure qui dit si le SEO rapporte : le Director et l'Analyst la lisent chaque ma
   {% for r in rdv %}
   <tr><td>{{ r.day }}</td><td><form method="post" action="/rendez-vous/{{ r.id }}" style="margin:0"><select name="source" onchange="this.form.submit()" {% if r.source == 'inconnue' %}style="border:2px solid var(--warn)"{% endif %}>{% for k, v in sources.items() %}<option value="{{ k }}" {{ 'selected' if r.source == k }}>{{ v }}</option>{% endfor %}</select></form></td><td>{{ r.canal }}</td>
     <td>{{ r.matiere or '—' }}{% if r.ville %} · {{ r.ville }}{% endif %}</td><td class="muted">{{ r.note or '' }}</td>
-    <td><form method="post" action="/rendez-vous/{{ r.id }}" style="margin:0"><select name="statut" onchange="this.form.submit()">{% for k, v in statuts.items() %}<option value="{{ k }}" {{ 'selected' if r.statut == k }}>{{ v }}</option>{% endfor %}</select></form></td>
+    <td><form method="post" action="/rendez-vous/{{ r.id }}" style="margin:0"><select name="statut" onchange="this.form.submit()">{% for k, v in statuts.items() %}<option value="{{ k }}" {{ 'selected' if r.statut == k }}>{{ v }}</option>{% endfor %}</select></form>
+      {% if r.statut == 'perdu' %}<form method="post" action="/rendez-vous/{{ r.id }}" style="margin:4px 0 0"><select name="raison" onchange="this.form.submit()" {% if not r.raison %}style="border:2px solid var(--warn)"{% endif %}><option value="">Pourquoi perdu ?</option>{% for k, v in raisons.items() %}<option value="{{ k }}" {{ 'selected' if r.raison == k }}>{{ v }}</option>{% endfor %}</select></form>{% endif %}</td>
     <td>{% if r.statut == 'signe' %}<form method="post" action="/rendez-vous/{{ r.id }}" style="margin:0;display:flex;gap:4px"><input name="montant" inputmode="decimal" value="{{ '%.0f'|format(r.montant) if r.montant else '' }}" placeholder="€ TTC" style="width:80px;{% if not r.montant %}border:2px solid var(--warn){% endif %}"><button class="btn" style="padding:4px 8px">OK</button></form>{% else %}<span class="muted">—</span>{% endif %}</td></tr>
   {% endfor %}
 </table>

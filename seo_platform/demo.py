@@ -566,6 +566,101 @@ def _authority_plan():
     }
 
 
+def _conversion_report():
+    from .agents import schemas as s
+
+    return s.ConversionReport(
+        synthese="Les visites arrivent mais cliquent peu sur « Réserver » : le bouton n'est vu que par une petite "
+                  "part des visiteurs mobiles de la page d'accueil. Priorité : la promesse et le bouton du premier écran.",
+        diagnostics=[s.PageDiagnosis(url=SITE, resume="Promesse claire, mais le bouton arrive après 2 écrans sur mobile.",
+                                     controles=[
+            s.PageCheck(point="promesse_premier_ecran", etat="ok",
+                        constat="« Agence SEO 100 % spécialisée pour les cabinets d'avocats » visible sans défiler."),
+            s.PageCheck(point="bouton_visible", etat="faible",
+                        constat="Défilement moyen mobile 38 % (Clarity) : le bouton placé à 55 % de la page est peu vu."),
+            s.PageCheck(point="preuves", etat="faible", constat="L'étude de cas n'est citée qu'en bas de page."),
+            s.PageCheck(point="comportement_clarity", etat="faible",
+                        constat="4,2 % de clics de rage sur mobile, contre 0,8 % sur ordinateur.")])],
+        apres_clic=["2 rendez-vous non honorés sur 6 en 90 jours : un rappel SMS la veille dans cal.com aiderait."],
+        reponses_objections=["« Prix » revient 2 fois : afficher le principe de la garantie de non-facturation près "
+                             "du bouton, avec un lien vers ses conditions."],
+        tests=[s.ConversionTest(
+            url=SITE + "contact", titre="Réponse à l'objection annuaires",
+            emplacement="Page Contact, premier paragraphe sous le H1",
+            texte_actuel="Les annuaires restent utiles mais ne suffisent pas.",
+            texte_nouveau="Les annuaires restent utiles mais ne suffisent pas : l'analyse offerte vous montre, en "
+                          "30 minutes, ce qui manque à votre cabinet pour être trouvé.",
+            hypothese="Objection « déjà dans les annuaires » notée 2 fois ; la page en parle sans proposer la suite.",
+            indicateur="clic_reserver", effet_attendu="+20 % de clics « Réserver » sur la page", minutes=10,
+            impact=4, confiance=3),
+            s.ConversionTest(
+            url=SITE, titre="Urgence sur le bouton", emplacement="Accueil, bouton principal",
+            texte_actuel="", texte_nouveau="Dernière chance : réservez aujourd'hui seulement !",
+            hypothese="Créer de l'urgence.", indicateur="clic_reserver", effet_attendu="+30 %", minutes=5,
+            impact=5, confiance=1)],
+        sessions_a_regarder=["Clarity > Enregistrements : URL contient « / », appareil Mobile, filtre « Clics de rage » "
+                             "(5 sessions) : voir sur quoi les visiteurs tapent sans résultat."])
+
+
+class FakeGA4:
+    """GA4 de démonstration : visites et clics « Réserver » par page d'entrée."""
+
+    def __init__(self, boost_after: date | None = None):
+        self.boost_after = boost_after
+
+    def summary(self, today):
+        return {"periode": "28 derniers jours", "sessions_par_canal": {"Organic Search": 420}}
+
+    def funnel(self, start, end):
+        up = self.boost_after is not None and start >= self.boost_after
+        return {"/": {"sessions": 380, "sessions_google": 210, "reserver_analyse": 4, "contact_whatsapp": 1,
+                      "appel_telephone": 0},
+                "/contact": {"sessions": 600, "sessions_google": 40, "reserver_analyse": 30 if up else 12,
+                             "contact_whatsapp": 0, "appel_telephone": 1},
+                "/blog/referencement-avocat": {"sessions": 260, "sessions_google": 250, "reserver_analyse": 1,
+                                               "contact_whatsapp": 0, "appel_telephone": 0}}
+
+
+class FakeClarity:
+    """Clarity de démonstration : 24 h de comportement par page et appareil."""
+
+    def __init__(self):
+        self.calls = 0
+
+    def insights(self, dims=("URL", "Device"), days=1):
+        from .sources.clarity import parse
+
+        self.calls += 1
+        def info(url, dev, **kv):
+            return {"URL": SITE + url, dims[1]: dev, **kv}
+        second = ("Mobile", "PC") if dims[1] == "Device" else ("Organic Search", "Direct")
+        data = [
+            {"metricName": "Traffic", "information": [
+                info("", second[0], totalSessionCount="40"), info("", second[1], totalSessionCount="15"),
+                info("contact", second[0], totalSessionCount="12")]},
+            {"metricName": "Scroll Depth", "information": [
+                info("", second[0], averageScrollDepth=38.0), info("", second[1], averageScrollDepth=61.0),
+                info("contact", second[0], averageScrollDepth=72.0)]},
+            {"metricName": "Rage Click Count", "information": [
+                info("", second[0], sessionsCount="2", sessionsWithMetricPercentage=4.2),
+                info("", second[1], sessionsCount="0", sessionsWithMetricPercentage=0.8)]},
+            {"metricName": "Quickback Click", "information": [
+                info("", second[0], sessionsCount="5", sessionsWithMetricPercentage=11.0)]},
+        ]
+        return parse(data, tuple(dims))
+
+
+class FakeCalCom:
+    def bookings(self, since):
+        return []
+
+    def event_types(self):
+        return [{"titre": "Analyse offerte", "slug": "analyse", "duree_min": 30, "delai_min_minutes": 120,
+                 "questions": [{"nom": "Nom", "obligatoire": True}, {"nom": "E-mail", "obligatoire": True},
+                               {"nom": "Site du cabinet", "obligatoire": True},
+                               {"nom": "Matière", "obligatoire": True}, {"nom": "Message", "obligatoire": False}]}]
+
+
 def _compliance():
     return s.ComplianceReport(
         verdict="a_corriger",
@@ -685,6 +780,7 @@ CANNED = {
         alerte=s.AlerteConcurrent(titre="Ourama devant nous sur « référencement avocat »",
                                   pourquoi="Requête qui rapporte : il passe 3e, nous restons absents du top 10.",
                                   concurrent="Ourama")),
+    s.ConversionReport: lambda: _conversion_report(),
     s.VisualReview: lambda: s.VisualReview(
         verdict="a_corriger", premier_ecran="Titre et chapô visibles, la réponse commence sous la bannière cookies.",
         encadre_visible=True, problemes=[s.VisualIssue(

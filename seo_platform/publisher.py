@@ -37,6 +37,9 @@ def apply(db: Database, settings: Settings, proposal: dict, webflow: Webflow | N
         return msg
     if kind == "owner_action":
         return "Action ajoutée à ta liste : clique sur « C'est fait » quand tu l'as réalisée."
+    if kind == "conversion_test":
+        return ("Test ajouté à « Tes actions en cours » : fais le changement dans Webflow, publie, puis clique "
+                "« C'est fait ». La mesure avant / après part de ce jour-là (résultat à J+28).")
     if kind in ("tech_fix", "schema_markup", "internal_links"):
         return ("Ajouté à « Tes actions en cours » : fais-le dans Webflow, publie le site, puis clique « C'est fait ». "
                 "Le contrôle technique du lendemain vérifie que c'est bien corrigé.")
