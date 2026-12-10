@@ -65,22 +65,74 @@ def is_due(db, today: date) -> bool:
     return not last or date.fromisoformat(last) <= today - timedelta(days=7)
 
 
-# ---- A. Liens entrants --------------------------------------------------------------------------
+# ---- A. Liens entrants ----
+
+GSC_LINKS_KEY = "gsc_links_import"
+DOMAIN = re.compile(r"^(?:https?://)?(?:www\.)?([a-z0-9-]+(?:\.[a-z0-9-]+)+)/?$", re.I)
+
+
+def import_gsc_links(db, content: bytes, today: str) -> int:
+    """Export « Liens > Principaux sites d'origine des liens » de la Search Console (CSV, ou zip qui en contient).
+
+    Colonnes tolérées : la première qui ressemble à un domaine, la suivante numérique = nombre de pages."""
+    import csv
+    import io
+    import zipfile
+
+    texts = []
+    if content[:2] == b"PK":
+        with zipfile.ZipFile(io.BytesIO(content)) as z:
+            texts = [z.read(n).decode("utf-8-sig", "replace") for n in z.namelist() if n.lower().endswith(".csv")]
+    else:
+        texts = [content.decode("utf-8-sig", "replace")]
+    found: dict[str, int] = {}
+    for text in texts:
+        sample = text[:2000]
+        delim = ";" if sample.count(";") > sample.count(",") else ("\t" if "\t" in sample else ",")
+        for row in csv.reader(io.StringIO(text), delimiter=delim):
+            cells = [c.strip() for c in row]
+            dom = next((m.group(1).lower() for c in cells if (m := DOMAIN.match(c))), None)
+            if not dom or OUR in dom:
+                continue
+            n = next((int(c.replace(" ", "").replace("\u202f", "")) for c in cells
+                      if c.replace(" ", "").replace("\u202f", "").isdigit()), 1)
+            found[dom] = max(found.get(dom, 0), n)
+    if found:
+        db.set_kv(GSC_LINKS_KEY, json.dumps({"jour": today, "domaines": found}, ensure_ascii=False))
+    return len(found)
+
+
+def gsc_links(db) -> dict:
+    return json.loads(db.get_kv(GSC_LINKS_KEY) or "{}")
 
 def links(ctx: Context, previous: dict) -> dict:
+    """Domaines qui nous font un lien : Bing (API) + dernier export Search Console déposé par Damien."""
+    now: dict[str, list] = {}
+    bing_set: set[str] = set()
+    sources = []
+    err = None
     bing = getattr(ctx, "bing", None)
-    if bing is None or not hasattr(bing, "linking_domains"):
-        return {"disponible": False}
-    try:
-        now = bing.linking_domains()
-    except Exception as exc:  # noqa: BLE001
-        ctx.log(f"Autorité : liens Bing indisponibles ({exc})")
-        return {"disponible": False, "erreur": str(exc)[:200]}
+    if bing is not None and hasattr(bing, "linking_domains"):
+        try:
+            now = dict(bing.linking_domains())
+            bing_set = set(now)
+            sources.append("Bing")
+        except Exception as exc:  # noqa: BLE001
+            ctx.log(f"Autorité : liens Bing indisponibles ({exc})")
+            err = str(exc)[:200]
+    g = gsc_links(ctx.db)
+    if g.get("domaines"):
+        sources.append(f"Search Console (export du {g['jour']})")
+        for d, n in g["domaines"].items():
+            now.setdefault(d, [{"source": f"https://{d}/", "cible": "", "ancre": f"{n} page(s) selon Google"}])
+    if not sources:
+        return {"disponible": False} | ({"erreur": err} if err else {})
     before = set((previous.get("liens") or {}).get("domaines", []))
     doms = sorted(now)
-    return {"disponible": True, "domaines": doms, "nombre": len(doms),
+    return {"disponible": True, "sources": sources, "domaines": doms, "nombre": len(doms),
             "gagnes": sorted(set(doms) - before) if before else [],
             "perdus": sorted(before - set(doms)) if before else [],
+            "vus_par_google_seulement": sorted(set(g.get("domaines", {})) - bing_set) if bing_set else [],
             "detail": {d: now[d][:3] for d in doms[:60]}}
 
 
@@ -153,7 +205,11 @@ def _investigate(ctx: Context, cands: list[dict], link_data: dict, monthly: bool
             {"profil": {k: profile.get(k) for k in ("panier", "conversions")},
              "rendez_vous": leads.summary(ctx.db, ctx.today), "positions": comp.get("positions", [])[:5]},
             ensure_ascii=False)[:5000]
+        + "\n\n## Ce qui a marché ou pas avec Damien (résultats des contacts, refus de ses cartes)\n"
+        + json.dumps(track_record(ctx.db), ensure_ascii=False)[:5000]
         + "\n\n## Méthode\n"
+        "0. Tiens compte de ce qui précède : privilégie les types de sites et les angles qui ont obtenu des "
+        "mentions, évite ceux qui ne répondent jamais ou que Damien refuse.\n"
         "1. Avec la recherche web, cherche les pages qui parlent de SEO Scale, seo-avocat.fr ou Damien Gendron sans "
         "faire de lien (mentions sans lien), et les médias, podcasts ou événements du monde des avocats qui ont "
         f"invité ou cité ces concurrents : {names}. Ce sont des cibles prouvées.\n"
@@ -218,13 +274,14 @@ def mark_sent(db, pid: int, today: str) -> bool:
     return True
 
 
-def set_result(db, pid: int, result: str, url: str = "") -> bool:
+def set_result(db, pid: int, result: str, url: str = "", comment: str = "") -> bool:
     if result not in ("obtenu", "refus", "sans_reponse"):
         return False
     p = db.get_proposal(pid)
     if not p or p["kind"] != KIND:
         return False
-    db.update_payload(pid, p["payload"] | {"resultat": result, "url_obtenue": url.strip()})
+    db.update_payload(pid, p["payload"] | {"resultat": result, "url_obtenue": url.strip(),
+                                           "commentaire_resultat": comment.strip()[:300]})
     d = p["payload"].get("domaine")
     if d:
         reg = register(db)
@@ -257,6 +314,49 @@ def _check_links(ctx: Context, link_data: dict) -> list[str]:
             set_result(ctx.db, r["proposition"], "obtenu", src)
             done.append(f"Lien obtenu : {d}")
     return done
+
+
+# ---- Apprendre de ses résultats ----------------------------------------------------------------
+
+NO_ANSWER_DAYS = 30
+
+
+def close_silent(db, today: date) -> list[str]:
+    """Sans réponse 30 jours après l'envoi (relance comprise) : noté « sans réponse » pour que l'agent apprenne."""
+    done = []
+    for p in db.list_proposals(status=APPLIED, kind=KIND, limit=200):
+        d = p["payload"]
+        if d.get("resultat") or d.get("type") == "avis_client" or not p.get("applied_at"):
+            continue
+        if (today - date.fromisoformat(p["applied_at"][:10])).days >= NO_ANSWER_DAYS:
+            set_result(db, p["id"], "sans_reponse")
+            done.append(p["title"])
+    return done
+
+
+def track_record(db) -> dict:
+    """Ce qui marche avec Damien : taux d'obtention par type de site, derniers résultats avec leur angle."""
+    by_type: dict[str, dict] = {}
+    last = []
+    for p in db.list_proposals(status=APPLIED, kind=KIND, limit=300):
+        d = p["payload"]
+        if d.get("type") == "avis_client":
+            continue
+        t = by_type.setdefault(d.get("type") or "autre", {"envoyes": 0, "obtenus": 0, "refus": 0, "sans_reponse": 0})
+        t["envoyes"] += 1
+        if d.get("resultat") == "obtenu":
+            t["obtenus"] += 1
+        elif d.get("resultat") in ("refus", "sans_reponse"):
+            t[d["resultat"]] += 1
+        if d.get("resultat"):
+            last.append({"domaine": d.get("domaine"), "type": d.get("type"), "angle": (d.get("angle") or "")[:160],
+                         "resultat": d["resultat"], "commentaire": d.get("commentaire_resultat", "")})
+    for t in by_type.values():
+        closed = t["obtenus"] + t["refus"] + t["sans_reponse"]
+        t["taux_obtention"] = round(t["obtenus"] / closed, 2) if closed else None
+    rejected = [{"titre": p["title"], "pourquoi_refuse_par_damien": (p.get("feedback") or "")[:200]}
+                for p in db.list_proposals(status="rejected", kind=KIND, limit=10)]
+    return {"par_type": by_type, "derniers_resultats": last[:12], "refuses_par_damien": rejected}
 
 
 # ---- F. Mesure -----------------------------------------------------------------------------------
@@ -292,6 +392,7 @@ def run(ctx: Context, force: bool = False) -> list[str]:
     previous = latest(ctx.db)
     link_data = links(ctx, previous)
     done = _check_links(ctx, link_data) if link_data.get("disponible") else []
+    done += [f"Sans réponse après {NO_ANSWER_DAYS} jours : {t}" for t in close_silent(ctx.db, ctx.today)]
     cands = candidates(ctx, set(link_data.get("domaines", [])))
     monthly = (previous.get("dernier_contenu_aimant") or "") < (ctx.today - timedelta(days=28)).isoformat()
     plan = _investigate(ctx, cands, link_data, monthly).model_dump()

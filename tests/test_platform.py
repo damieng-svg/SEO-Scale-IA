@@ -1402,6 +1402,45 @@ def test_authority_agent(env):
     assert "Registre des contacts" in page and "Baromètre" in page and "à créer" in page
     assert "Village de la Justice" in client.get(f"/p/{vj['id']}", auth=("damien", "pw")).text
 
+    # apprend de ses résultats : bilan par type, sans réponse automatique à J+30, relu par l'enquête
+    db.decide(other["id"], "approve")
+    db.update_payload(other["id"], {k: v for k, v in db.get_proposal(other["id"])["payload"].items()
+                                    if k != "resultat"})
+    authority.mark_sent(db, other["id"], ctx.today.isoformat())
+    db._conn.execute("UPDATE proposals SET applied_at = ? WHERE id = ?",
+                     ((ctx.today - timedelta(days=31)).isoformat(), other["id"]))
+    db._conn.commit()
+    assert authority.close_silent(db, ctx.today) == [other["title"]]
+    rec = authority.track_record(db)
+    assert sum(v["envoyes"] for v in rec["par_type"].values()) == 2
+    assert sum(v["obtenus"] for v in rec["par_type"].values()) == 1
+    assert {r["resultat"] for r in rec["derniers_resultats"]} == {"obtenu", "sans_reponse"}
+    ctx3 = factory()
+    ctx3.today = ctx.today + timedelta(days=14)
+    authority.run(ctx3)
+    prompt = [pr for n, pr in llm.calls if n == "run_agent:rendre_plan_autorite"][-1]
+    assert "Ce qui a marché ou pas avec Damien" in prompt and "sans_reponse" in prompt
+
+    # export « Liens » de la Search Console (CSV ou zip) : fusionné avec Bing
+    import io
+    import zipfile
+
+    csv_fr = "Site;Pages sources\nhttps://www.droit-et-web.fr/;12\nannuaire-a.fr;3\nseo-avocat.fr;40\nnimporte quoi;x\n"
+    assert authority.import_gsc_links(db, csv_fr.encode(), ctx.today.isoformat()) == 2
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("Principaux sites.csv", "Site,Pages\ndroit-et-web.fr,12\nblog-juridique.fr,1\n")
+    r = client.post("/autorite/liens", files={"fichier": ("liens.zip", buf.getvalue(), "application/zip")},
+                    auth=("damien", "pw"), follow_redirects=False)
+    assert r.headers["location"] == "/autorite?import=2"
+    ctx3.bing = FakeBing(["annuaire-a.fr"])
+    lk = authority.links(ctx3, {})
+    assert lk["nombre"] == 3 and lk["vus_par_google_seulement"] == ["blog-juridique.fr", "droit-et-web.fr"]
+    ctx3.bing = None
+    assert authority.links(ctx3, {})["sources"][0].startswith("Search Console")
+    page = client.get("/autorite?import=2", auth=("damien", "pw")).text
+    assert "Ce qui marche avec toi" in page and "2 site(s) lu(s)" in page
+
 
 def test_conversion_agent(env):
     from datetime import timedelta

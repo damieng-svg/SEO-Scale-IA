@@ -2,13 +2,13 @@
 {% block title %}Autorité · SEO Scale IA{% endblock %}
 {% block content %}
 <h1>Autorité</h1>
-<p class="muted">Faire citer SEO Scale là où Google et les IA vont chercher leurs sources. Sans achat ni échange de liens : chaque message est préparé par l'agent et envoyé par toi.{% if not bing %} <strong>Bing Webmaster non connecté : liens entrants indisponibles.</strong>{% endif %}</p>
+<p class="muted">Faire citer SEO Scale là où Google et les IA vont chercher leurs sources. Sans achat ni échange de liens : chaque message est préparé par l'agent et envoyé par toi.{% if not bing %} <strong>Bing Webmaster non connecté : seuls les liens de ton export Search Console sont suivis.</strong>{% endif %}</p>
 {% if not a.jour %}
 <div class="card">Premier relevé au prochain passage des agents.</div>
 {% else %}
 {% set k = a.kpis or {} %}
 <div class="kpis" style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px">
-  <div class="card"><div class="muted">Sites qui te citent (Bing)</div><div style="font-size:28px;font-weight:600">{{ k.sites_qui_te_citent if k.sites_qui_te_citent is not none else '—' }}</div>{% if a.liens.gagnes or a.liens.perdus %}<div class="muted">+{{ a.liens.gagnes|length }} / −{{ a.liens.perdus|length }} cette semaine</div>{% endif %}</div>
+  <div class="card"><div class="muted">Sites qui te font un lien</div><div style="font-size:28px;font-weight:600">{{ k.sites_qui_te_citent if k.sites_qui_te_citent is not none else '—' }}</div>{% if a.liens.gagnes or a.liens.perdus %}<div class="muted">+{{ a.liens.gagnes|length }} / −{{ a.liens.perdus|length }} cette semaine</div>{% endif %}</div>
   <div class="card"><div class="muted">Recherches de ta marque (28 j)</div><div style="font-size:28px;font-weight:600">{{ k.recherches_de_marque.impressions_28j if k.recherches_de_marque else '—' }}</div><div class="muted">impressions « seo scale »</div></div>
   <div class="card"><div class="muted">Part de voix dans les IA</div><div style="font-size:28px;font-weight:600">{{ (k.part_de_voix_ia ~ ' %') if k.part_de_voix_ia is not none else '—' }}</div></div>
   <div class="card"><div class="muted">Contacts</div><div style="font-size:28px;font-weight:600">{{ contacts.obtenus }}</div><div class="muted">obtenu(s) · {{ contacts.envoyes }} en attente de réponse</div></div>
@@ -31,12 +31,27 @@
 <div class="card"><strong>{{ c.titre }}</strong><p style="margin:6px 0">{{ c.pourquoi }}</p><p class="muted" style="margin:0">Données : {{ c.donnees }} · transmise au SEO Director, qui peut la confier au Content Strategist.</p></div>
 {% endif %}
 
+{% set bt = bilan.par_type %}
+{% if bt %}
+<h2>Ce qui marche avec toi</h2>
+<div class="card"><table><tr><th>Type de site</th><th>Envoyés</th><th>Obtenus</th><th>Refus</th><th>Sans réponse</th><th>Taux d'obtention</th></tr>
+{% for t, v in bt.items() %}<tr><td>{{ {'media_juridique': 'média juridique', 'ordre_incubateur': 'ordre ou incubateur', 'podcast': 'podcast', 'annuaire_qualite': 'annuaire de qualité', 'partenaire': 'partenaire', 'mention_sans_lien': 'mention sans lien', 'autre': 'autre'}.get(t, t) }}</td><td>{{ v.envoyes }}</td><td>{{ v.obtenus }}</td><td>{{ v.refus }}</td><td>{{ v.sans_reponse }}</td><td>{{ ('%.0f %%'|format(v.taux_obtention*100)) if v.taux_obtention is not none else '—' }}</td></tr>{% endfor %}</table>
+<p class="muted" style="margin-bottom:0">L'agent relit ce bilan, tes commentaires de résultat et tes refus avant de choisir les cibles de la semaine. Sans réponse 30 jours après l'envoi, le contact est noté « sans réponse » tout seul.</p></div>
+{% endif %}
+
+<h2>Liens vus par Google (export mensuel, 2 minutes)</h2>
+<form method="post" action="/autorite/liens" enctype="multipart/form-data" class="card">
+  {% if imported is not none %}<p style="margin-top:0"><span class="badge conforme">importé</span> {{ imported }} site(s) lu(s) dans ton fichier.</p>{% endif %}
+  <p style="margin-top:0">Search Console › Liens › « Principaux sites d'origine des liens » › Plus › Exporter (CSV). Dépose le fichier ici une fois par mois : Google voit plus de liens que Bing.{% if gsc_links.jour %} <span class="muted">Dernier import : {{ gsc_links.jour }}, {{ gsc_links.domaines|length }} sites.</span>{% endif %}</p>
+  <input type="file" name="fichier" accept=".csv,.zip" required> <button class="btn">Importer</button>
+</form>
+
 <h2>Registre des contacts</h2>
 <div class="card">{% if registre %}<table><tr><th>Site</th><th>Contacté le</th><th>Statut</th></tr>{% for d, r in registre %}<tr><td>{% if r.proposition %}<a href="/p/{{ r.proposition }}">{{ d }}</a>{% else %}{{ d }}{% endif %}</td><td>{{ r.contacte_le or '—' }}</td><td><span class="badge {{ 'conforme' if r.statut == 'obtenu' else '' }}">{{ {'envoye': 'envoyé', 'obtenu': 'obtenu', 'refus': 'refus', 'sans_reponse': 'sans réponse'}.get(r.statut, r.statut) }}</span>{% if r.url %} · <a href="{{ r.url }}" target="_blank" rel="noopener">voir</a>{% endif %}</td></tr>{% endfor %}</table>
 <p class="muted" style="margin-bottom:0">Un site contacté n'est pas recontacté avant 6 mois.</p>{% else %}<p class="muted" style="margin:0">Aucun contact pour l'instant.</p>{% endif %}</div>
 
 {% if a.liens.disponible %}
-<h2>Tes liens entrants (vus par Bing)</h2>
+<h2>Tes liens entrants ({{ a.liens.sources|join(" + ") if a.liens.sources else "Bing" }})</h2>
 <div class="card">
   {% if a.liens.gagnes %}<p><strong>Gagnés :</strong> {{ a.liens.gagnes|join(', ') }}</p>{% endif %}
   {% if a.liens.perdus %}<p><strong>Perdus :</strong> {{ a.liens.perdus|join(', ') }}</p>{% endif %}

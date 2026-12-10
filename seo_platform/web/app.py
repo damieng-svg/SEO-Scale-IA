@@ -6,7 +6,7 @@ from datetime import date, datetime, timedelta, timezone
 import threading
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, Form, Header, HTTPException, Request, status
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile, status
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.templating import Jinja2Templates
@@ -339,8 +339,9 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
         })
 
     @app.post("/p/{pid}/resultat")
-    def outreach_result(pid: int, resultat: str = Form(...), url: str = Form(""), user: str = Depends(auth)):
-        if not authority.set_result(db, pid, resultat, url):
+    def outreach_result(pid: int, resultat: str = Form(...), url: str = Form(""), commentaire: str = Form(""),
+                        user: str = Depends(auth)):
+        if not authority.set_result(db, pid, resultat, url, commentaire):
             raise HTTPException(400)
         return RedirectResponse(f"/p/{pid}", status_code=303)
 
@@ -349,7 +350,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
         reg = authority.register(db)
         return TEMPLATES.TemplateResponse(request, "autorite.html", {
             "a": authority.latest(db), "relances": authority.follow_ups(db, date.today()),
-            "contacts": authority.contacts(db),
+            "contacts": authority.contacts(db), "bilan": authority.track_record(db),
+            "gsc_links": authority.gsc_links(db), "imported": request.query_params.get("import"),
             "registre": sorted(reg.items(), key=lambda x: x[1].get("contacte_le", ""), reverse=True),
             "bing": bool(settings.bing_api_key)})
 
@@ -364,6 +366,11 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
             "clarity_url": (f"https://clarity.microsoft.com/projects/view/{settings.clarity_project_id}/impressions"
                             if settings.clarity_project_id else "https://clarity.microsoft.com/projects"),
             "jours_clarity": len(conversion.clarity_days(db))})
+
+    @app.post("/autorite/liens")
+    async def import_links(fichier: UploadFile = File(...), user: str = Depends(auth)):
+        n = authority.import_gsc_links(db, await fichier.read(), date.today().isoformat())
+        return RedirectResponse(f"/autorite?import={n}", status_code=303)
 
     @app.get("/concurrents", response_class=HTMLResponse)
     def competitors_page(request: Request, user: str = Depends(auth)):

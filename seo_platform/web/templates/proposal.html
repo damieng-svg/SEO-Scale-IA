@@ -224,7 +224,8 @@
   {% if d.resultat %}<p><strong>Résultat :</strong> <span class="badge {{ 'conforme' if d.resultat == 'obtenu' else '' }}">{{ {'obtenu': 'obtenu', 'refus': 'refus', 'sans_reponse': 'sans réponse'}[d.resultat] }}</span>{% if d.url_obtenue %} · <a href="{{ d.url_obtenue }}" target="_blank" rel="noopener">voir</a>{% endif %}</p>
   {% else %}<form method="post" action="/p/{{ p.id }}/resultat" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
     <select name="resultat"><option value="obtenu">Obtenu</option><option value="refus">Refus</option><option value="sans_reponse">Sans réponse</option></select>
-    <input name="url" placeholder="Adresse de la page obtenue (facultatif)" style="flex:1"><button class="btn">Noter le résultat</button></form>{% endif %}
+    <input name="url" placeholder="Adresse de la page obtenue (facultatif)" style="flex:1">
+    <input name="commentaire" placeholder="Ce qu'ils ont répondu (facultatif, l'agent apprend)" style="flex:1"><button class="btn">Noter le résultat</button></form>{% endif %}
   {% endif %}
 </div>
 
