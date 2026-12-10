@@ -874,3 +874,79 @@ def test_brief_checks_serp_questions_legal_and_summary(env, monkeypatch):
     content_writer._write(ctx, p["payload"])
     prompt = [pr for name, pr in llm.calls if name == "ArticleDraft"][-1]
     assert "Trois mois chez Maître Cama." in prompt and "a_garder" in prompt
+
+
+RSS = """<?xml version="1.0" encoding="UTF-8"?><rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/">
+<channel><title>Google Search Central Blog</title>
+<item><title>How to be heard within the AI search conversation</title>
+<link>https://developers.google.com/search/blog/2026/12/the-ai-search-conversation</link>
+<pubDate>Tue, 01 Dec 2026 10:00:00 +0000</pubDate>
+<content:encoded>&lt;p&gt;Create content that shows unique expertise or experience, use high-quality images…&lt;/p&gt;</content:encoded></item>
+<item><title>Moving to a CDN without overwhelming your origin</title>
+<link>https://developers.google.com/search/blog/2026/11/cdn</link>
+<pubDate>Wed, 11 Nov 2026 10:00:00 +0000</pubDate><description>Infrastructure tips.</description></item>
+</channel></rss>"""
+ATOM = """<?xml version="1.0" encoding="UTF-8"?><feed xmlns="http://www.w3.org/2005/Atom">
+<entry><title>Released the December 2026 core update</title><updated>2026-12-03T15:00:00+00:00</updated>
+<link href="https://status.search.google.com/incidents/abc"/><content type="html">Rolling out.</content></entry>
+<entry><title>Crawling issue</title><updated>2026-11-01T15:00:00+00:00</updated></entry>
+</feed>"""
+
+
+def test_google_rules_checks_review_and_watch(env):
+    from seo_platform import google_rules, google_watch
+    from seo_platform.agents import content_strategist, content_writer
+    from seo_platform.agents.schemas import ContentBrief
+    from seo_platform.demo import _article, _brief
+
+    settings, db, llm, factory = env
+    ctx = factory()
+    # Règles Google vérifiées par le code
+    bad = ContentBrief.model_validate(_brief(880) | {
+        "title": "Meilleur référencement avocat : référencement garanti", "h1": "", "auteur": "", "apport_original": [],
+        "medias": [], "liens_sortants": [{"url": SITE, "ancre": "cliquez ici"}], "changements_significatifs": [],
+        "critere_succes_j28": "Position 10 à J+28."})
+    codes = {p["code"] for p in content_strategist.check_brief(ctx, bad)}
+    assert {"google:titre-exageration", "google:titre-bourrage", "google:titre-h1", "google:eeat-qui",
+            "google:utile-original", "google:medias", "google:liens-ancres", "google:fraicheur-dates",
+            "google:mesure-business"} <= codes
+    # page porte d'entrée : deux pages matière au plan quasi identique
+    m1 = ContentBrief.model_validate(_brief(40) | {"type": "page_matiere", "url_existante": "",
+                                                   "mot_cle_principal": "seo avocat droit de la famille"})
+    db.add_proposal(agent="content_strategist", kind="content_brief", run_id=None, dedup_key="brief:m1",
+                    title="m1", summary="", payload=m1.model_dump())
+    m2 = ContentBrief.model_validate(m1.model_dump() | {"mot_cle_principal": "seo avocat droit pénal"})
+    assert any(p["code"] == "google:spam-porte" and p["bloquant"] for p in content_strategist.check_brief(ctx, m2))
+
+    # Brief complet : revue Google, corrections, carte
+    pid = content_strategist._store(ctx, ContentBrief.model_validate(_brief(880)), key="brief:g1", summary="s")
+    p = db.get_proposal(pid)
+    cg = p["payload"]["controle_google"]
+    assert cg["regles_verifiees"] == len(google_rules.RULES) and cg["revue"]["criteres"]
+    fix_prompt = [pr for name, pr in llm.calls if name == "ContentBrief"][-1]
+    assert "utile-original" in fix_prompt  # la remarque du Relecteur Google part dans la correction
+    client = TestClient(create_app(settings, db, context_factory=factory))
+    assert "Contrôle des règles de Google" in client.get(f"/p/{pid}", auth=("damien", "pw")).text
+
+    # Article : contrôles sans IA + revue
+    art = _article()
+    alerts = content_writer.check_draft(art.model_copy(update={"corps_html": "<p>" + "seo avocat " * 50 + "</p>",
+                                                               "meta_title": "Le meilleur SEO avocat"}), "seo avocat")
+    assert any("spam-bourrage" in a for a in alerts) and any("titre-exageration" in a for a in alerts)
+
+    # Veille : core update daté, annonce lue, règle proposée puis ajoutée après validation
+    feeds = {google_watch.BLOG_FEED: RSS, google_watch.STATUS_FEED: ATOM}
+    ctx.google_feeds = feeds.__getitem__
+    done = google_watch.collect(ctx)
+    st = google_watch.latest(db)
+    assert st["mises_a_jour_classement"][0]["titre"] == "Released the December 2026 core update"
+    assert len(st["mises_a_jour_classement"]) == 1 and done
+    card = db.list_proposals(status="pending", kind="google_rules")[0]
+    assert google_watch.collect(ctx) == []  # une fois par semaine
+    client.post(f"/p/{card['id']}/decision", data={"verdict": "approve", "comment": ""}, auth=("damien", "pw"),
+                follow_redirects=False)
+    assert len(google_rules.all_rules(db)) == len(google_rules.RULES) + 1
+    assert "images originales" in google_rules.for_prompt(db)
+    page = client.get("/google", auth=("damien", "pw")).text
+    assert "December 2026 core update" in page and "images originales" in page and "source Google" in page
+    assert "core update" in str(google_watch.for_agents(db))

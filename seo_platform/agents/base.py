@@ -45,6 +45,7 @@ class Context:
     ga4: object | None = None       # Google Analytics 4
     pagespeed: object | None = None  # PageSpeed Insights (Core Web Vitals)
     dataforseo: object | None = None  # volumes de recherche (budget plafonné)
+    google_feeds: object | None = None  # lecture des flux de Google pour la veille (fonction url -> texte)
     run_id: int | None = None
     today: date = field(default_factory=date.today)
 

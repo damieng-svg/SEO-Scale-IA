@@ -11,7 +11,8 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.templating import Jinja2Templates
 
-from .. import ai_visibility, content_inventory, costs, extras, keywords, leads, publisher, tech_crawl
+from .. import (ai_visibility, content_inventory, costs, extras, google_rules, google_watch, keywords, leads,
+               publisher, tech_crawl)
 from ..agents import content_strategist, technical_seo
 from ..agents.base import add_report_feedback, load_prompt, report_feedback
 from ..config import Settings, load_settings
@@ -28,6 +29,7 @@ AGENTS = [
     ("content_strategist", "Content Strategist", "Mots-clés, cocons sémantiques et briefs de contenus."),
     ("content_writer", "Content Writer", "Rédige les articles à partir des briefs que tu valides."),
     ("legal_reviewer", "Legal Reviewer", "Contrôle chaque contenu au regard du RIN et des règles de publicité."),
+    ("google_reviewer", "Relecteur Google", "Relit chaque brief et chaque article avec les règles de Google, et suit leurs mises à jour."),
 ]
 
 # Fiche de poste de chaque agent : quand il travaille, ce qu'il lit, ce qu'il produit, ce que tu fais.
@@ -73,7 +75,8 @@ FICHES = {
                "pages classées, nos pages, les volumes de recherche (DataForSEO, plafonné), le registre des "
                "rendez-vous, les questions où les IA ne nous citent pas, le bilan des articles à J+28.",
         "produit": "Un brief complet : volume, ce que montre Google, angle, plan, longueur, sous-sujets, passages "
-                   "citables par les IA, preuves, appel à l'action, liens, title/meta, vigilance déontologique, critère J+28.",
+                   "citables par les IA, preuves, appel à l'action, liens, title/meta, vigilance déontologique, critère J+28, "
+                   "apport original, auteur, sources, visuels. Contrôlé règle par règle (règles Google) et corrigé avant envoi.",
         "toi": "Tu valides le sujet et l'angle. Le Content Writer rédige l'article le lendemain.",
         "limites": "Il ne repropose pas un mot-clé déjà en cours ou refusé depuis moins de 30 jours. Pas de page par "
                    "matière sans volume mesuré suffisant (10 recherches/mois). DataForSEO : 20 appels par mois au plus.",
@@ -84,6 +87,17 @@ FICHES = {
         "produit": "Un article complet (1 500 à 2 500 mots) avec meta, FAQ, sources et points à vérifier.",
         "toi": "Tu relis : valider, demander une correction (il réécrit selon ton commentaire) ou refuser.",
         "limites": "Le blog étant en pages statiques, tu colles le HTML validé dans Webflow.",
+    },
+    "google_reviewer": {
+        "quand": "Automatiquement sur chaque brief (avant qu'il t'arrive) et chaque article ; veille des annonces "
+                 "de Google une fois par semaine.",
+        "lit": "Le référentiel des règles de Google (page « Règles Google », chaque règle avec sa source officielle), "
+               "le brief ou l'article, le blog Google Search Central et le tableau d'état de la recherche Google.",
+        "produit": "Règle par règle : ok, à corriger ou non applicable, avec la correction. Sur un brief, les "
+                   "corrections sont faites automatiquement avant envoi. Une carte quand Google change une règle.",
+        "toi": "Tu valides les nouvelles règles issues des annonces de Google ; son avis est affiché sur chaque contenu.",
+        "limites": "Il juge la conformité aux règles publiées par Google, pas le classement (que personne ne garantit). "
+                   "3 annonces lues par semaine au plus.",
     },
     "legal_reviewer": {
         "quand": "Automatiquement, sur chaque title/meta et chaque article avant qu'il t'arrive.",
@@ -103,6 +117,7 @@ KIND_LABELS = {
     "internal_links": "Liens internes",
     "strategy_update": "Plan SEO",
     "owner_action": "Action pour toi",
+    "google_rules": "Règles Google",
 }
 STATUS_LABELS = {
     "pending": "À valider",
@@ -235,6 +250,15 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
             "serp_budget": keywords.serp_budget(db, settings, date.today()),
             "dfs": bool(settings.dataforseo_login and settings.dataforseo_password),
         })
+
+    @app.get("/google", response_class=HTMLResponse)
+    def google_page(request: Request, user: str = Depends(auth)):
+        rules = google_rules.all_rules(db)
+        families: dict[str, list] = {}
+        for r in rules:
+            families.setdefault(r["famille"], []).append(r)
+        return TEMPLATES.TemplateResponse(request, "google.html", {
+            "families": families, "n": len(rules), "watch": google_watch.latest(db)})
 
     @app.get("/technique", response_class=HTMLResponse)
     def technique(request: Request, user: str = Depends(auth)):

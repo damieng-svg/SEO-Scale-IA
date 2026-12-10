@@ -26,7 +26,18 @@ cabinet qui veut plus de dossiers grâce à Google et aux IA. But final : des an
   preuves peut être repris par ChatGPT, Gemini, Mistral ou Claude.
 
 ## Le brief
-- `serp`, `longueur_cible`, `sous_sujets_obligatoires` viennent de ce que tu as vu sur Google.
+- Les règles de Google listées à la fin de tes consignes sont toutes obligatoires : le brief est contrôlé
+  règle par règle (code + Relecteur Google) avant d'arriver à Damien.
+- `apport_original` : ce que nous seuls pouvons dire (expérience de Damien, cas client, méthode, donnée
+  propre). Si tu n'en trouves pas, le sujet ne vaut pas un contenu : dis-le dans `justification`.
+- `auteur` : Damien Gendron, fondateur de SEO Scale (sauf consigne contraire), avec ce qui le rend crédible
+  sur ce sujet précis. `h1` : le titre visible, cohérent avec le title sans le copier.
+- `sources` : textes officiels pour chaque fait (RIN, CNB, documentation Google). `medias` : au moins un
+  visuel utile (schéma, capture, photo réelle), avec texte alternatif et emplacement.
+- Mise à jour : `changements_significatifs` (sinon la date de la page ne change pas). `mention_ia` : une
+  phrase de transparence si un lecteur peut se demander comment le contenu a été produit.
+- `serp`, `sous_sujets_obligatoires` viennent de ce que tu as vu sur Google. `longueur_cible` n'est qu'un
+  ordre de grandeur observé : Google dit qu'il n'y a pas de longueur idéale, le sujet décide.
 - `passages_citables` : définitions courtes, chiffres sourcés, étapes numérotées que les IA peuvent citer.
 - `preuves` : uniquement ce qui existe (étude de cas Maître Cama, offre, garantie, exclusivité) ; pas de
   chiffre inventé.
@@ -35,7 +46,8 @@ cabinet qui veut plus de dossiers grâce à Google et aux IA. But final : des an
   existantes qui devront pointer vers ce contenu.
 - `vigilance_deontologie` : ce qui pourrait poser problème au regard des règles de communication des
   avocats (comparatifs, promesses, sollicitation).
-- `critere_succes_j28` : mesurable dans la Search Console ou GA4.
+- `critere_succes_j28` : mesurable dans la Search Console ou GA4, et toujours avec un résultat business
+  (clics « Réserver », rendez-vous), pas seulement des clics.
 - `en_bref` : la décision en 30 secondes pour Damien, 3 phrases : quoi, pourquoi maintenant (chiffre), ce
   que ça peut rapporter. C'est la seule chose qu'il lit s'il est pressé.
 - `questions_pour_damien` : 2 ou 3 questions que lui seul peut trancher (cas vécu, chiffre d'un client avec

@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Règles Google · SEO Scale IA{% endblock %}
+{% block content %}
+<h1>Règles de Google sur le contenu</h1>
+<p class="muted">{{ n }} règles tirées de la documentation officielle de Google (Search Central), chacune avec sa source.
+Le Content Strategist et le Content Writer les reçoivent dans leurs consignes. Chaque brief est contrôlé avant de
+t'arriver : <strong>code</strong> = vérifié automatiquement sans IA, <strong>revue</strong> = jugé règle par règle
+par le Relecteur Google, <strong>consigne</strong> = rappel aux agents. Une fois par semaine, la veille lit les annonces
+de Google : si une règle change, tu reçois une carte « Règles Google » à valider.</p>
+
+{% for fam, rules in families.items() %}
+<h2>{{ fam }}</h2>
+<div class="card"><table>
+{% for r in rules %}<tr>
+  <td style="width:70%">{{ r.regle }}{% if r.ajoutee_le %} <span class="badge">ajoutée le {{ r.ajoutee_le }}</span>{% endif %}</td>
+  <td class="muted" style="width:12%">{{ r.application.replace('+', ' + ') }}</td>
+  <td style="width:18%">{% if r.source %}<a href="{{ r.source }}" target="_blank" rel="noopener">source Google</a>{% endif %}</td>
+</tr>{% endfor %}
+</table></div>
+{% endfor %}
+
+<h2>Mises à jour de Google</h2>
+{% if watch.jour %}
+<p class="muted">Dernière veille le {{ watch.jour }}.</p>
+<div class="card">
+  <strong>Mises à jour du classement (tableau d'état de Google)</strong>
+  {% if watch.mises_a_jour_classement %}<table>{% for u in watch.mises_a_jour_classement %}<tr><td style="width:110px">{{ u.date }}</td><td>{% if u.lien %}<a href="{{ u.lien }}" target="_blank" rel="noopener">{{ u.titre }}</a>{% else %}{{ u.titre }}{% endif %}</td></tr>{% endfor %}</table>
+  {% else %}<p class="muted">Aucune lue.</p>{% endif %}
+</div>
+<div class="card">
+  <strong>Annonces du blog Google Search Central</strong>
+  <table>{% for b in watch.billets %}<tr><td style="width:110px">{{ b.date }}</td>
+    <td><a href="{{ b.lien }}" target="_blank" rel="noopener">{{ b.titre }}</a>{% if b.resume %}<br><span class="muted">{{ b.resume }}</span>{% endif %}</td>
+    <td style="width:170px">{% if b.proposition %}<a href="/p/{{ b.proposition }}">règles proposées</a>{% elif b.lu %}<span class="muted">{{ 'pertinent' if b.pertinent else 'sans effet sur nos contenus' }}</span>{% else %}<span class="muted">non lu</span>{% endif %}</td></tr>{% endfor %}</table>
+</div>
+{% else %}
+<div class="card">La première veille aura lieu au prochain passage des agents.</div>
+{% endif %}
+{% endblock %}

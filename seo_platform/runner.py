@@ -35,7 +35,9 @@ def _extra_sources(settings: Settings) -> dict:
     """Bing, cal.com et GA4 ne sont branchés que si leurs clés sont présentes (jamais dans les tests)."""
     from .sources.pagespeed import PageSpeed
 
-    out: dict = {"pagespeed": PageSpeed(settings.pagespeed_api_key)}
+    from .google_watch import _get
+
+    out: dict = {"pagespeed": PageSpeed(settings.pagespeed_api_key), "google_feeds": _get}
     if settings.dataforseo_login and settings.dataforseo_password:
         from .sources.dataforseo import DataForSEO
         out["dataforseo"] = DataForSEO(settings.dataforseo_login, settings.dataforseo_password)

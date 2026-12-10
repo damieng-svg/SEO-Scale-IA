@@ -8,7 +8,7 @@ import unicodedata
 
 from urllib.parse import urlparse
 
-from .. import content_inventory, keywords, leads, tech_crawl
+from .. import content_inventory, google_rules, keywords, leads, tech_crawl
 from ..analysis import Analysis, normalize
 from ..db import SUPERSEDED
 from .base import Context
@@ -106,11 +106,15 @@ def _investigate(ctx: Context, task: str, analysis: Analysis | None) -> ContentB
     finish = tool(FINISH, "Rends le brief complet.",
                   **{k: v for k, v in strict_schema(ContentBrief).items() if k in ("properties", "required")})
     out = ctx.llm.run_agent(
-        system=ctx.system_prompt(AGENT), prompt=prompt, tools=[SEARCH_CONSOLE, LIRE_PAGE, VOLUMES, SERP, finish],
+        system=_system(ctx), prompt=prompt, tools=[SEARCH_CONSOLE, LIRE_PAGE, VOLUMES, SERP, finish],
         handlers={"search_console": search_console_handler(ctx), "lire_page": lire_page_handler(ctx),
                   "volumes_recherche": _volumes_handler(ctx), "page_google": _serp_handler(ctx)},
         finish_tool=FINISH, max_turns=14, effort="high", web_search=True)
     return ContentBrief.model_validate(out)
+
+
+def _system(ctx: Context) -> str:
+    return ctx.system_prompt(AGENT) + "\n\n" + google_rules.for_prompt(ctx.db)
 
 
 def _label(brief: ContentBrief) -> str:
@@ -138,7 +142,7 @@ def _path(url: str) -> str:
 
 def _site_facts(ctx: Context) -> tuple[list[str], list[str], list[dict]]:
     """URLs existantes, pages qui vendent, inventaire (url + requête principale)."""
-    snap = json.loads(ctx.db.get_kv(tech_crawl.SNAPSHOT_KEY) or "null")
+    snap = _snapshot(ctx)
     if snap:
         urls = [u for u, _ in tech_crawl.ok_pages(snap["pages"])]
         money = snap.get("maillage", {}).get("pages_qui_vendent", [])
@@ -150,6 +154,61 @@ def _site_facts(ctx: Context) -> tuple[list[str], list[str], list[dict]]:
         money = []
     inv = (content_inventory.latest(ctx.db).get("inventaire") or {}).get("pages", [])
     return urls, money, inv
+
+
+def _snapshot(ctx: Context) -> dict | None:
+    return json.loads(ctx.db.get_kv(tech_crawl.SNAPSHOT_KEY) or "null")
+
+
+BUSINESS_WORDS = ("rendez-vous", "rdv", "reserv", "réserv", "analyse offerte", "contact", "conversion", "demande")
+
+
+def _google_checks(ctx: Context, brief: ContentBrief, add) -> None:
+    """Règles de Google vérifiables sans IA (voir google_rules.RULES, application « code »)."""
+    g = lambda rule, msg, **kw: add("google:" + rule, f"Règle Google « {rule} » : {msg}", **kw)  # noqa: E731
+    snap = _snapshot(ctx)
+    own = _path(brief.url_existante) if brief.url_existante else None
+    others = {u: pg for u, pg in (snap or {}).get("pages", {}).items() if _path(u) != own}
+    if any((pg.get("title") or "").strip().lower() == brief.title.strip().lower() for pg in others.values()):
+        g("titre-descriptif", "le title est identique à celui d'une autre page du site.")
+    if any((pg.get("meta") or "").strip().lower() == brief.meta_description.strip().lower() for pg in others.values()):
+        g("meta-unique", "la meta description est identique à celle d'une autre page.")
+    rep = google_rules.repeated_words(brief.title)
+    if rep:
+        g("titre-bourrage", f"mot(s) répété(s) dans le title : {', '.join(rep)}.")
+    exa = google_rules.exaggerations(brief.title + " " + brief.h1)
+    if exa:
+        g("titre-exageration", f"exagération dans le titre : {', '.join(exa)}.")
+    if not brief.h1.strip():
+        g("titre-h1", "pas de H1 prévu.")
+    elif not set(google_rules.words(brief.h1)) & set(google_rules.words(brief.title)):
+        g("titre-h1", "le H1 et le title ne parlent pas de la même chose (Google réécrirait le title).")
+    if not [x for x in brief.apport_original if x.strip()]:
+        g("utile-original", "aucun apport original : qu'apporte-t-on que les pages classées n'ont pas ?")
+    if not brief.auteur.strip():
+        g("eeat-qui", "aucun auteur identifié pour la signature et la bio.")
+    if not brief.sources:
+        g("eeat-sources", "aucune source citée pour les faits.")
+    if not brief.medias or any(not m.alt.strip() for m in brief.medias):
+        g("medias", "il faut au moins un visuel utile, chacun avec un texte alternatif.")
+    generic = [l.ancre for l in brief.liens_sortants if l.ancre.strip().lower() in google_rules.GENERIC_ANCHORS]
+    if generic:
+        g("liens-ancres", f"ancre(s) non descriptive(s) : {', '.join(generic)}.")
+    if len(brief.plan) < 3:
+        g("structure-lisible", "plan trop court pour des intertitres clairs.")
+    if brief.type == "mise_a_jour" and not brief.changements_significatifs:
+        g("fraicheur-dates", "mise à jour sans changement significatif listé : la date ne doit pas changer pour rien.")
+    if not any(w in brief.critere_succes_j28.lower() for w in BUSINESS_WORDS):
+        g("mesure-business", "le critère de succès doit inclure un résultat business (réservations, rendez-vous).")
+    if brief.type == "page_matiere":
+        mine = brief.plan + brief.sous_sujets_obligatoires
+        for p in ctx.db.list_proposals(status=["pending", "approved", "applied"], kind="content_brief", limit=100):
+            pl = p["payload"]
+            if pl.get("type") == "page_matiere" and pl.get("mot_cle_principal") != brief.mot_cle_principal and \
+                    google_rules.similarity(mine, pl.get("plan", []) + pl.get("sous_sujets_obligatoires", [])) >= 0.6:
+                g("spam-porte", f"plan trop proche de la page matière « {pl.get('mot_cle_principal')} » : "
+                                "ce serait une page porte d'entrée.", bloquant=True)
+                break
 
 
 def check_brief(ctx: Context, brief: ContentBrief) -> list[dict]:
@@ -185,6 +244,7 @@ def check_brief(ctx: Context, brief: ContentBrief) -> list[dict]:
         if owner:
             add("deja_couverte", f"« {brief.mot_cle_principal} » est déjà la requête principale de {owner['url']} : "
                                  "fais une mise à jour de cette page plutôt qu'un nouveau contenu.", bloquant=True)
+    _google_checks(ctx, brief, add)
     if not 1 <= len(brief.questions_pour_damien) <= 3:
         add("questions", "Il faut 2 ou 3 questions pour Damien (pas plus).")
     if brief.volume_mensuel < 0:
@@ -200,7 +260,7 @@ def _fix(ctx: Context, brief: ContentBrief, problems: list[dict]) -> ContentBrie
     prompt = ("Ton brief a échoué au contrôle automatique. Corrige uniquement ces points, garde tout le reste "
               "identique.\n\n" + "\n".join(f"- {p['message']}" for p in problems)
               + "\n\nBrief :\n" + json.dumps(brief.model_dump(), ensure_ascii=False))
-    return ctx.llm.structured(system=ctx.system_prompt(AGENT), prompt=prompt, schema=ContentBrief, effort="medium",
+    return ctx.llm.structured(system=_system(ctx), prompt=prompt, schema=ContentBrief, effort="medium",
                               max_tokens=16000)
 
 
@@ -217,8 +277,10 @@ def _store(ctx: Context, brief: ContentBrief, *, key: str, summary: str, mission
         ctx.log("Content Strategist : " + refused)
         return None
     problems = check_brief(ctx, brief)
-    if any(p["corrigeable"] for p in problems):
-        brief = _fix(ctx, brief, [p for p in problems if p["corrigeable"]])
+    revue = google_rules.review(ctx, "brief de contenu (avant rédaction)", brief.model_dump())
+    to_fix = [p for p in problems if p["corrigeable"]] + google_rules.to_fix(revue)
+    if to_fix:
+        brief = _fix(ctx, brief, to_fix)
         problems = check_brief(ctx, brief)
     blocking = [p for p in problems if p["bloquant"]]
     if blocking:
@@ -226,7 +288,11 @@ def _store(ctx: Context, brief: ContentBrief, *, key: str, summary: str, mission
                 + " ".join(p["message"] for p in blocking))
         return None
     compliance = _legal(ctx, brief)
-    payload = brief.model_dump() | {"alertes": [p["message"] for p in problems]} | (
+    remaining = {p["code"] for p in problems}
+    controle = {"regles_verifiees": len(google_rules.all_rules(ctx.db)),
+                "corrigees_automatiquement": [p["message"] for p in to_fix if p["code"] not in remaining],
+                "revue": revue}
+    payload = brief.model_dump() | {"alertes": [p["message"] for p in problems], "controle_google": controle} | (
         {"mission": mission} if mission else {})
     return ctx.db.add_proposal(
         agent=AGENT, kind="content_brief", run_id=ctx.run_id, dedup_key=key,

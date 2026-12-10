@@ -120,6 +120,13 @@ class LienSortant(BaseModel):
     ancre: str
 
 
+class Media(BaseModel):
+    type: Literal["image", "schema", "capture", "video"]
+    description: str = Field(description="Ce que montre le visuel et pourquoi il aide le lecteur")
+    alt: str = Field(description="Texte alternatif descriptif (pas une liste de mots-clés)")
+    emplacement: str = Field(description="Sous quel intertitre, près du texte qu'il illustre")
+
+
 class ContentBrief(BaseModel):
     """Brief v2 : bâti après enquête (Google, pages concurrentes, nos pages, volumes)."""
     type: Literal["nouvel_article", "mise_a_jour", "page_matiere"]
@@ -158,6 +165,18 @@ class ContentBrief(BaseModel):
                                             "toucher (vide pour un nouveau contenu)")
     a_ajouter: list[str] = Field(description="Mise à jour seulement : ce qui manque par rapport à Google et aux IA")
     a_retirer: list[str] = Field(description="Mise à jour seulement : passages datés, faux, hors sujet ou qui diluent")
+    h1: str = Field(description="Titre principal visible (H1), clair, cohérent avec le title sans le copier mot pour mot")
+    apport_original: list[str] = Field(
+        description="Ce que ce contenu apporte et qu'aucune page classée n'a : expérience vécue, donnée propre, "
+                    "méthode, avis d'expert (règle Google « non-commodity »)")
+    auteur: str = Field(description="Qui signe (nom, rôle) et ce qui le rend crédible sur ce sujet, pour la signature "
+                                    "et la bio ; jamais un profil inventé")
+    sources: list[str] = Field(description="Sources officielles à citer pour les faits (RIN, CNB, Google, décret…)")
+    medias: list[Media] = Field(description="Visuels utiles (au moins un), avec texte alternatif et emplacement")
+    changements_significatifs: list[str] = Field(
+        description="Mise à jour seulement : ce qui change vraiment et justifie une nouvelle date ; vide sinon")
+    mention_ia: str = Field(description="Phrase courte de transparence sur l'aide de l'IA si un lecteur peut se poser "
+                                        "la question, sinon vide")
 
 
 class ContentPlan(BaseModel):
@@ -181,6 +200,34 @@ class ArticleDraft(BaseModel):
     faq: list[FaqItem]
     sources: list[str] = Field(description="Textes ou sources officielles cités (RIN, décrets, CNB...)")
     points_a_verifier: list[str] = Field(description="Affirmations que Damien doit vérifier avant publication")
+    signature_auteur: str = Field(description="Signature et bio courte de l'auteur, exactes (celles du brief)")
+    images: list[Media] = Field(description="Visuels à produire et à placer, avec texte alternatif")
+
+
+# ---- Relecteur Google -----------------------------------------------------
+class GoogleCheck(BaseModel):
+    regle_id: str
+    statut: Literal["ok", "a_corriger", "non_applicable"]
+    constat: str = Field(description="Ce que tu observes dans le contenu, en une phrase")
+    correction: str = Field(description="Correction précise si à corriger, sinon vide")
+
+
+class GoogleReview(BaseModel):
+    verdict: Literal["conforme", "a_corriger"]
+    synthese: str
+    criteres: list[GoogleCheck]
+
+
+class NewRule(BaseModel):
+    regle: str = Field(description="Règle concrète et vérifiable sur un contenu, en une phrase")
+    famille: str
+    source: str = Field(description="URL de l'annonce Google")
+
+
+class GuidelineWatch(BaseModel):
+    pertinent: bool = Field(description="Vrai seulement si l'annonce change la façon de produire nos contenus")
+    resume: str
+    nouvelles_regles: list[NewRule]
 
 
 # ---- Legal Reviewer -----------------------------------------------------

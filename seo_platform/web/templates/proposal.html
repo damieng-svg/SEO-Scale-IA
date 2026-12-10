@@ -55,6 +55,7 @@
     « {{ d.mot_cle_principal }} »{% if d.volume_mensuel is defined %} · {{ d.volume_mensuel ~ ' recherches/mois' if d.volume_mensuel >= 0 else 'volume inconnu' }}{% endif %}
     · priorité {{ d.priorite }}{% if d.etape %} · lecteur en {{ {'decouverte': 'découverte', 'comparaison': 'comparaison', 'decision': 'décision'}[d.etape] }}{% endif %}
     {% if p.compliance %} · déontologie <span class="badge {{ p.compliance.verdict }}">{{ p.compliance.verdict.replace('_', ' ') }}</span>{% endif %}
+    {% if d.controle_google %} · règles Google <span class="badge {{ 'conforme' if not d.alertes else 'a_corriger' }}">{{ 'conforme' if not d.alertes else (d.alertes|length) ~ ' alerte(s)' }}</span>{% endif %}
   </div>
   {% if d.en_bref %}<p style="font-size:16px">{{ d.en_bref }}</p>{% else %}<p>{{ d.justification }}</p>{% endif %}
   {% if d.url_existante %}<p><strong>Page :</strong> <a href="{{ d.url_existante }}" target="_blank" rel="noopener">{{ d.url_existante }}</a></p>{% endif %}
@@ -77,8 +78,14 @@
         <td><ul class="tight">{% for x in d.a_ajouter %}<li>{{ x }}</li>{% endfor %}</ul></td>
         <td><ul class="tight">{% for x in d.a_retirer %}<li>{{ x }}</li>{% endfor %}</ul></td></tr></table>
   {% endif %}
-  {% if d.title %}<p><strong>Title :</strong> {{ d.title }} <span class="muted">({{ d.title|length }})</span><br><strong>Meta :</strong> {{ d.meta_description }} <span class="muted">({{ d.meta_description|length }})</span></p>{% endif %}
-  {% if d.longueur_cible %}<p><strong>Longueur cible :</strong> {{ d.longueur_cible }} mots</p>{% endif %}
+  {% if d.apport_original %}<strong>Ce qu'on apporte que les autres n'ont pas</strong><ul class="tight">{% for x in d.apport_original %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+  {% if d.auteur %}<p><strong>Signé par :</strong> {{ d.auteur }}</p>{% endif %}
+  {% if d.title %}<p><strong>Title :</strong> {{ d.title }} <span class="muted">({{ d.title|length }})</span>{% if d.h1 %}<br><strong>H1 :</strong> {{ d.h1 }}{% endif %}<br><strong>Meta :</strong> {{ d.meta_description }} <span class="muted">({{ d.meta_description|length }})</span></p>{% endif %}
+  {% if d.longueur_cible %}<p><strong>Longueur indicative :</strong> ~{{ d.longueur_cible }} mots <span class="muted">(Google : pas de longueur idéale, le sujet décide)</span></p>{% endif %}
+  {% if d.changements_significatifs %}<strong>Changements significatifs (justifient la nouvelle date)</strong><ul class="tight">{% for x in d.changements_significatifs %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+  {% if d.medias %}<strong>Visuels</strong><ul class="tight">{% for m in d.medias %}<li>{{ m.type }} · {{ m.description }} <span class="muted">(alt : « {{ m.alt }} » · {{ m.emplacement }})</span></li>{% endfor %}</ul>{% endif %}
+  {% if d.sources %}<strong>Sources à citer</strong><ul class="tight">{% for x in d.sources %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+  {% if d.mention_ia %}<p><strong>Mention de transparence :</strong> {{ d.mention_ia }}</p>{% endif %}
   <strong>Plan</strong><ul class="tight">{% for h in d.plan %}<li>{{ h }}</li>{% endfor %}</ul>
   {% if d.sous_sujets_obligatoires %}<strong>Sous-sujets obligatoires</strong><ul class="tight">{% for x in d.sous_sujets_obligatoires %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
   {% if d.questions_ia %}<strong>Questions posées aux IA à couvrir</strong><ul class="tight">{% for x in d.questions_ia %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
@@ -104,7 +111,17 @@
     <textarea readonly onclick="this.select()" style="min-height:160px;font-family:ui-monospace,Menlo,monospace;font-size:12px">{{ d.corps_html }}{% if d.faq %}<h2>Questions fréquentes</h2>{% for q in d.faq %}<h3>{{ q.question }}</h3><p>{{ q.reponse }}</p>{% endfor %}{% endif %}</textarea>
   </details>
   {% if d.points_a_verifier %}<p><strong>Points à vérifier par toi :</strong></p><ul class="tight">{% for x in d.points_a_verifier %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+  {% if d.signature_auteur %}<p><strong>Signature :</strong> {{ d.signature_auteur }}</p>{% endif %}
+  {% if d.images %}<p><strong>Visuels à placer :</strong></p><ul class="tight">{% for m in d.images %}<li>{{ m.description }} <span class="muted">(alt : « {{ m.alt }} » · {{ m.emplacement }})</span></li>{% endfor %}</ul>{% endif %}
   {% if d.sources %}<p><strong>Sources citées :</strong></p><ul class="tight">{% for x in d.sources %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+</div>
+
+{% elif p.kind == "google_rules" %}
+<div class="card">
+  <p><strong>Annonce de Google :</strong> <a href="{{ d.lien }}" target="_blank" rel="noopener">{{ d.annonce }}</a> ({{ d.date }})</p>
+  <strong>Règles à ajouter au référentiel</strong>
+  <ul class="tight">{% for r in d.regles %}<li>{{ r.regle }} <span class="muted">({{ r.famille }})</span></li>{% endfor %}</ul>
+  <p class="muted">Si tu valides, ces règles rejoignent la page « Règles Google » et le Relecteur Google les vérifie sur chaque brief et chaque article.</p>
 </div>
 
 {% elif p.kind == "strategy_update" %}
@@ -168,6 +185,21 @@
   <p class="muted">Clique dans le cadre pour tout sélectionner, puis copie. Tu peux le tester avant sur validator.schema.org.</p>
   {% if p.apply_result %}<p><strong>Vérification :</strong> {{ p.apply_result }}</p>{% endif %}
   {% if p.status == "approved" %}<form method="post" action="/p/{{ p.id }}/fait"><button class="btn ok">C'est fait</button></form>{% endif %}
+</div>
+{% endif %}
+
+{% if d.controle_google %}{% set cg = d.controle_google %}
+<h2>Contrôle des règles de Google <span class="badge {{ 'conforme' if not (d.alertes or cg.alertes) else 'a_corriger' }}">{{ cg.regles_verifiees }} règles</span></h2>
+<div class="card">
+  {% if cg.corrigees_automatiquement %}<p><strong>Corrigé automatiquement avant de t'arriver :</strong></p><ul class="tight">{% for x in cg.corrigees_automatiquement %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+  {% set rest = (d.alertes or []) + (cg.alertes or []) %}
+  {% if rest %}<p><strong>Reste à voir :</strong></p><ul class="tight">{% for x in rest %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+  {% if cg.revue %}<p style="margin-bottom:4px"><strong>Relecteur Google :</strong> {{ cg.revue.synthese }}</p>
+  <details><summary class="muted">Détail règle par règle</summary><table>
+    {% for c in cg.revue.criteres %}<tr><td style="width:170px"><a href="/google">{{ c.regle_id }}</a></td>
+      <td style="width:110px"><span class="badge {{ 'conforme' if c.statut == 'ok' else ('a_corriger' if c.statut == 'a_corriger' else '') }}">{{ c.statut.replace('_', ' ') }}</span>{% if c.statut == 'a_corriger' and p.kind == 'content_brief' %}<br><span class="muted">corrigé avant envoi</span>{% endif %}</td>
+      <td>{{ c.constat }}{% if c.correction %}<br><span class="muted">→ {{ c.correction }}</span>{% endif %}</td></tr>{% endfor %}
+  </table></details>{% endif %}
 </div>
 {% endif %}
 

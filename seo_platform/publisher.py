@@ -28,6 +28,13 @@ def apply(db: Database, settings: Settings, proposal: dict, webflow: Webflow | N
         db.set_kv("seo_plan_validated_at", now_iso())
         db.set_status(proposal["id"], APPLIED, applied_at=now_iso(), apply_result="Nouveau plan SEO en vigueur.")
         return "Nouveau plan SEO en vigueur."
+    if kind == "google_rules":
+        from . import google_rules
+
+        n = google_rules.add_rules(db, proposal["payload"].get("regles", []), now_iso()[:10])
+        msg = f"{n} règle(s) ajoutée(s) au référentiel Google : les agents les appliquent dès le prochain brief."
+        db.set_status(proposal["id"], APPLIED, applied_at=now_iso(), apply_result=msg)
+        return msg
     if kind == "owner_action":
         return "Action ajoutée à ta liste : clique sur « C'est fait » quand tu l'as réalisée."
     if kind in ("tech_fix", "schema_markup", "internal_links"):

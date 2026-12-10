@@ -377,7 +377,8 @@ def _brief(volume):
         "vigilance_deontologie": ["Pas de comparaison dénigrante avec d'autres agences",
                                   "Pas de promesse de nombre de dossiers"],
         "justification": "≈930 impressions en position 22 : la page existe, elle est à portée de la page 1.",
-        "critere_succes_j28": "Position moyenne ≤ 15 sur « référencement avocat » à J+28.",
+        "critere_succes_j28": "Position moyenne ≤ 15 sur « référencement avocat » et au moins 3 clics « Réserver » "
+                              "depuis la page à J+28.",
         "priorite": "haute",
         "en_bref": "Remettre à niveau le guide « référencement avocat » plutôt que d'écrire un nouvel article : "
                    "≈930 impressions en position 22, c'est la plus grosse réserve de trafic du site. Objectif page 1 "
@@ -391,6 +392,18 @@ def _brief(volume):
         "a_ajouter": ["Visibilité dans ChatGPT et la réponse IA de Google (absente, alors que Google l'affiche)",
                       "Coût par dossier signé, chiffré avec l'étude de cas", "FAQ reprenant les « autres questions »"],
         "a_retirer": ["Paragraphe sur les annuaires payants de 2023 (daté)"],
+        "h1": "Référencement avocat : être trouvé sur Google et dans les IA",
+        "apport_original": ["Coût réel par dossier signé chez un client (étude de cas Maître Cama)",
+                            "Les erreurs que Damien voit chez les cabinets passés par une agence généraliste"],
+        "auteur": "Damien Gendron, fondateur de SEO Scale, agence SEO réservée aux cabinets d'avocats",
+        "sources": ["Règlement intérieur national (RIN), article 10",
+                    "Google Search Central : créer des contenus utiles, fiables et people-first"],
+        "medias": [{"type": "schema", "description": "Les 5 leviers, du plus rapide au plus durable",
+                    "alt": "Schéma des 5 leviers de référencement d'un cabinet d'avocats",
+                    "emplacement": "H2 Google, Maps, annuaires et IA"}],
+        "changements_significatifs": ["Nouvelle partie sur la réponse IA de Google et ChatGPT",
+                                      "Coût par dossier signé chiffré avec l'étude de cas"],
+        "mention_ia": "",
     }
 
 
@@ -494,6 +507,9 @@ def _article():
                        reponse="Comptez quelques centaines d'euros par mois pour un cabinet local.")],
         sources=["Règlement intérieur national (RIN), article 10"],
         points_a_verifier=["Formulation exacte de l'article 10 du RIN sur les mentions comparatives"],
+        signature_auteur="Damien Gendron, fondateur de SEO Scale, agence SEO dédiée aux cabinets d'avocats.",
+        images=[s.Media(type="schema", description="Les 4 leviers du plus rapide au plus durable",
+                        alt="Schéma des 4 leviers de visibilité d'un cabinet d'avocats", emplacement="H2 Les 4 leviers")],
     )
 
 
@@ -569,5 +585,16 @@ def _director_daily(schema, prompt):
 CANNED = {
     s.AnalystReport: _analyst, s.MetaProposal: _meta, s.ContentPlan: _plan, s.ArticleDraft: _article,
     s.ContentBrief: lambda: s.ContentBrief.model_validate(_brief(880)),
-    s.ComplianceReport: _compliance, s.TechAudit: _audit, s.SchemaProposal: _schema, s.LinkPlan: _links,
+    s.ComplianceReport: _compliance,
+    s.GoogleReview: lambda: s.GoogleReview(verdict="a_corriger", synthese="Brief solide ; l'apport original doit "
+                                           "être plus concret.", criteres=[
+        s.GoogleCheck(regle_id="utile-original", statut="a_corriger", constat="L'apport reste général.",
+                      correction="Citer le délai réel du premier dossier signé (question à Damien)."),
+        s.GoogleCheck(regle_id="eeat-fiabilite", statut="ok", constat="Aucune promesse de résultat.", correction=""),
+        s.GoogleCheck(regle_id="utile-longueur", statut="ok", constat="Longueur présentée comme indicative.",
+                      correction="")]),
+    s.GuidelineWatch: lambda: s.GuidelineWatch(pertinent=True, resume="Google rappelle l'importance de l'expérience "
+                                               "vécue et des images originales pour ses réponses IA.", nouvelles_regles=[
+        s.NewRule(regle="Privilégier des images originales (captures, schémas maison) aux images de banque.",
+                  famille="Images et vidéo", source="")]), s.TechAudit: _audit, s.SchemaProposal: _schema, s.LinkPlan: _links,
 }

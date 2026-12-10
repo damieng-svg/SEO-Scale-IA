@@ -7,7 +7,7 @@ from __future__ import annotations
 import json
 from datetime import date, timedelta
 
-from .. import ai_visibility, extras, impact, leads, tech_crawl
+from .. import ai_visibility, extras, google_watch, impact, leads, tech_crawl
 from . import technical_seo
 from ..analysis import Analysis, analyze
 from ..profile import get_profile
@@ -129,6 +129,8 @@ def report(ctx: Context, analysis: Analysis) -> AnalystReport:
         + json.dumps(_extras_for(ctx, weekly), ensure_ascii=False),
         "## Registre des rendez-vous\n" + json.dumps(leads.summary(ctx.db, ctx.today), ensure_ascii=False),
         "## Santé technique (contrôle quotidien du site)\n" + json.dumps(_tech_for(ctx, weekly), ensure_ascii=False),
+        "## Mises à jour de Google (core updates, anti-spam : à croiser avec toute variation de trafic)\n"
+        + json.dumps(google_watch.for_agents(ctx.db), ensure_ascii=False),
         "## Visibilité dans les IA (relevé hebdomadaire ChatGPT / Gemini / Mistral / Claude)"
         + (" : NOUVEAU RELEVÉ, à analyser\n" if ai_new else "\n") + json.dumps(ai, ensure_ascii=False),
         "## Tes analyses précédentes (hypothèses à faire évoluer)\n"
