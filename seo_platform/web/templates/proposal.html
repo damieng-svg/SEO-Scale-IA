@@ -6,11 +6,11 @@
 <h1 style="margin-top:8px">{{ p.title }}</h1>
 <div class="muted">
   <span class="badge">{{ kind_labels.get(p.kind, p.kind) }}</span>
-  {{ agent_names.get(p.agent, p.agent) }} · {{ p.created_at[:16].replace('T', ' ') }} UTC ·
+  {{ agent_names.get(p.agent, p.agent) }} · {{ p.created_at|paris }} ·
   <strong>{{ status_labels.get(p.status, p.status) }}</strong>
 </div>
 <p>{{ p.summary }}</p>
-{% if d.note_director %}<div class="card" style="border-left:4px solid var(--accent)"><strong>SEO Director :</strong> {{ d.note_director }}{% if d.minutes %} <span class="muted">· ~{{ d.minutes }} min</span>{% endif %}</div>{% endif %}
+{% if d.note_director %}<div class="card highlight"><strong>SEO Director :</strong> {{ d.note_director }}{% if d.minutes %} <span class="muted">· ~{{ d.minutes }} min</span>{% endif %}</div>{% endif %}
 {% if d.mission and p.kind != "content_brief" %}{% set m = d.mission %}<div class="card" style="font-size:14px">
   <strong>Mission confiée par le SEO Director</strong>
   {% if m.score_priorite %}<span class="badge score">Priorité {{ m.score_priorite }}/25</span>{% endif %}
@@ -48,7 +48,7 @@
 </div>
 
 {% elif p.kind == "content_brief" %}
-<div class="card" style="border-left:4px solid var(--accent)">
+<div class="card highlight">
   <strong>Décision en 30 secondes</strong>
   <div class="muted" style="margin:6px 0">
     <span class="badge">{{ {'mise_a_jour': 'mise à jour', 'page_matiere': 'page matière'}.get(d.type, 'nouvel article') }}</span>
@@ -102,7 +102,7 @@
 
 {% elif p.kind == "article_draft" %}
 {% set pk = d.pret_a_coller %}
-<div class="card" style="border-left:4px solid var(--accent)">
+<div class="card highlight">
   <strong>En 30 secondes</strong>
   <p style="margin:6px 0">{{ d.chapo }}</p>
   <div class="muted">« {{ d.mot_cle_principal }} » · {{ 'mise à jour de ' ~ d.url_existante if d.url_existante else 'nouvel article' }} · /blog/{{ d.slug }}</div>
@@ -200,7 +200,7 @@
 {% elif p.kind == "strategy_update" %}
 <div class="card">
   <p><strong>Pourquoi ce plan :</strong> {{ d.justification }}</p>
-  <pre style="white-space:pre-wrap;font-family:inherit;background:#faf9f6;border:1px solid var(--line);border-radius:8px;padding:14px">{{ d.plan }}</pre>
+  <pre style="white-space:pre-wrap;font-family:inherit;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:14px">{{ d.plan }}</pre>
   {% if d.ancien_plan %}<details><summary class="muted">Plan précédent</summary><pre style="white-space:pre-wrap;font-family:inherit">{{ d.ancien_plan }}</pre></details>{% endif %}
   <p class="muted">Si tu valides, ce plan devient la feuille de route que le Director suit chaque jour.</p>
 </div>
@@ -376,7 +376,8 @@
 {% endif %}
 
 {% if p.status == "pending" %}
-<h2>Ta décision</h2>
+<a href="#decision" class="btn" style="position:fixed;right:28px;bottom:24px;box-shadow:0 6px 20px rgba(30,32,33,.18);z-index:5">Ma décision ↓</a>
+<h2 id="decision">Ta décision</h2>
 <form class="card" method="post" action="/p/{{ p.id }}/decision">
   {% if p.kind == "content_brief" and d.questions_pour_damien %}
   <strong>Questions pour toi</strong> <span class="muted">(facultatif : réponds en deux lignes, le rédacteur s'en sert tel quel)</span>

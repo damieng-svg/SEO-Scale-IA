@@ -14,7 +14,7 @@
   <div class="card"><div class="muted">Contacts</div><div style="font-size:28px;font-weight:600">{{ contacts.obtenus }}</div><div class="muted">obtenu(s) · {{ contacts.envoyes }} en attente de réponse</div></div>
 </div>
 
-<div class="card" style="border-left:4px solid var(--accent)"><strong>Semaine du {{ a.jour }}</strong><p style="margin:6px 0">{{ a.plan.synthese }}</p>
+<div class="card highlight"><strong>Semaine du {{ a.jour }}</strong><p style="margin:6px 0">{{ a.plan.synthese }}</p>
   {% if a.propositions %}<p class="muted" style="margin:0">{{ a.propositions|length }} opportunité(s) dans ta file de validation.</p>{% endif %}
   {% if a.refuses %}<p class="muted" style="margin:6px 0 0">Écartés : {% for r in a.refuses %}{{ r.domaine }} ({{ r.raison }}){% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}</div>
 

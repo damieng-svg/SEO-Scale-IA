@@ -8,7 +8,7 @@
 <div class="card">Premier relevé au prochain passage des agents.</div>
 {% else %}
 {% set r = w.rapport or {} %}
-<div class="card" style="border-left:4px solid var(--accent)">
+<div class="card highlight">
   <strong>Semaine du {{ w.jour }}</strong>
   <p style="margin:6px 0">{{ r.synthese }}</p>
   {% if r.alerte %}<p class="delta down" style="margin:6px 0">⚠ <strong>{{ r.alerte.titre }}</strong> : {{ r.alerte.pourquoi }} <span class="muted">(le Director arbitre)</span></p>{% endif %}

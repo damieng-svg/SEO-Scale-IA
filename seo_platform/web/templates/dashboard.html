@@ -1,150 +1,149 @@
 {% extends "base.html" %}
 {% block content %}
 {% set brief = run.brief.director if run and run.brief else None %}
+{% set ns = namespace(min=0) %}{% for p in pending %}{% set ns.min = ns.min + ((p.payload.minutes or p.payload.minutes_action or 3)|int) %}{% endfor %}
 {% if run and run.brief and run.brief.get('demo') %}<div class="demo">Données de démonstration : rien de tout cela ne vient encore de ta Search Console.</div>{% endif %}
 
-<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap">
+<div class="pagehead">
   <div>
-    <h1>{{ brief.titre_du_jour if brief else "Bonjour Damien" }}</h1>
-    <div class="muted">
-      {% if run %}Dernier passage des agents : {{ run.finished_at[:16].replace('T', ' ') }} UTC ({{ run.status }}){% else %}Les agents n'ont pas encore travaillé.{% endif %}
-    </div>
+    <div class="muted" style="font-size:13px;text-transform:uppercase;letter-spacing:.06em;font-weight:600">
+      {% if run %}Dernier passage des agents · {{ run.finished_at|paris if run.finished_at else 'en cours' }}{% if run.status != 'ok' %} · {{ run.status }}{% endif %}{% else %}Les agents n'ont pas encore travaillé{% endif %}</div>
+    <h1 style="margin-top:6px">{{ brief.titre_du_jour if brief else "Bonjour Damien" }}</h1>
   </div>
   <form method="post" action="/lancer">
     <button class="btn ghost" {{ 'disabled' if running }}>{{ "Les agents travaillent…" if running else "Lancer les agents maintenant" }}</button>
   </form>
 </div>
 
-<div class="grid" style="margin-top:18px">
-  <div class="card kpi"><div class="v">{{ counts.pending }}</div><div class="l">propositions à valider</div></div>
-  <div class="card kpi"><div class="v">{{ counts.blocking }}</div><div class="l">bloquées par le Legal Reviewer</div></div>
-  {% if tech.disponible %}<a class="card kpi" href="/technique" style="text-decoration:none;color:inherit"><div class="v">{{ tech.score_sante }}/100</div><div class="l">santé technique{% if tech.score_precedent is not none and tech.score_precedent != tech.score_sante %} <span class="delta {{ 'up' if tech.score_sante > tech.score_precedent else 'down' }}">{{ '%+d'|format(tech.score_sante - tech.score_precedent) }}</span>{% endif %}{% if tech.evolution.regressions %} · <span class="delta down">{{ tech.evolution.regressions|length }} régression(s)</span>{% endif %}</div></a>{% endif %}
-  <a class="card kpi" href="/historique#couts" style="text-decoration:none;color:inherit"><div class="v">{{ costs.mois_usd }} $</div><div class="l">coût API ce mois-ci (projection {{ costs.projection_mois_usd }} $)</div></a>
+{% if run and run.brief and run.brief.errors %}
+<div class="card note-warn"><strong>{{ run.brief.errors|length }} incident(s) au dernier passage</strong> <span class="muted">· les autres étapes ont continué</span>
+  <details><summary class="muted" style="font-weight:400">Voir le détail</summary><ul class="tight">{% for e in run.brief.errors %}<li>{{ e }}</li>{% endfor %}</ul></details></div>
+{% endif %}
+
+<div class="card highlight daystrip">
+  <a href="#validation" style="text-decoration:none"><div class="kpi" style="padding:0"><div class="v">{{ counts.pending }}</div><div class="l">à valider{% if counts.pending %} · environ {{ ns.min }} min{% endif %}</div></div></a>
+  <a href="#actions" style="text-decoration:none"><div class="kpi" style="padding:0"><div class="v">{{ my_actions|length }}</div><div class="l">actions en cours chez toi</div></div></a>
+  <div class="kpi" style="padding:0"><div class="v">{{ relances|length }}</div><div class="l">contacts à relancer</div></div>
+  <div class="kpi" style="padding:0"><div class="v" {% if counts.blocking %}style="color:var(--bad)"{% endif %}>{{ counts.blocking }}</div><div class="l">bloquées par le Legal Reviewer</div></div>
+</div>
+
+<div class="grid" style="margin-top:12px">
   {% if metrics %}
   {% set c, pv = metrics.current, metrics.previous %}
-  <div class="card kpi"><div class="v">{{ c.clicks }}</div><div class="l">clics (28 j)
-    {% if pv.clicks %}<span class="delta {{ 'up' if c.clicks >= pv.clicks else 'down' }}">{{ '%+d'|format(c.clicks - pv.clicks) }}</span>{% endif %}</div></div>
-  <div class="card kpi"><div class="v">{{ "{:,}".format(c.impressions|int).replace(',', ' ') }}</div><div class="l">impressions (28 j)
-    {% if pv.impressions %}<span class="delta {{ 'up' if c.impressions >= pv.impressions else 'down' }}">{{ '%+d'|format(c.impressions - pv.impressions) }}</span>{% endif %}</div></div>
-  <div class="card kpi"><div class="v">{{ c.position }}</div><div class="l">position moyenne
-    {% if pv.position %}<span class="delta {{ 'up' if c.position <= pv.position else 'down' }}">{{ '%+.1f'|format(c.position - pv.position) }}</span>{% endif %}</div></div>
+  <div class="card kpi"><div class="l" style="margin:0 0 4px">Clics Google · 28 j</div><div class="v">{{ c.clicks }}</div>
+    {% if pv.clicks %}<div class="delta {{ 'up' if c.clicks >= pv.clicks else 'down' }}">{{ '%+d'|format(c.clicks - pv.clicks) }} vs 28 j avant</div>{% endif %}</div>
+  <div class="card kpi"><div class="l" style="margin:0 0 4px">Impressions · 28 j</div><div class="v">{{ "{:,}".format(c.impressions|int).replace(',', ' ') }}</div>
+    {% if pv.impressions %}<div class="delta {{ 'up' if c.impressions >= pv.impressions else 'down' }}">{{ '%+d'|format(c.impressions - pv.impressions) }}</div>{% endif %}</div>
+  <div class="card kpi"><div class="l" style="margin:0 0 4px">Position moyenne</div><div class="v">{{ c.position }}</div>
+    {% if pv.position %}<div class="delta {{ 'up' if c.position <= pv.position else 'down' }}">{{ '%+.1f'|format(c.position - pv.position) }}</div>{% endif %}</div>
   {% else %}
-  <div class="card kpi"><div class="v">—</div><div class="l">Search Console pas encore connectée</div></div>
+  <div class="card kpi"><div class="l" style="margin:0 0 4px">Search Console</div><div class="v">—</div><div class="l">pas encore connectée</div></div>
   {% endif %}
+  {% if tech.disponible %}<a class="card kpi" href="/technique"><div class="l" style="margin:0 0 4px">Santé technique</div><div class="v">{{ tech.score_sante }}<span class="muted" style="font-size:16px">/100</span></div>
+    <div class="delta {{ 'down' if tech.evolution.regressions else '' }}">{% if tech.score_precedent is not none and tech.score_precedent != tech.score_sante %}{{ '%+d'|format(tech.score_sante - tech.score_precedent) }}{% endif %}{% if tech.evolution.regressions %} · {{ tech.evolution.regressions|length }} régression(s){% endif %}</div></a>{% endif %}
+  <a class="card kpi" href="/historique#couts"><div class="l" style="margin:0 0 4px">coût API · ce mois-ci</div><div class="v">{{ costs.mois_usd }} $</div><div class="l">projection {{ costs.projection_mois_usd }} $</div></a>
 </div>
 
-{% if brief %}
-<h2 id="seo_director">Rapport du SEO Director{% if run.brief.mode %} <span class="badge">{{ run.brief.mode }}</span>{% endif %}</h2>
-<div class="card report">
-  {% if brief.situation_generale %}
-  <p style="margin-top:0"><strong>1. Situation générale.</strong> {{ brief.situation_generale }}</p>
-  {% if brief.point_objectifs %}<p><strong>Objectifs :</strong> {{ brief.point_objectifs }}</p>{% endif %}
-  {% if brief.validations %}<div style="background:#fff7e6;border-radius:8px;padding:10px 14px;margin:12px 0"><strong>6. À valider aujourd'hui</strong><ul class="tight">{% for d in brief.validations %}<li>{{ d }}</li>{% endfor %}</ul></div>{% endif %}
-  {% if brief.actions_prioritaires %}<strong>5. Actions prioritaires</strong>
-  <table>{% for a in brief.actions_prioritaires %}<tr><td style="width:70px"><span class="badge score">{{ a.score }}/25</span></td><td><strong>{{ a.action }}</strong><br><span class="muted">{{ a.pourquoi }}</span></td></tr>{% endfor %}</table>{% endif %}
-  <details style="margin-top:10px"><summary><strong>Détails : réalisé, problèmes, opportunités, demain</strong></summary>
-    {% if brief.actions_realisees %}<strong>2. Actions réalisées</strong><ul class="tight">{% for x in brief.actions_realisees %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
-    {% if brief.problemes %}<strong>3. Problèmes détectés</strong><ul class="tight">{% for x in brief.problemes %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
-    {% if brief.opportunites %}<strong>4. Opportunités</strong><ul class="tight">{% for x in brief.opportunites %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
-    {% if brief.objectifs_demain %}<strong>7. Objectifs pour demain</strong><ul class="tight">{% for x in brief.objectifs_demain %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
-    {% if brief.apprentissages %}<strong>Prévu contre réel</strong><ul class="tight">{% for x in brief.apprentissages %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
-  </details>
-  {% else %}{# rapport d'avant la v0.3 #}
-  <p style="margin-top:0">{{ brief.resume }}</p>
-  {% if brief.point_objectifs %}<p><strong>Objectifs :</strong> {{ brief.point_objectifs }}</p>{% endif %}
-  {% if brief.decisions_attendues %}<strong>Tes décisions du jour</strong><ul class="tight">{% for d in brief.decisions_attendues %}<li>{{ d }}</li>{% endfor %}</ul>{% endif %}
-  {% endif %}
-  <form method="post" action="/retour/seo_director" class="rate" style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px">
-    {% if rated_today.seo_director %}<span class="muted">Merci, ton avis d'aujourd'hui est pris en compte au prochain passage.</span>{% else %}
-    <span class="muted">Ce rapport t'a été utile ?</span>
-    <input name="commentaire" placeholder="Pourquoi ? (facultatif, mais c'est ce qui le fait progresser)" style="width:55%;padding:6px;margin:0 8px">
-    <button class="btn ok" name="utile" value="oui" style="padding:6px 12px">Utile</button>
-    <button class="btn bad" name="utile" value="non" style="padding:6px 12px">Pas utile</button>{% endif %}
-  </form>
-</div>
-{% endif %}
-
-{% if run and run.brief and run.brief.analyst %}{% set an = run.brief.analyst %}
-<h2 id="seo_analyst">SEO Analyst : ce qui se passe vraiment</h2>
-<div class="card">
-  <p style="margin-top:0">{{ an.resume }}</p>
-  {% if an.indicateur_cle %}<p><strong>Indicateur clé :</strong> {{ an.indicateur_cle }}</p>{% endif %}
-  {% if metrics and metrics.familles %}
-  <table style="font-size:13px">
-    <tr><th>Famille de requêtes</th><th>Clics</th><th>Impressions</th><th>Position</th></tr>
-    {% for f in metrics.familles %}<tr{% if not f.rapporte %} class="muted"{% endif %}>
-      <td>{% if f.rapporte %}<strong>{{ f.libelle }}</strong>{% else %}{{ f.libelle }}{% endif %}</td>
-      <td>{{ f.clics }} <span class="muted">({{ f.clics_avant }})</span></td>
-      <td>{{ f.impressions }} <span class="muted">({{ f.impressions_avant }})</span></td>
-      <td>{{ f.position or '—' }} <span class="muted">({{ f.position_avant or '—' }})</span></td></tr>{% endfor %}
-  </table><p class="muted" style="font-size:12px">Entre parenthèses : les 28 jours précédents.</p>
-  {% endif %}
-  {% if an.faits %}<strong>Faits</strong><table>{% for i in an.faits %}
-    <tr><td style="width:90px"><span class="badge">{{ i.confiance }}</span></td><td><strong>{{ i.titre }}</strong><br><span class="muted">{{ i.constat }}</span></td></tr>{% endfor %}</table>{% endif %}
-  {% if an.anomalies %}<strong>Anomalies vérifiées</strong><table>{% for i in an.anomalies %}
-    <tr><td style="width:90px"><span class="badge {{ 'bloquant' if i.gravite == 'forte' else 'a_corriger' }}">{{ i.gravite }}</span></td><td><strong>{{ i.titre }}</strong><br>{{ i.constat }}<br><span class="muted">Vérifié : {{ i.verification }}</span></td></tr>{% endfor %}</table>{% endif %}
-  <details style="margin-top:8px"><summary><strong>Hypothèses, à surveiller, visibilité IA</strong></summary>
-    {% if an.hypotheses %}<ul class="tight">{% for h in an.hypotheses %}<li><span class="badge">{{ h.statut.replace('_', ' ') }}</span> {{ h.hypothese }} <span class="muted">· {{ h.comment_verifier }}{% if h.preuve %} · {{ h.preuve }}{% endif %}</span></li>{% endfor %}</ul>{% endif %}
-    {% if an.a_surveiller %}<strong>À surveiller (pas assez de données pour conclure)</strong><ul class="tight">{% for x in an.a_surveiller %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
-    {% if an.visibilite_ia %}<p><strong>Visibilité IA :</strong> {{ an.visibilite_ia }}</p>{% endif %}
-    {% if an.donnees_manquantes %}<p class="muted">Données manquantes : {{ an.donnees_manquantes|join(' · ') }}</p>{% endif %}
-  </details>
-  <form method="post" action="/retour/seo_analyst" class="rate" style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px">
-    {% if rated_today.seo_analyst %}<span class="muted">Merci, ton avis d'aujourd'hui est pris en compte au prochain passage.</span>{% else %}
-    <span class="muted">Ce rapport t'a été utile ?</span>
-    <input name="commentaire" placeholder="Pourquoi ? (facultatif, mais c'est ce qui le fait progresser)" style="width:55%;padding:6px;margin:0 8px">
-    <button class="btn ok" name="utile" value="oui" style="padding:6px 12px">Utile</button>
-    <button class="btn bad" name="utile" value="non" style="padding:6px 12px">Pas utile</button>{% endif %}
-  </form>
-  {% if an.insights %}<table>{% for i in an.insights %}<tr><td><span class="badge">{{ i.impact }}</span></td><td><strong>{{ i.titre }}</strong><br><span class="muted">{{ i.constat }}</span></td></tr>{% endfor %}</table>{% endif %}
-</div>
-{% endif %}
-
-{% if relances %}
-<div class="card"><strong>À relancer (sans réponse depuis 10 jours)</strong>
-  <ul class="tight">{% for r in relances %}<li><a href="/p/{{ r.id }}">{{ r.titre }}</a> <span class="muted">· envoyé il y a {{ r.jours }} jours</span></li>{% endfor %}</ul></div>
-{% endif %}
-{% if my_actions %}
-<h2>Tes actions en cours</h2>
-{% for p in my_actions %}
-<div class="card item">
-  <div>{% if p.kind == 'owner_action' %}<span class="badge">{{ p.payload.minutes_action or '?' }} min</span>{% elif p.kind == 'authority_outreach' %}<span class="badge">Autorité · {{ p.payload.minutes or '?' }} min</span>{% else %}<span class="badge">{{ kind_labels.get(p.kind, p.kind) }}</span>{% endif %}{% if p.payload.mission and p.payload.mission.score_priorite %}<span class="badge score">{{ p.payload.mission.score_priorite }}/25</span>{% endif %}
-    <a href="/p/{{ p.id }}" class="t" style="color:inherit">{{ p.title }}</a>
-    <div class="muted">Validée le {{ (p.decided_at or p.created_at)[:10] }} · {{ p.summary[:160] }}</div>
-    {% if p.apply_result and p.apply_result.startswith('Encore') %}<div class="delta down">{{ p.apply_result }}</div>{% endif %}</div>
-  {% if p.kind == 'article_draft' %}<a class="btn ok" href="/p/{{ p.id }}#publie">Publié ?</a>
-  {% elif p.kind == 'authority_outreach' %}<form method="post" action="/p/{{ p.id }}/fait"><button class="btn ok">Envoyé</button></form>
-  {% else %}<form method="post" action="/p/{{ p.id }}/fait"><button class="btn ok">C'est fait</button></form>{% endif %}
-</div>
-{% endfor %}
-{% endif %}
-
-<h2>File de validation</h2>
-{% for p in pending %}
-<a class="card item" href="/p/{{ p.id }}">
-  <div>
-    <span class="badge">{{ kind_labels.get(p.kind, p.kind) }}</span>
-    {% if p.compliance %}<span class="badge {{ p.compliance.verdict }}">Déontologie : {{ p.compliance.verdict.replace('_', ' ') }}</span>{% endif %}
-    <div class="t">{{ p.title }}</div>
-    <div class="muted">{% if p.payload.mission and p.payload.mission.score_priorite %}<span class="badge score">{{ p.payload.mission.score_priorite }}/25</span> {% endif %}{{ agent_names.get(p.agent, p.agent) }}{% if p.payload.minutes %} · ~{{ p.payload.minutes }} min{% endif %} · {{ (p.payload.note_director or p.summary)[:200] }}</div>
+<div class="split" style="margin-top:8px">
+<div>
+  <div class="section-title" id="validation"><h2>File de validation</h2><span class="muted">{{ counts.pending }} proposition(s)</span></div>
+  <div class="stack">
+  {% for p in pending %}
+  <a class="card item" href="/p/{{ p.id }}" style="padding:16px 18px">
+    <div style="min-width:0">
+      <div><span class="badge">{{ kind_labels.get(p.kind, p.kind) }}</span>{% if p.payload.mission and p.payload.mission.score_priorite %}<span class="badge score">{{ p.payload.mission.score_priorite }}/25</span>{% endif %}{% if p.compliance %}<span class="badge {{ p.compliance.verdict }}">Déontologie : {{ p.compliance.verdict.replace('_', ' ') }}</span>{% endif %}</div>
+      <div class="t">{{ p.title }}</div>
+      <div class="muted" style="font-size:13.5px;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical">{{ agent_names.get(p.agent, p.agent) }} · ~{{ p.payload.minutes or p.payload.minutes_action or 3 }} min · {{ (p.payload.note_director or p.summary)[:220] }}</div>
+    </div>
+    <span class="btn ghost">Examiner</span>
+  </a>
+  {% else %}
+  <div class="card muted">Rien à valider pour l'instant.</div>
+  {% endfor %}
   </div>
-  <div class="btn ghost">Examiner</div>
-</a>
-{% else %}
-<div class="card muted">Rien à valider pour l'instant.</div>
-{% endfor %}
 
-{% if run and run.brief and run.brief.diagnostic and run.brief.diagnostic.diagnostic %}
-<h2>Diagnostic du SEO Director</h2>
-<div class="card">
-  <p style="margin-top:0">{{ run.brief.diagnostic.diagnostic }}</p>
-  {% if run.brief.diagnostic.signaux %}<ul class="tight">{% for x in run.brief.diagnostic.signaux %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
-  {% if run.brief.missions %}<strong>Missions du jour</strong><ul class="tight">{% for m in run.brief.missions %}<li>{% if m.score_priorite %}<span class="badge score">{{ m.score_priorite }}/25</span> {% endif %}<strong>{{ agent_names.get(m.agent, m.agent) }}</strong> · {{ m.type }} « {{ m.cible or m.requete }} » — {{ m.justification_business }}</li>{% endfor %}</ul>{% endif %}
+  {% if relances %}
+  <div class="section-title"><h2>À relancer</h2><span class="muted">sans réponse depuis 10 jours</span></div>
+  <div class="card"><ul class="tight">{% for r in relances %}<li><a href="/p/{{ r.id }}">{{ r.titre }}</a> <span class="muted">· envoyé il y a {{ r.jours }} jours</span></li>{% endfor %}</ul></div>
+  {% endif %}
+
+  {% if my_actions %}
+  <div class="section-title" id="actions"><h2>Tes actions en cours</h2><span class="muted">validées, à faire de ton côté</span></div>
+  <div class="stack">
+  {% for p in my_actions %}
+  <div class="card item" style="padding:14px 18px">
+    <div style="min-width:0">{% if p.kind == 'owner_action' %}<span class="badge">{{ p.payload.minutes_action or '?' }} min</span>{% elif p.kind == 'authority_outreach' %}<span class="badge">Autorité · {{ p.payload.minutes or '?' }} min</span>{% else %}<span class="badge">{{ kind_labels.get(p.kind, p.kind) }}</span>{% endif %}{% if p.payload.mission and p.payload.mission.score_priorite %}<span class="badge score">{{ p.payload.mission.score_priorite }}/25</span>{% endif %}
+      <div class="t"><a href="/p/{{ p.id }}" style="text-decoration:none">{{ p.title }}</a></div>
+      <div class="muted" style="font-size:13.5px">Validée le {{ (p.decided_at or p.created_at)[:10] }} · {{ p.summary[:140] }}</div>
+      {% if p.apply_result and p.apply_result.startswith('Encore') %}<div class="delta down">{{ p.apply_result }}</div>{% endif %}</div>
+    {% if p.kind == 'article_draft' %}<a class="btn" href="/p/{{ p.id }}#publie">Publié ?</a>
+    {% elif p.kind == 'authority_outreach' %}<form method="post" action="/p/{{ p.id }}/fait"><button class="btn ok">Envoyé</button></form>
+    {% else %}<form method="post" action="/p/{{ p.id }}/fait"><button class="btn ok">C'est fait</button></form>{% endif %}
+  </div>
+  {% endfor %}
+  </div>
+  {% endif %}
 </div>
-{% endif %}
 
-{% if run and run.brief and run.brief.errors %}
-<h2>Incidents</h2>
-<div class="card"><ul class="tight">{% for e in run.brief.errors %}<li>{{ e }}</li>{% endfor %}</ul></div>
-{% endif %}
+<div>
+  {% if brief %}
+  <div class="section-title" id="seo_director"><h2>Rapport du Director</h2>{% if run.brief.mode %}<span class="badge">{{ run.brief.mode }}</span>{% endif %}</div>
+  <div class="card report">
+    {% if brief.situation_generale %}
+    <p>{{ brief.situation_generale }}</p>
+    {% if brief.point_objectifs %}<p class="muted"><strong style="color:var(--ink)">Objectifs :</strong> {{ brief.point_objectifs }}</p>{% endif %}
+    {% if brief.validations %}<div class="callout"><strong>À valider aujourd'hui</strong><ul class="tight">{% for d in brief.validations %}<li>{{ d }}</li>{% endfor %}</ul></div>{% endif %}
+    {% if brief.actions_prioritaires %}<h3>Actions prioritaires</h3>
+    <table>{% for a in brief.actions_prioritaires %}<tr><td style="width:64px;padding-left:0"><span class="badge score">{{ a.score }}/25</span></td><td><strong>{{ a.action }}</strong><br><span class="muted">{{ a.pourquoi }}</span></td></tr>{% endfor %}</table>{% endif %}
+    <details style="margin-top:10px"><summary>Réalisé, problèmes, opportunités, demain</summary>
+      {% if brief.actions_realisees %}<h3>Actions réalisées</h3><ul class="tight">{% for x in brief.actions_realisees %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+      {% if brief.problemes %}<h3>Problèmes détectés</h3><ul class="tight">{% for x in brief.problemes %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+      {% if brief.opportunites %}<h3>Opportunités</h3><ul class="tight">{% for x in brief.opportunites %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+      {% if brief.objectifs_demain %}<h3>Objectifs pour demain</h3><ul class="tight">{% for x in brief.objectifs_demain %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+      {% if brief.apprentissages %}<h3>Prévu contre réel</h3><ul class="tight">{% for x in brief.apprentissages %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+      {% if run.brief.diagnostic and run.brief.diagnostic.diagnostic %}<h3>Diagnostic</h3><p>{{ run.brief.diagnostic.diagnostic }}</p>
+        {% if run.brief.diagnostic.signaux %}<ul class="tight">{% for x in run.brief.diagnostic.signaux %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}{% endif %}
+      {% if run.brief.missions %}<h3>Missions du jour</h3><ul class="tight">{% for m in run.brief.missions %}<li>{% if m.score_priorite %}<span class="badge score">{{ m.score_priorite }}/25</span> {% endif %}<strong>{{ agent_names.get(m.agent, m.agent) }}</strong> · {{ m.type }} « {{ m.cible or m.requete }} » : {{ m.justification_business }}</li>{% endfor %}</ul>{% endif %}
+    </details>
+    {% else %}{# rapport d'avant la v0.3 #}
+    <p>{{ brief.resume }}</p>
+    {% if brief.point_objectifs %}<p><strong>Objectifs :</strong> {{ brief.point_objectifs }}</p>{% endif %}
+    {% if brief.decisions_attendues %}<strong>Tes décisions du jour</strong><ul class="tight">{% for d in brief.decisions_attendues %}<li>{{ d }}</li>{% endfor %}</ul>{% endif %}
+    {% endif %}
+    {% set who = 'seo_director' %}{% include "_rate.html" %}
+  </div>
+  {% endif %}
+
+  {% if run and run.brief and run.brief.analyst %}{% set an = run.brief.analyst %}
+  <div class="section-title" id="seo_analyst"><h2>Ce qui se passe vraiment</h2><span class="muted">SEO Analyst</span></div>
+  <div class="card">
+    <p>{{ an.resume }}</p>
+    {% if an.indicateur_cle %}<div class="callout"><strong>Indicateur clé :</strong> {{ an.indicateur_cle }}</div>{% endif %}
+    {% if an.anomalies %}<h3>Anomalies vérifiées</h3><table>{% for i in an.anomalies %}
+      <tr><td style="width:70px;padding-left:0"><span class="badge {{ 'bloquant' if i.gravite == 'forte' else 'a_corriger' }}">{{ i.gravite }}</span></td><td><strong>{{ i.titre }}</strong><br>{{ i.constat }}<br><span class="muted" style="font-size:13px">Vérifié : {{ i.verification }}</span></td></tr>{% endfor %}</table>{% endif %}
+    <details style="margin-top:8px"><summary>Faits, familles de requêtes, hypothèses</summary>
+      {% if an.faits %}<h3>Faits</h3><table>{% for i in an.faits %}
+        <tr><td style="width:84px;padding-left:0"><span class="badge">{{ i.confiance }}</span></td><td><strong>{{ i.titre }}</strong><br><span class="muted">{{ i.constat }}</span></td></tr>{% endfor %}</table>{% endif %}
+      {% if metrics and metrics.familles %}
+      <h3>Familles de requêtes</h3>
+      <table style="font-size:13px">
+        <tr><th>Famille</th><th>Clics</th><th>Impr.</th><th>Pos.</th></tr>
+        {% for f in metrics.familles %}<tr{% if not f.rapporte %} class="muted"{% endif %}>
+          <td>{% if f.rapporte %}<strong>{{ f.libelle }}</strong>{% else %}{{ f.libelle }}{% endif %}</td>
+          <td>{{ f.clics }} <span class="muted">({{ f.clics_avant }})</span></td>
+          <td>{{ f.impressions }} <span class="muted">({{ f.impressions_avant }})</span></td>
+          <td>{{ f.position or '—' }} <span class="muted">({{ f.position_avant or '—' }})</span></td></tr>{% endfor %}
+      </table><p class="muted" style="font-size:12px">Entre parenthèses : les 28 jours précédents.</p>
+      {% endif %}
+      {% if an.hypotheses %}<h3>Hypothèses suivies</h3><ul class="tight">{% for h in an.hypotheses %}<li><span class="badge">{{ h.statut.replace('_', ' ') }}</span> {{ h.hypothese }} <span class="muted">· {{ h.comment_verifier }}{% if h.preuve %} · {{ h.preuve }}{% endif %}</span></li>{% endfor %}</ul>{% endif %}
+      {% if an.a_surveiller %}<h3>À surveiller</h3><ul class="tight">{% for x in an.a_surveiller %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+      {% if an.visibilite_ia %}<p><strong>Visibilité IA :</strong> {{ an.visibilite_ia }}</p>{% endif %}
+      {% if an.donnees_manquantes %}<p class="muted">Données manquantes : {{ an.donnees_manquantes|join(' · ') }}</p>{% endif %}
+      {% if an.insights %}<table>{% for i in an.insights %}<tr><td><span class="badge">{{ i.impact }}</span></td><td><strong>{{ i.titre }}</strong><br><span class="muted">{{ i.constat }}</span></td></tr>{% endfor %}</table>{% endif %}
+    </details>
+    {% set who = 'seo_analyst' %}{% include "_rate.html" %}
+  </div>
+  {% endif %}
+</div>
+</div>
 {% endblock %}

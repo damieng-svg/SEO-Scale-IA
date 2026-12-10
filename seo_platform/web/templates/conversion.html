@@ -11,7 +11,7 @@
 {% else %}
 {% set f = c.entonnoir %}{% set e = f.etapes %}{% set t = f.taux %}
 {% set labels = {'ctr_google': 'Google → clic', 'reserver_par_visite': 'Visite → clic « Réserver »', 'rdv_par_clic_reserver': 'Clic « Réserver » → rendez-vous cal.com', 'venus_par_rdv': 'Rendez-vous → cabinet présent', 'signes_par_analyse': 'Analyse → signé'} %}
-<div class="card" style="border-left:4px solid var(--accent)"><strong>Semaine du {{ c.jour }}</strong><p style="margin:6px 0">{{ c.rapport.synthese }}</p>
+<div class="card highlight"><strong>Semaine du {{ c.jour }}</strong><p style="margin:6px 0">{{ c.rapport.synthese }}</p>
   {% if f.fuite_principale %}<p style="margin:0"><span class="badge a_corriger">Fuite principale</span> {{ labels[f.fuite_principale] }}</p>{% endif %}
   {% if c.refuses %}<p class="muted" style="margin:6px 0 0">Écartés : {% for r in c.refuses %}{{ r.titre }} ({{ r.raison }}){% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}</div>
 
@@ -23,7 +23,7 @@
   {% endfor %}
 </div>
 <table style="margin-top:12px"><tr><th>Étape</th><th>Taux</th><th>Repère</th><th>Écart</th></tr>
-{% for k, lab in labels.items() %}<tr {% if f.fuite_principale == k %}style="background:#fff6e5"{% endif %}><td>{{ lab }}</td><td>{{ ('%.1f %%'|format(t[k]*100)) if t[k] is not none else '—' }}</td><td class="muted">{{ '%.0f %%'|format(f.reperes[k]*100) }}</td><td>{{ ('×%.2f'|format(f.ecart_au_repere[k])) if k in f.ecart_au_repere else 'pas assez de volume' }}</td></tr>{% endfor %}
+{% for k, lab in labels.items() %}<tr {% if f.fuite_principale == k %}style="background:var(--warn-bg)"{% endif %}><td>{{ lab }}</td><td>{{ ('%.1f %%'|format(t[k]*100)) if t[k] is not none else '—' }}</td><td class="muted">{{ '%.0f %%'|format(f.reperes[k]*100) }}</td><td>{{ ('×%.2f'|format(f.ecart_au_repere[k])) if k in f.ecart_au_repere else 'pas assez de volume' }}</td></tr>{% endfor %}
 </table>
 <p class="muted" style="margin-bottom:0">{{ f.note }} {% if e.non_venus %}{{ e.non_venus }} rendez-vous non honoré(s).{% endif %}</p>
 </div>

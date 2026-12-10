@@ -29,7 +29,7 @@
 <h2>Passages des agents</h2>
 {% for r in runs %}
 <details class="card">
-  <summary>{{ r.started_at[:16].replace('T', ' ') }} UTC · {{ r.status }}</summary>
+  <summary>{{ r.started_at|paris }} · {{ r.status }}</summary>
   <pre style="white-space:pre-wrap;font-size:12px">{{ r.log }}</pre>
 </details>
 {% endfor %}

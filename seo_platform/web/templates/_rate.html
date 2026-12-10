@@ -1,0 +1,7 @@
+<form method="post" action="/retour/{{ who }}" class="rate" style="margin-top:14px;border-top:1px solid var(--line);padding-top:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+  {% if rated_today[who] %}<span class="muted">Merci, ton avis d'aujourd'hui est pris en compte au prochain passage.</span>{% else %}
+  <span class="muted" style="font-size:14px">Utile ?</span>
+  <input name="commentaire" placeholder="Pourquoi ? (c'est ce qui le fait progresser)" style="flex:1 1 100%;min-width:160px">
+  <button class="btn ok" name="utile" value="oui" style="padding:7px 14px">Utile</button>
+  <button class="btn bad" name="utile" value="non" style="padding:7px 14px">Pas utile</button>{% endif %}
+</form>

@@ -191,7 +191,35 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
     app = FastAPI(title="SEO Scale IA", docs_url=None, redoc_url=None)
     security = HTTPBasic()
 
-    TEMPLATES.env.globals.update(agent_names=AGENT_NAMES, kind_labels=KIND_LABELS, status_labels=STATUS_LABELS)
+    TEMPLATES.env.globals.update(agent_names=AGENT_NAMES, kind_labels=KIND_LABELS, status_labels=STATUS_LABELS,
+                                 pending_count=lambda: len(db.list_proposals(status=PENDING, limit=500)))
+
+    def paris(value: str | None) -> str:
+        """Horodatage UTC enregistré -> « 10/12 à 16:47 » à l'heure de Paris."""
+        from zoneinfo import ZoneInfo
+
+        if not value:
+            return ""
+        try:
+            dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        except ValueError:
+            return str(value)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(ZoneInfo("Europe/Paris")).strftime("%d/%m à %H:%M")
+
+    TEMPLATES.env.filters["paris"] = paris
+
+    fonts_dir = Path(__file__).resolve().parent.parent / "fonts"
+
+    @app.get("/static/fonts/{name}")
+    def font(name: str):
+        from fastapi.responses import FileResponse
+
+        f = fonts_dir / name
+        if not name.endswith(".woff2") or "/" in name or not f.exists():
+            raise HTTPException(404)
+        return FileResponse(f, media_type="font/woff2", headers={"Cache-Control": "public, max-age=31536000"})
 
     def auth(credentials: HTTPBasicCredentials = Depends(security)) -> str:
         if not settings.dashboard_password:
