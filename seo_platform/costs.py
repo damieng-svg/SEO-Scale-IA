@@ -66,7 +66,8 @@ def flush(db, run_id: int | None, day: date) -> float:
     with db.tx() as c:
         c.executescript(SCHEMA)
         for (prov, model, usage), g in groups.items():
-            usd = price(model, g["input"], g["output"], g["searches"], prov)
+            usd = (0.09 * g["calls"] if prov == "dataforseo"  # facturé à l'appel
+                   else price(model, g["input"], g["output"], g["searches"], prov))
             total += usd
             c.execute("INSERT INTO api_costs (day, run_id, provider, model, usage, calls, input_tokens, "
                       "output_tokens, searches, usd) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",

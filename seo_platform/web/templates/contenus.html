@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Contenus · SEO Scale IA{% endblock %}
+{% block content %}
+<h1>Contenus</h1>
+<p class="muted">Chaque semaine, l'inventaire dit ce que fait chaque page et quoi en faire. Le Content Strategist et le
+SEO Director partent de là : retravailler une page existante passe avant d'en créer une nouvelle.</p>
+
+<h2>Inventaire{% if inv %} <span class="muted" style="font-size:14px">(du {{ inv.periode[0] }} au {{ inv.periode[1] }})</span>{% endif %}</h2>
+{% if inv %}
+<div class="card"><table>
+  <tr><th>Page</th><th>Statut</th><th>Clics (avant)</th><th>Impressions</th><th>Position</th><th>Requête principale</th><th>Clics « Réserver »</th></tr>
+  {% for r in inv.pages %}<tr><td>{{ r.url }}</td>
+    <td><span class="badge {{ 'bloquant' if r.statut == 'en_declin' else 'a_corriger' if r.statut in ('a_fusionner', 'a_mettre_a_jour') else 'conforme' if r.statut == 'performante' else '' }}">{{ {'en_declin': 'en déclin', 'a_fusionner': 'à fusionner', 'a_mettre_a_jour': 'à mettre à jour', 'sans_trafic': 'sans trafic', 'performante': 'performante', 'stable': 'stable'}[r.statut] }}</span>
+      {% if r.raison %}<br><span class="muted" style="font-size:12px">{{ r.raison }}</span>{% endif %}</td>
+    <td>{{ r.clics }} <span class="muted">({{ r.clics_avant }})</span></td><td>{{ r.impressions }}</td><td>{{ r.position or '—' }}</td>
+    <td>{{ r.requete_principale or '—' }}</td><td>{{ r.clics_reserver_ga4 }}</td></tr>{% endfor %}
+</table></div>
+{% if inv.bilan_articles %}<h2>Bilan des articles publiés</h2>
+<div class="card"><table><tr><th>Article</th><th>Publié le</th><th>Avant</th><th>J+28</th><th>Critère</th><th>Clics « Réserver »</th></tr>
+{% for a in inv.bilan_articles %}<tr><td>{{ a.article }}</td><td>{{ a.publie_le }}</td>
+<td class="muted">{% if a.avant %}{{ a.avant.clics }} clics, pos. {{ a.avant.position }}{% else %}nouvelle page{% endif %}</td>
+<td>{% if a.j28 is mapping %}{{ a.j28.clics }} clics, pos. {{ a.j28.position }}{% else %}<span class="muted">{{ a.j28 }}</span>{% endif %}</td>
+<td class="muted">{{ a.critere_succes or '' }}</td><td>{{ a.clics_reserver_ga4_28j }}</td></tr>{% endfor %}</table></div>{% endif %}
+{% else %}<div class="card muted">Premier inventaire au prochain passage des agents (Search Console nécessaire).</div>{% endif %}
+
+<h2>Pages par matière</h2>
+{% if mat %}
+<div class="card"><p class="muted" style="margin-top:0">Une page par matière seulement si les recherches mensuelles atteignent {{ mat.seuil }} (somme des requêtes ci-dessous, Google France). Mesuré le {{ mat.jour }}.</p>
+<table><tr><th>Matière</th><th>Recherches / mois</th><th>Détail</th><th>Page existante</th><th></th></tr>
+{% for m in mat.matieres %}<tr><td>{{ m.matiere }}{% if m.demande_vue_dans_le_registre %} <span class="badge">vue en rendez-vous</span>{% endif %}</td>
+<td><strong>{{ m.volume_mensuel_total }}</strong></td><td class="muted">{% for r in m.requetes %}{{ r.requete }} ({{ r.volume }}){{ ', ' if not loop.last }}{% endfor %}</td>
+<td>{{ m.page_existante or '—' }}</td><td>{{ '✓ justifiée' if m.page_justifiee else '' }}</td></tr>{% endfor %}</table></div>
+{% elif dfs %}<div class="card muted">Mesure au prochain passage des agents (une fois par mois).</div>
+{% else %}<div class="card">DataForSEO n'est pas connecté : ajoute <code>DATAFORSEO_LOGIN</code> et <code>DATAFORSEO_PASSWORD</code> dans Railway. Sans volumes mesurés, aucune page par matière n'est proposée.</div>{% endif %}
+
+{% if gaps %}<h2>Questions où les IA ne nous citent pas</h2>
+<div class="card"><table><tr><th>Question</th><th>Cités à notre place</th><th>Sources utilisées par les IA</th></tr>
+{% for g in gaps %}<tr><td>{{ g.question }}</td><td>{{ g.concurrents_cites|join(', ') or '—' }}</td><td class="muted">{{ g.sources_citees|join(', ') }}</td></tr>{% endfor %}</table></div>{% endif %}
+
+<p class="muted">DataForSEO ce mois-ci : {{ budget.appels_ce_mois }} appel(s) sur {{ budget.plafond }} autorisés (environ 0,09 $ l'appel).</p>
+{% endblock %}

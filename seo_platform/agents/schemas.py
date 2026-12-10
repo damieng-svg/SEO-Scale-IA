@@ -115,6 +115,42 @@ class ContentIdea(BaseModel):
     priorite: Literal["haute", "moyenne", "basse"]
 
 
+class LienSortant(BaseModel):
+    url: str
+    ancre: str
+
+
+class ContentBrief(BaseModel):
+    """Brief v2 : bâti après enquête (Google, pages concurrentes, nos pages, volumes)."""
+    type: Literal["nouvel_article", "mise_a_jour", "page_matiere"]
+    titre: str
+    url_existante: str = Field(description="URL à mettre à jour, vide pour un nouveau contenu")
+    mot_cle_principal: str
+    volume_mensuel: int = Field(description="Volume Google France (DataForSEO) ; -1 si inconnu")
+    mots_cles_secondaires: list[str]
+    intention: str = Field(description="Ce que cherche l'avocat qui tape la requête")
+    etape: Literal["decouverte", "comparaison", "decision"] = Field(
+        description="Où en est le lecteur : découvre le sujet, compare des solutions, prêt à choisir une agence")
+    serp: str = Field(description="Ce que montre Google aujourd'hui : types de pages, formats, longueur, sous-sujets "
+                                  "communs, questions posées, réponse IA présente ou non")
+    angle: str = Field(description="Ce qui nous différencie de ce qui est déjà classé")
+    plan: list[str] = Field(description="Intertitres H2/H3 dans l'ordre")
+    longueur_cible: int = Field(description="Nombre de mots visé, justifié par la SERP")
+    sous_sujets_obligatoires: list[str]
+    questions_ia: list[str] = Field(description="Questions posées aux IA où nous sommes absents, à couvrir")
+    passages_citables: list[str] = Field(description="Définitions, chiffres sourcés, listes que les IA peuvent reprendre")
+    preuves: list[str] = Field(description="Preuves à intégrer : étude de cas, résultats, expérience de Damien")
+    cta: str = Field(description="Quel appel à l'action et où le placer")
+    liens_sortants: list[LienSortant] = Field(description="Liens à faire depuis ce contenu, dont une page qui vend")
+    liens_entrants: list[str] = Field(description="Pages existantes qui devront pointer vers ce contenu")
+    title: str = Field(description="Balise title proposée, 60 caractères max")
+    meta_description: str = Field(description="155 caractères max")
+    vigilance_deontologie: list[str] = Field(description="Points de déontologie à anticiper pour ce sujet")
+    justification: str = Field(description="Pourquoi ce contenu maintenant : données et enjeu business")
+    critere_succes_j28: str
+    priorite: Literal["haute", "moyenne", "basse"]
+
+
 class ContentPlan(BaseModel):
     synthese: str
     idees: list[ContentIdea]

@@ -36,6 +36,9 @@ def _extra_sources(settings: Settings) -> dict:
     from .sources.pagespeed import PageSpeed
 
     out: dict = {"pagespeed": PageSpeed(settings.pagespeed_api_key)}
+    if settings.dataforseo_login and settings.dataforseo_password:
+        from .sources.dataforseo import DataForSEO
+        out["dataforseo"] = DataForSEO(settings.dataforseo_login, settings.dataforseo_password)
     if settings.bing_api_key:
         from .sources.bing import BingWebmaster
         out["bing"] = BingWebmaster(settings.bing_api_key, settings.gsc_property)

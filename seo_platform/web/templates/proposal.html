@@ -49,15 +49,31 @@
 
 {% elif p.kind == "content_brief" %}
 <div class="card">
-  <p><strong>Mot-clé principal :</strong> {{ d.mot_cle_principal }} · <strong>priorité :</strong> {{ d.priorite }}</p>
+  <p><strong>Mot-clé principal :</strong> {{ d.mot_cle_principal }}
+    {% if d.volume_mensuel is defined %} · <strong>volume :</strong> {{ d.volume_mensuel if d.volume_mensuel >= 0 else 'inconnu' }}{% if d.volume_mensuel >= 0 %} recherches/mois{% endif %}{% endif %}
+    · <strong>priorité :</strong> {{ d.priorite }}{% if d.etape %} · <span class="badge">{{ {'decouverte': 'découverte', 'comparaison': 'comparaison', 'decision': 'décision'}[d.etape] }}</span>{% endif %}</p>
   <p><strong>Mots-clés secondaires :</strong> {{ d.mots_cles_secondaires|join(', ') }}</p>
   {% if d.url_existante %}<p><strong>Page à mettre à jour :</strong> <a href="{{ d.url_existante }}" target="_blank" rel="noopener">{{ d.url_existante }}</a></p>{% endif %}
   <p><strong>Intention :</strong> {{ d.intention }}</p>
+  {% if d.serp %}<p><strong>Ce que montre Google :</strong> {{ d.serp }}</p>{% endif %}
   <p><strong>Angle :</strong> {{ d.angle }}</p>
-  <strong>Plan proposé</strong><ul class="tight">{% for h in d.plan %}<li>{{ h }}</li>{% endfor %}</ul>
-  <strong>Maillage interne</strong><ul class="tight">{% for l in d.maillage_interne %}<li>{{ l }}</li>{% endfor %}</ul>
   <p><strong>Pourquoi maintenant :</strong> {{ d.justification }}</p>
-  <p class="muted">Si tu valides, le Content Writer rédige l'article au prochain passage des agents.</p>
+  {% if d.critere_succes_j28 %}<p><strong>Critère de succès à J+28 :</strong> {{ d.critere_succes_j28 }}</p>{% endif %}
+  <details {% if p.status == 'pending' %}open{% endif %}><summary><strong>Détail du brief pour le rédacteur</strong></summary>
+  {% if d.title %}<p><strong>Title :</strong> {{ d.title }} <span class="muted">({{ d.title|length }})</span><br><strong>Meta :</strong> {{ d.meta_description }} <span class="muted">({{ d.meta_description|length }})</span></p>{% endif %}
+  {% if d.longueur_cible %}<p><strong>Longueur cible :</strong> {{ d.longueur_cible }} mots</p>{% endif %}
+  <strong>Plan</strong><ul class="tight">{% for h in d.plan %}<li>{{ h }}</li>{% endfor %}</ul>
+  {% if d.sous_sujets_obligatoires %}<strong>Sous-sujets obligatoires</strong><ul class="tight">{% for x in d.sous_sujets_obligatoires %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+  {% if d.questions_ia %}<strong>Questions posées aux IA à couvrir</strong><ul class="tight">{% for x in d.questions_ia %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+  {% if d.passages_citables %}<strong>Passages citables</strong><ul class="tight">{% for x in d.passages_citables %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+  {% if d.preuves %}<strong>Preuves à utiliser</strong><ul class="tight">{% for x in d.preuves %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+  {% if d.cta %}<p><strong>Appel à l'action :</strong> {{ d.cta }}</p>{% endif %}
+  {% if d.liens_sortants %}<strong>Liens depuis ce contenu</strong><ul class="tight">{% for l in d.liens_sortants %}<li>{{ l.url }} · « {{ l.ancre }} »</li>{% endfor %}</ul>{% endif %}
+  {% if d.liens_entrants %}<strong>Pages qui devront pointer vers ce contenu</strong><ul class="tight">{% for l in d.liens_entrants %}<li>{{ l }}</li>{% endfor %}</ul>{% endif %}
+  {% if d.maillage_interne %}<strong>Maillage interne</strong><ul class="tight">{% for l in d.maillage_interne %}<li>{{ l }}</li>{% endfor %}</ul>{% endif %}
+  {% if d.vigilance_deontologie %}<strong>Vigilance déontologique</strong><ul class="tight">{% for x in d.vigilance_deontologie %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+  </details>
+  <p class="muted">Si tu valides, le Content Writer rédige le contenu au prochain passage des agents.</p>
 </div>
 
 {% elif p.kind == "article_draft" %}

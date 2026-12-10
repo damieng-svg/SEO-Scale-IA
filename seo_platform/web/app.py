@@ -11,7 +11,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.templating import Jinja2Templates
 
-from .. import ai_visibility, costs, extras, leads, publisher, tech_crawl
+from .. import ai_visibility, content_inventory, costs, extras, keywords, leads, publisher, tech_crawl
 from ..agents import technical_seo
 from ..agents.base import add_report_feedback, load_prompt, report_feedback
 from ..config import Settings, load_settings
@@ -67,11 +67,16 @@ FICHES = {
                    "arrivent seules ; les autres passent par le Director. La vitesse mesurée est celle de Google sur mobile.",
     },
     "content_strategist": {
-        "quand": "Sur mission du SEO Director.",
-        "lit": "La requête et l'angle fixés par le Director, la Search Console, les pages existantes du site.",
-        "produit": "Un brief : mot-clé, intention, angle, plan, maillage interne, justification.",
+        "quand": "Sur mission du SEO Director. L'inventaire du contenu (sans IA) est mis à jour chaque semaine, "
+                 "les volumes par matière chaque mois.",
+        "lit": "L'inventaire (statut de chaque page, clics « Réserver »), les résultats Google de la requête et les "
+               "pages classées, nos pages, les volumes de recherche (DataForSEO, plafonné), le registre des "
+               "rendez-vous, les questions où les IA ne nous citent pas, le bilan des articles à J+28.",
+        "produit": "Un brief complet : volume, ce que montre Google, angle, plan, longueur, sous-sujets, passages "
+                   "citables par les IA, preuves, appel à l'action, liens, title/meta, vigilance déontologique, critère J+28.",
         "toi": "Tu valides le sujet et l'angle. Le Content Writer rédige l'article le lendemain.",
-        "limites": "Il ne repropose pas un mot-clé déjà en cours ou refusé depuis moins de 30 jours.",
+        "limites": "Il ne repropose pas un mot-clé déjà en cours ou refusé depuis moins de 30 jours. Pas de page par "
+                   "matière sans volume mesuré suffisant (30 recherches/mois). DataForSEO : 20 appels par mois au plus.",
     },
     "content_writer": {
         "quand": "Chaque matin, s'il y a des briefs validés (2 articles par jour au maximum).",
@@ -217,6 +222,15 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
         if p and p["kind"] == "meta_update" and p["status"] == PENDING and 0 <= index < len(p["payload"].get("variantes", [])):
             db.update_payload(pid, technical_seo.select_variant(p["payload"], index))
         return RedirectResponse(f"/p/{pid}", status_code=303)
+
+    @app.get("/contenus", response_class=HTMLResponse)
+    def contenus(request: Request, user: str = Depends(auth)):
+        data = content_inventory.latest(db)
+        return TEMPLATES.TemplateResponse(request, "contenus.html", {
+            "inv": data["inventaire"], "mat": data["pages_par_matiere"], "gaps": content_inventory.ai_gaps(db),
+            "budget": keywords.budget(db, settings, date.today()),
+            "dfs": bool(settings.dataforseo_login and settings.dataforseo_password),
+        })
 
     @app.get("/technique", response_class=HTMLResponse)
     def technique(request: Request, user: str = Depends(auth)):

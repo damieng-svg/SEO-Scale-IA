@@ -44,6 +44,7 @@ class Context:
     calcom: object | None = None    # réservations cal.com
     ga4: object | None = None       # Google Analytics 4
     pagespeed: object | None = None  # PageSpeed Insights (Core Web Vitals)
+    dataforseo: object | None = None  # volumes de recherche (budget plafonné)
     run_id: int | None = None
     today: date = field(default_factory=date.today)
 

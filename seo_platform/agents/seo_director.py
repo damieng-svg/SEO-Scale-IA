@@ -7,7 +7,7 @@ from datetime import date, timedelta
 
 from pydantic import BaseModel, Field
 
-from .. import ai_visibility, extras, impact, leads, tech_crawl
+from .. import ai_visibility, content_inventory, extras, impact, leads, tech_crawl
 from ..db import REVISION, now_iso
 from ..analysis import normalize
 from ..profile import get_profile, objectives, profile_block
@@ -221,6 +221,8 @@ def investigate(ctx: Context, analysis, analyst_report, weekly: bool = True) -> 
         + json.dumps(_ai_brief(ctx), ensure_ascii=False),
         "## Santé technique du site (contrôle quotidien du Technical SEO, sans IA)\n"
         + json.dumps(tech_crawl.summary(technical_seo.latest(ctx.db)), ensure_ascii=False),
+        "## Contenus : inventaire (statut de chaque page), bilan des articles, pages par matière, questions IA sans nous\n"
+        + json.dumps(content_inventory.brief_for_agents(ctx.db), ensure_ascii=False),
         "## Corrections techniques et balisages validés, pas encore faits par Damien\n"
         + ("\n".join(f"- {p['title']} (depuis le {p['created_at'][:10]})"
                      for k in ("tech_fix", "schema_markup", "internal_links")
@@ -319,6 +321,7 @@ def run_day(ctx: Context) -> dict:
     done += step("GA4 / cal.com", extras.collect_daily, ctx) or []
     done += step("Bing / indexation Google", extras.collect_weekly, ctx) or []
     done += step("Contrôle technique", technical_seo.daily_check, ctx) or []
+    done += step("Inventaire du contenu", content_inventory.collect, ctx) or []
     analysis = step("SEO Analyst (collecte)", seo_analyst.collect, ctx)
     analyst_report = step("SEO Analyst (analyse)", seo_analyst.report, ctx, analysis) if analysis else None
 

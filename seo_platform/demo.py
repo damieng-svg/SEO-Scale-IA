@@ -226,9 +226,14 @@ class FakeLLM:
         self.calls.append(("run_agent" if finish_tool == "terminer_journee" else f"run_agent:{finish_tool}", prompt))
         from . import costs
         costs.track("anthropic", "claude-opus-5-5", 60000, 6000, 3 if web_search else 0,
-                    {"terminer_journee": "SEO Director (enquête)", "proposer_balises": "Technical SEO"}.get(finish_tool, "SEO Analyst"))
+                    {"terminer_journee": "SEO Director (enquête)", "proposer_balises": "Technical SEO",
+                     "rendre_brief": "Content Strategist"}.get(finish_tool, "SEO Analyst"))
         if finish_tool == "proposer_balises":
             return _meta_choices()
+        if finish_tool == "rendre_brief":
+            handlers["lire_page"]({"url": SITE + "blog/referencement-avocat"})
+            vols = handlers["volumes_recherche"]({"mots_cles": ["référencement avocat", "seo avocat"]})
+            return _brief(vols["volumes"].get("référencement avocat"))
         if finish_tool == "rendre_analyse":
             handlers["search_console"]({"dimensions": ["page", "device"], "jours": 28,
                                         "filtre_requete": "agence seo avocat", "filtre_page": "", "limite": 20})
@@ -337,6 +342,43 @@ def _meta():
         justification="La requête est en position 2,8 : le title actuel n'affiche pas le mot-clé exact au début "
                       "ni de bénéfice concret. La meta ajoute la preuve (suivi des dossiers) et l'offre d'analyse.",
     )
+
+
+def _brief(volume):
+    return {
+        "type": "mise_a_jour", "titre": "Référencement avocat : le guide complet (Google, annuaires, IA, coûts)",
+        "url_existante": SITE + "blog/referencement-avocat", "mot_cle_principal": "référencement avocat",
+        "volume_mensuel": volume if volume is not None else -1,
+        "mots_cles_secondaires": ["seo avocat", "référencement site avocat", "référencement naturel avocat"],
+        "intention": "Comprendre comment être trouvé sur Google et combien ça coûte, avant de choisir un prestataire.",
+        "etape": "comparaison",
+        "serp": "Top 5 : 3 guides d'agences (2 000 à 3 000 mots), 1 annuaire, 1 article du Village de la Justice. "
+                "Tous parlent de Google, aucun ne chiffre le coût par dossier signé ni ne traite les IA. Réponse IA "
+                "affichée en haut, qui cite deux agences concurrentes.",
+        "angle": "Le coût réel par dossier signé et la visibilité dans les IA, avec l'étude de cas comme preuve.",
+        "plan": ["H2 Ce que le référencement change pour un cabinet", "H2 Google, Maps, annuaires et IA : où se jouent les dossiers",
+                 "H2 Combien ça coûte vraiment (et par dossier signé)", "H2 Étude de cas : Maître Cama",
+                 "H2 Ce que la déontologie permet et interdit", "H2 Questions fréquentes"],
+        "longueur_cible": 2600,
+        "sous_sujets_obligatoires": ["fiche Google Business Profile", "annuaires (CNB, Village de la Justice)",
+                                     "coûts et délais", "visibilité dans ChatGPT et les IA"],
+        "questions_ia": ["Quelle agence SEO pour un cabinet d'avocats ?", "Combien coûte le référencement d'un avocat ?"],
+        "passages_citables": ["Définition du référencement d'un cabinet d'avocats en deux phrases",
+                              "Liste numérotée des 5 leviers, du plus rapide au plus durable"],
+        "preuves": ["Étude de cas Maître Valérie Cama (chiffres de la page)", "Offre : pack 9 mois, garantie sans résultat"],
+        "cta": "Encadré « Mon analyse offerte » (/#rdv) après l'introduction et en conclusion.",
+        "liens_sortants": [{"url": SITE, "ancre": "agence SEO pour avocats"},
+                           {"url": SITE + "etude-de-cas-maitre-valerie-cama", "ancre": "étude de cas d'un cabinet"}],
+        "liens_entrants": [SITE + "blog/referencement-local-avocat", SITE + "blog/trouver-des-clients-avocat"],
+        "title": "Référencement avocat : Google, IA et vrai coût par dossier",
+        "meta_description": "Comment un cabinet d'avocats gagne des dossiers sur Google et dans les IA, combien ça coûte "
+                            "vraiment, et ce que la déontologie permet.",
+        "vigilance_deontologie": ["Pas de comparaison dénigrante avec d'autres agences",
+                                  "Pas de promesse de nombre de dossiers"],
+        "justification": "≈930 impressions en position 22 : la page existe, elle est à portée de la page 1.",
+        "critere_succes_j28": "Position moyenne ≤ 15 sur « référencement avocat » à J+28.",
+        "priorite": "haute",
+    }
 
 
 def _meta_choices():

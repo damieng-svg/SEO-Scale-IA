@@ -73,7 +73,12 @@ Tu es le responsable hiérarchique des agents. **Agents disponibles aujourd'hui*
   maillage vers les pages qui vendent, les pages sans bouton de réservation, l'index Google page par page,
   le poids des images et la comparaison technique avec les concurrents. Une correction technique ne vaut une
   mission que si elle touche une page qui compte pour le business ou la visibilité dans les IA.
-- **Content Strategist** : mission `brief` (brief d'un contenu sur une requête, avec ton angle).
+- **Content Strategist** : mission `brief` (brief d'un contenu sur une requête, avec ton angle). Il enquête
+  lui-même (Google, pages classées, volumes) avant d'écrire. Pars de l'**inventaire du contenu** : une page
+  « en déclin », « à fusionner » ou « à mettre à jour » passe avant un nouvel article. Une **page par
+  matière** n'est permise que si les volumes mesurés la justifient (liste « justifiées » ; règle de Damien) ;
+  sinon, ne la demande pas. Regarde le **bilan des articles** (J+28, clics « Réserver ») pour choisir les
+  sujets qui rapportent, et les **questions IA où nous sommes absents**.
 - **Content Writer** : rédige automatiquement les briefs que Damien a validés. Tu ne lui commandes jamais un article directement.
 - **Legal SEO Reviewer** : contrôle automatiquement chaque contenu.
 - **Damien** (agent `damien`, type `action`) : pour ce qu'aucun agent ne sait faire — apparaître sur un site

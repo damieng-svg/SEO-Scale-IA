@@ -734,3 +734,78 @@ def test_weekly_index_competitors_and_internal_links(env):
     assert p["status"] == "applied" and "Vérifié corrigé" in p["apply_result"]
     page = client.get("/technique", auth=auth).text
     assert "Liens vers les pages qui vendent" in page and "Comparaison avec les concurrents" in page
+
+
+class FakeDFS:
+    def __init__(self):
+        self.calls = []
+
+    def search_volume(self, keywords):
+        self.calls.append(list(keywords))
+        vol = {"seo avocat droit de la famille": 40, "référencement avocat droit de la famille": 20,
+               "seo avocat droit pénal": 10, "référencement avocat": 880, "seo avocat": 590}
+        return {k: {"volume": vol.get(k, 0), "cpc_usd": 3.2, "concurrence_ads": "LOW", "12_mois": []} for k in keywords}
+
+
+def test_dataforseo_budget_cache_and_matter_rule(env):
+    from seo_platform import content_inventory, keywords
+
+    settings, db, llm, factory = env
+    ctx = factory()
+    ctx.dataforseo = FakeDFS()
+    assert keywords.volumes(ctx, ["SEO avocat"])["seo avocat"]["volume"] == 590
+    keywords.volumes(ctx, ["seo avocat"])  # en cache : pas de nouvel appel
+    assert len(ctx.dataforseo.calls) == 1
+    settings.dataforseo_max_calls = 1
+    out = keywords.volumes(ctx, ["un autre mot-clé"])
+    assert out["un autre mot-clé"]["volume"] is None and len(ctx.dataforseo.calls) == 1  # plafond respecté
+
+    settings.dataforseo_max_calls = 20
+    mat = content_inventory.matter_opportunities(ctx)
+    fam = next(m for m in mat["matieres"] if m["matiere"] == "droit de la famille")
+    pen = next(m for m in mat["matieres"] if m["matiere"] == "droit pénal")
+    assert fam["volume_mensuel_total"] == 60 and fam["page_justifiee"]
+    assert not pen["page_justifiee"]  # 10 recherches : pas de page (règle de Damien)
+    assert len(ctx.dataforseo.calls) == 2  # toutes les matières en un seul appel
+
+
+def test_content_inventory_statuses_and_page(env):
+    from seo_platform import content_inventory
+    from seo_platform.agents import technical_seo
+
+    settings, db, llm, factory = env
+    ctx = factory()
+    technical_seo.daily_check(ctx)
+    done = content_inventory.collect(ctx)
+    assert any("Inventaire du contenu" in d for d in done)
+    inv = content_inventory.latest(db)["inventaire"]
+    statuts = {r["url"].replace(SITE, ""): r["statut"] for r in inv["pages"]}
+    assert statuts["blog/referencement-avocat"] in ("a_fusionner", "a_mettre_a_jour")
+    assert statuts["etude-de-cas-maitre-valerie-cama"] == "sans_trafic"
+    assert content_inventory.collect(ctx) == []  # une fois par semaine
+    client = TestClient(create_app(settings, db, context_factory=factory))
+    page = client.get("/contenus", auth=("damien", "pw")).text
+    assert "Inventaire" in page and "DataForSEO n'est pas connecté" in page
+
+
+def test_brief_v2_investigation_and_matter_refusal(env):
+    from seo_platform.agents import content_strategist
+    from seo_platform.agents.schemas import ContentBrief
+    from seo_platform.demo import _brief
+
+    settings, db, llm, factory = env
+    ctx = factory()
+    ctx.dataforseo = FakeDFS()
+    pid = content_strategist.mission_brief(ctx, {"requete": "référencement avocat", "cible": "référencement avocat",
+                                                 "justification_business": "x"})
+    p = db.get_proposal(pid)
+    assert p["payload"]["volume_mensuel"] == 880 and p["payload"]["serp"] and p["payload"]["passages_citables"]
+    prompt = next(pr for name, pr in llm.calls if name == "run_agent:rendre_brief")
+    assert "inventaire_disponible" in prompt and "questions_ia_ou_nous_sommes_absents" in prompt
+    client = TestClient(create_app(settings, db, context_factory=factory))
+    assert "Ce que montre Google" in client.get(f"/p/{pid}", auth=("damien", "pw")).text
+
+    low = ContentBrief.model_validate(_brief(-1) | {"type": "page_matiere", "mot_cle_principal": "seo avocat droit pénal"})
+    assert content_strategist._store(ctx, low, key="brief:x", summary="") is None  # 10 recherches < 30
+    ok = ContentBrief.model_validate(_brief(-1) | {"type": "page_matiere", "mot_cle_principal": "seo avocat droit de la famille"})
+    assert content_strategist._store(ctx, ok, key="brief:y", summary="") is not None
