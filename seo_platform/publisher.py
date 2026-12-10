@@ -3,7 +3,7 @@
 - meta_update   -> title/meta modifiés dans Webflow (site de travail, publication manuelle)
 - article_draft -> article créé (ou mis à jour) en brouillon dans la collection Blog
 - content_brief -> rien ici : le Content Writer le rédige au prochain passage
-- tech_fix      -> tâche à faire à la main, marquée comme prise en compte
+- tech_fix / schema_markup -> à faire dans Webflow par Damien, revérifié par le contrôle technique
 """
 from __future__ import annotations
 
@@ -30,9 +30,9 @@ def apply(db: Database, settings: Settings, proposal: dict, webflow: Webflow | N
         return "Nouveau plan SEO en vigueur."
     if kind == "owner_action":
         return "Action ajoutée à ta liste : clique sur « C'est fait » quand tu l'as réalisée."
-    if kind == "tech_fix":
-        db.set_status(proposal["id"], APPLIED, applied_at=now_iso(), apply_result="À corriger dans Webflow.")
-        return "Correction technique notée."
+    if kind in ("tech_fix", "schema_markup"):
+        return ("Ajouté à « Tes actions en cours » : fais-le dans Webflow, publie le site, puis clique « C'est fait ». "
+                "Le contrôle technique du lendemain vérifie que c'est bien corrigé.")
     if kind not in ("meta_update", "article_draft"):
         return "Aucune action automatique pour ce type."
 

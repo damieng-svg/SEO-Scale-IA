@@ -18,6 +18,7 @@
 <div class="grid" style="margin-top:18px">
   <div class="card kpi"><div class="v">{{ counts.pending }}</div><div class="l">propositions à valider</div></div>
   <div class="card kpi"><div class="v">{{ counts.blocking }}</div><div class="l">bloquées par le Legal Reviewer</div></div>
+  {% if tech.disponible %}<a class="card kpi" href="/technique" style="text-decoration:none;color:inherit"><div class="v">{{ tech.score_sante }}/100</div><div class="l">santé technique{% if tech.score_precedent is not none and tech.score_precedent != tech.score_sante %} <span class="delta {{ 'up' if tech.score_sante > tech.score_precedent else 'down' }}">{{ '%+d'|format(tech.score_sante - tech.score_precedent) }}</span>{% endif %}{% if tech.evolution.regressions %} · <span class="delta down">{{ tech.evolution.regressions|length }} régression(s)</span>{% endif %}</div></a>{% endif %}
   <a class="card kpi" href="/historique#couts" style="text-decoration:none;color:inherit"><div class="v">{{ costs.mois_usd }} $</div><div class="l">coût API ce mois-ci (projection {{ costs.projection_mois_usd }} $)</div></a>
   {% if metrics %}
   {% set c, pv = metrics.current, metrics.previous %}
@@ -103,9 +104,10 @@
 <h2>Tes actions en cours</h2>
 {% for p in my_actions %}
 <div class="card item">
-  <div><span class="badge">{{ p.payload.minutes_action or '?' }} min</span>{% if p.payload.mission and p.payload.mission.score_priorite %}<span class="badge score">{{ p.payload.mission.score_priorite }}/25</span>{% endif %}
+  <div>{% if p.kind == 'owner_action' %}<span class="badge">{{ p.payload.minutes_action or '?' }} min</span>{% else %}<span class="badge">{{ kind_labels.get(p.kind, p.kind) }}</span>{% endif %}{% if p.payload.mission and p.payload.mission.score_priorite %}<span class="badge score">{{ p.payload.mission.score_priorite }}/25</span>{% endif %}
     <a href="/p/{{ p.id }}" class="t" style="color:inherit">{{ p.title }}</a>
-    <div class="muted">Validée le {{ (p.decided_at or p.created_at)[:10] }} · {{ p.summary[:160] }}</div></div>
+    <div class="muted">Validée le {{ (p.decided_at or p.created_at)[:10] }} · {{ p.summary[:160] }}</div>
+    {% if p.apply_result and p.apply_result.startswith('Encore') %}<div class="delta down">{{ p.apply_result }}</div>{% endif %}</div>
   <form method="post" action="/p/{{ p.id }}/fait"><button class="btn ok">C'est fait</button></form>
 </div>
 {% endfor %}

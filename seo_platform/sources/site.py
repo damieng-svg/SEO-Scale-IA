@@ -22,6 +22,16 @@ class PageInfo:
     text: str = ""
 
 
+@dataclass
+class Fetched:
+    """Réponse brute, sans suivre les redirections (pour le contrôle technique)."""
+    url: str
+    status: int
+    headers: dict[str, str]
+    html: str
+    ms: int
+
+
 class SiteReader(Protocol):
     def page(self, url: str) -> PageInfo | None: ...
     def sitemap_urls(self) -> list[str]: ...
@@ -67,3 +77,23 @@ class HttpSiteReader:
         except httpx.HTTPError:
             return []
         return re.findall(r"<loc>\s*(.*?)\s*</loc>", r.text)
+
+    def fetch(self, url: str, user_agent: str | None = None) -> Fetched | None:
+        import time
+
+        t0 = time.monotonic()
+        try:
+            r = self.http.get(url, follow_redirects=False,
+                              headers={"User-Agent": user_agent} if user_agent else None)
+        except httpx.HTTPError:
+            return None
+        ctype = r.headers.get("content-type", "")
+        return Fetched(url, r.status_code, {k.lower(): v for k, v in r.headers.items()},
+                       r.text if "html" in ctype else "", int((time.monotonic() - t0) * 1000))
+
+    def robots_txt(self) -> str:
+        try:
+            r = self.http.get(self.site_url + "robots.txt")
+            return r.text if r.status_code == 200 else ""
+        except httpx.HTTPError:
+            return ""

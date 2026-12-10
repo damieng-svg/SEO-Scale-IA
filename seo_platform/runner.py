@@ -33,7 +33,9 @@ def build_context(settings: Settings, db: Database, llm: LLM | None = None, gsc:
 
 def _extra_sources(settings: Settings) -> dict:
     """Bing, cal.com et GA4 ne sont branchés que si leurs clés sont présentes (jamais dans les tests)."""
-    out: dict = {}
+    from .sources.pagespeed import PageSpeed
+
+    out: dict = {"pagespeed": PageSpeed(settings.pagespeed_api_key)}
     if settings.bing_api_key:
         from .sources.bing import BingWebmaster
         out["bing"] = BingWebmaster(settings.bing_api_key, settings.gsc_property)

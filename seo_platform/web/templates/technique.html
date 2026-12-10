@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block title %}Santé technique · SEO Scale IA{% endblock %}
+{% block content %}
+<h1>Santé technique du site</h1>
+<p class="muted">Chaque matin, le Technical SEO explore tout le site comme Google (sans IA, donc gratuit) et le compare
+avec la veille. Les problèmes critiques et les régressions t'arrivent seuls en corrections à valider ; les autres
+passent par le SEO Director.</p>
+
+{% if t.disponible %}
+<div class="grid" style="margin:16px 0">
+  <div class="card kpi"><div class="v">{{ t.score_sante }}/100</div><div class="l">score de santé le {{ t.jour }}
+    {% if t.score_precedent is not none %}<span class="delta {{ 'up' if t.score_sante >= t.score_precedent else 'down' }}">{{ '%+d'|format(t.score_sante - t.score_precedent) }}</span>{% endif %}</div></div>
+  <div class="card kpi"><div class="v">{{ t.pages_indexables }}</div><div class="l">pages indexables sur {{ t.pages_explorees }} explorées</div></div>
+  <div class="card kpi"><div class="v">{{ t.pages_avec_jsonld }}</div><div class="l">pages avec données structurées (lisibles par les IA)</div></div>
+  <div class="card kpi"><div class="v">{{ 'OK' if not t.robots.moteurs_ia_bloques and not t.robots.refus_serveur else 'Bloqué' }}</div><div class="l">accès des robots de Google, Bing et des IA de recherche</div></div>
+</div>
+
+{% set e = t.evolution %}
+{% if e.regressions or e.resolus or e.changements %}
+<h2>Depuis le contrôle précédent</h2>
+<div class="card">
+  {% for i in e.regressions %}<p class="delta down" style="margin:4px 0">▼ {{ i.url }} : {{ i.code.replace('_', ' ') }} {{ i.detail }}</p>{% endfor %}
+  {% for i in e.resolus %}<p class="delta up" style="margin:4px 0">▲ Résolu : {{ i.url }} ({{ i.code.replace('_', ' ') }})</p>{% endfor %}
+  {% for c in e.changements %}<p class="muted" style="margin:4px 0">{{ c.url }} : {{ c.champ }} « {{ c.avant }} » → « {{ c.apres }} »</p>{% endfor %}
+</div>
+{% elif e.premier_controle %}<div class="card muted">Premier contrôle : les comparaisons commencent demain.</div>{% endif %}
+
+<h2>Problèmes relevés</h2>
+{% for g in t.problemes %}
+<details class="card" {% if g.gravite == 'critique' %}open{% endif %}>
+  <summary><span class="badge {{ 'bloquant' if g.gravite == 'critique' else 'a_corriger' if g.gravite == 'important' else '' }}">{{ g.gravite }}</span>
+    <strong>{{ g.probleme }}</strong> <span class="muted">· {{ g.pages|length }} page(s)</span></summary>
+  <table style="margin-top:8px">{% for pg in g.pages %}<tr><td>{{ pg.url }}</td><td class="muted">{{ pg.detail }}</td></tr>{% endfor %}</table>
+  <p><strong>Dans Webflow :</strong> {{ g.etapes_webflow }}</p>
+</details>
+{% else %}<div class="card">Aucun problème relevé.</div>{% endfor %}
+
+{% if t.vitesse %}
+<h2>Vitesse sur mobile (PageSpeed, {{ t.vitesse.jour }})</h2>
+<div class="card"><table>
+  <tr><th>Page</th><th>Score</th><th>Données réelles (Chrome)</th><th>Labo</th><th>Pistes</th></tr>
+  {% for r in t.vitesse.pages %}<tr><td>{{ r.url }}</td>
+    {% if r.erreur %}<td colspan="4" class="muted">Erreur : {{ r.erreur }}</td>{% else %}
+    <td><strong>{{ r.score_mobile }}</strong>/100</td>
+    <td>{% set f = r.terrain_page or r.terrain_site %}{% if f %}{{ f.global or '—' }}{% if not r.terrain_page %} <span class="muted">(site entier)</span>{% endif %}{% else %}<span class="muted">pas assez de visites</span>{% endif %}</td>
+    <td class="muted">LCP {{ r.labo.LCP }} · CLS {{ r.labo.CLS }} · TBT {{ r.labo.TBT }}</td>
+    <td class="muted">{% for o in r.pistes %}{{ o.titre }} (−{{ (o.gain_ms / 1000)|round(1) }} s){{ '; ' if not loop.last }}{% endfor %}</td>{% endif %}</tr>{% endfor %}
+</table></div>
+{% endif %}
+
+<h2>Robots</h2>
+<div class="card">
+  <p style="margin-top:0">robots.txt {{ 'présent' if t.robots.robots_txt else 'absent' }}{% if t.robots.sitemap_declare %}, sitemap déclaré{% endif %}.
+  {% if t.robots.moteurs_ia_bloques %}<span class="delta down">Bloqués : {{ t.robots.moteurs_ia_bloques|join(', ') }}.</span>{% else %}Google, Bing, ChatGPT, Perplexity, Claude et Mistral peuvent explorer le site.{% endif %}
+  {% if t.robots.refus_serveur %}<span class="delta down">Refusés par le serveur : {{ t.robots.refus_serveur|join(', ') }}.</span>{% endif %}
+  {% if t.robots.entrainement_bloques %}<span class="muted">Robots d'entraînement bloqués (ton choix) : {{ t.robots.entrainement_bloques|join(', ') }}.</span>{% endif %}</p>
+</div>
+
+<h2>Toutes les pages</h2>
+<div class="card"><table>
+  <tr><th>Page</th><th>Statut</th><th>Title</th><th>JSON-LD</th><th>Mots</th><th>Liens entrants</th><th>Profondeur</th></tr>
+  {% for url, p in pages %}<tr><td>{{ url }}</td><td>{{ p.status }}{% if p.noindex %} <span class="badge bloquant">noindex</span>{% endif %}</td>
+    <td class="muted">{{ p.title or p.redirige_vers or '' }}</td><td>{{ (p.jsonld or [])|join(', ') or '—' }}</td>
+    <td>{{ p.mots or '' }}</td><td>{{ p.liens_entrants }}</td><td>{{ p.profondeur if p.profondeur < 99 else '—' }}</td></tr>{% endfor %}
+</table></div>
+{% else %}
+<div class="card">Premier contrôle au prochain passage des agents.</div>
+{% endif %}
+{% endblock %}

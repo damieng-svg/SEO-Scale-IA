@@ -54,6 +54,7 @@ class Settings:
 
     # Sources complémentaires (facultatives)
     bing_api_key: str = ""
+    pagespeed_api_key: str = ""  # facultatif : PageSpeed Insights marche sans clé (quota réduit)
     calcom_api_key: str = ""
     ga4_property_id: str = ""
 
@@ -91,6 +92,7 @@ def load_settings(env_file: str | Path = ".env") -> Settings:
     if env.get("WEBFLOW_BLOG_FIELDS"):
         s.webflow_blog_fields.update(json.loads(env["WEBFLOW_BLOG_FIELDS"]))
     s.bing_api_key = env.get("BING_WEBMASTER_API_KEY", "")
+    s.pagespeed_api_key = env.get("PAGESPEED_API_KEY", "")
     s.calcom_api_key = env.get("CALCOM_API_KEY", "")
     s.ga4_property_id = env.get("GA4_PROPERTY_ID", "")
     s.dashboard_user = env.get("DASHBOARD_USER", s.dashboard_user)

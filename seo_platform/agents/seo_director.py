@@ -7,7 +7,7 @@ from datetime import date, timedelta
 
 from pydantic import BaseModel, Field
 
-from .. import ai_visibility, extras, impact, leads
+from .. import ai_visibility, extras, impact, leads, tech_crawl
 from ..db import REVISION, now_iso
 from ..analysis import normalize
 from ..profile import get_profile, objectives, profile_block
@@ -64,15 +64,15 @@ TOOLS = [
     ),
     _tool(
         "confier_mission",
-        "Confie une mission à un agent (technical_seo : meta ou audit ; content_strategist : brief) ou une action "
+        "Confie une mission à un agent (technical_seo : meta, audit ou schema ; content_strategist : brief) ou une action "
         "concrète à Damien (agent damien, type action) pour ce qu'aucun agent ne sait faire : apparaître sur un site "
         "cité par les IA, améliorer la conversion d'une page, corriger une annonce, maillage, données structurées… "
         "Le nombre de missions autorisé dépend du mode du jour. Zéro mission est une bonne réponse si rien ne le justifie.",
         {
             "agent": {"type": "string", "enum": ["technical_seo", "content_strategist", "damien"]},
-            "type": {"type": "string", "enum": ["meta", "brief", "audit", "action"]},
+            "type": {"type": "string", "enum": ["meta", "brief", "audit", "schema", "action"]},
             "titre": {"type": "string", "description": "Titre court et concret (verbe d'action)"},
-            "cible": {"type": "string", "description": "URL pour meta ou action sur une page, requête pour brief, vide sinon"},
+            "cible": {"type": "string", "description": "URL pour meta, schema ou action sur une page, requête pour brief, vide sinon"},
             "requete": {"type": "string", "description": "Requête principale visée"},
             "consigne": {"type": "string", "description": "Angle, contraintes ; pour une action Damien : les étapes précises, faisables sans toi"},
             "intention_commerciale": {"type": "string", "enum": ["forte", "moyenne", "faible"]},
@@ -132,7 +132,7 @@ def _handlers(ctx: Context, missions: list[dict], weekly: bool = True) -> dict:
         if not weekly and int(args.get("urgence") or 0) < 4:
             return {"refus": "Contrôle quotidien : seules les missions urgentes (urgence ≥ 4) sont acceptées. "
                              "Garde l'idée pour le plan d'action de la semaine."}
-        valid = {"technical_seo": ("meta", "audit"), "content_strategist": ("brief",), "damien": ("action",)}
+        valid = {"technical_seo": ("meta", "audit", "schema"), "content_strategist": ("brief",), "damien": ("action",)}
         if args["type"] not in valid.get(args["agent"], ()):
             return {"refus": f"Le type {args['type']} ne correspond pas à l'agent {args['agent']}."}
         if args["type"] == "action" and int(args.get("minutes_damien") or 0) > 60:
@@ -219,6 +219,12 @@ def investigate(ctx: Context, analysis, analyst_report, weekly: bool = True) -> 
                      ensure_ascii=False),
         "## Visibilité dans les IA (dernier relevé hebdomadaire et précédent)\n"
         + json.dumps(_ai_brief(ctx), ensure_ascii=False),
+        "## Santé technique du site (contrôle quotidien du Technical SEO, sans IA)\n"
+        + json.dumps(tech_crawl.summary(technical_seo.latest(ctx.db)), ensure_ascii=False),
+        "## Corrections techniques et balisages validés, pas encore faits par Damien\n"
+        + ("\n".join(f"- {p['title']} (depuis le {p['created_at'][:10]})"
+                     for k in ("tech_fix", "schema_markup")
+                     for p in ctx.db.list_proposals(status="approved", kind=k, limit=20)) or "Aucun."),
         "## GA4, Bing Webmaster, indexation Google (si connectés)\n"
         + (json.dumps(extras.latest(ctx.db), ensure_ascii=False) if extras.latest(ctx.db) else "Non connectés."),
         "## Plan SEO trimestriel validé\n" + (plan or "Aucun plan validé pour l'instant : propose-en un "
@@ -268,17 +274,10 @@ def execute_missions(ctx: Context, missions: list[dict], analysis) -> list[int]:
                     payload={"url": m.get("cible", "") if str(m.get("cible", "")).startswith("http") else "",
                              "etapes": m.get("consigne", ""), "minutes_action": m.get("minutes_damien"), "mission": m})
         elif m["type"] == "audit":
-            audit = technical_seo.audit_pages(ctx)
             ctx.db.set_kv("last_audit", ctx.today.isoformat())
-            for issue in (audit.problemes if audit else []):
-                if issue.gravite == "mineur":
-                    continue
-                key = f"tech:{issue.url}:{issue.probleme[:50]}"
-                if not ctx.db.has_open_dedup(key):
-                    created.append(ctx.db.add_proposal(
-                        agent="technical_seo", kind="tech_fix", run_id=ctx.run_id, dedup_key=key,
-                        title=f"[{issue.gravite}] {issue.probleme}", summary=issue.url,
-                        payload=issue.model_dump() | {"mission": m}))
+            created += technical_seo.mission_audit(ctx, m)
+        elif m["type"] == "schema":
+            pid = technical_seo.propose_schema(ctx, m["cible"], m)
         if pid:
             created.append(pid)
     return created
@@ -317,6 +316,7 @@ def run_day(ctx: Context) -> dict:
             done.append(f"Relevé de visibilité IA ({', '.join(e.name for e in ctx.ai_engines)})")
     done += step("GA4 / cal.com", extras.collect_daily, ctx) or []
     done += step("Bing / indexation Google", extras.collect_weekly, ctx) or []
+    done += step("Contrôle technique", technical_seo.daily_check, ctx) or []
     analysis = step("SEO Analyst (collecte)", seo_analyst.collect, ctx)
     analyst_report = step("SEO Analyst (analyse)", seo_analyst.report, ctx, analysis) if analysis else None
 

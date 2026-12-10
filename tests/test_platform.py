@@ -17,7 +17,7 @@ from seo_platform.web.app import create_app
 
 @pytest.fixture
 def env(tmp_path):
-    settings = Settings(database_path=str(tmp_path / "t.db"), dashboard_password="pw", run_token="tok")
+    settings = Settings(database_path=str(tmp_path / "t.db"), dashboard_password="pw", run_token="tok", site_url=SITE)
     db = Database(settings.database_path)
     llm = FakeLLM()
 
@@ -500,3 +500,141 @@ def test_director_owner_action_rhythm_and_memory(env):
     assert "refus" in h["confier_mission"](base)  # une seule mission en contrôle quotidien
     assert "refus" in seo_director._handlers(ctx, [], weekly=False)["confier_mission"](base | {"urgence": 2})
     assert "refus" in seo_director._handlers(ctx, [])["confier_mission"](base | {"agent": "damien"})
+
+
+class _SiteV2(FakeSite):
+    """Variante du site de démo : on corrige le lien cassé, on casse une page (noindex)."""
+
+    def __init__(self, fixed=False, noindex=False, robots=""):
+        self.fixed, self.noindex, self.robots = fixed, noindex, robots
+
+    def fetch(self, url, user_agent=None):
+        f = super().fetch(url, user_agent)
+        if self.fixed and f.html:
+            f.html = f.html.replace('<a href="/blog/ancien-article">lien</a>', "")
+        if self.noindex and url.endswith("blog/trouver-des-clients-avocat"):
+            f.html = f.html.replace("<head>", '<head><meta name="robots" content="noindex">')
+        return f
+
+    def robots_txt(self):
+        return self.robots or super().robots_txt()
+
+
+def test_tech_crawl_detects_issues_and_regressions():
+    from seo_platform import tech_crawl
+
+    c = tech_crawl.crawl(FakeSite(), SITE)
+    codes = {i["code"] for i in c.issues}
+    assert {"erreur_http", "lien_casse", "orpheline", "h1_multiple", "alt_manquant", "jsonld_absent",
+            "hors_sitemap"} <= codes
+    robots, issues = tech_crawl.check_robots(FakeSite(), SITE)
+    assert robots["entrainement_bloques"] == ["GPTBot"] and not issues  # bloquer l'entraînement n'est pas une erreur
+    _, issues = tech_crawl.check_robots(_SiteV2(robots="User-agent: OAI-SearchBot\nDisallow: /"), SITE)
+    assert issues[0]["code"] == "robot_bloque" and "OAI-SearchBot" in issues[0]["detail"]
+
+    old = {"pages": c.pages, "issues": c.issues}
+    c2 = tech_crawl.crawl(_SiteV2(fixed=True, noindex=True), SITE)
+    d = tech_crawl.diff(old, {"pages": c2.pages, "issues": c2.issues})
+    assert [i["code"] for i in d["regressions"]] == ["noindex"]
+    assert any(i["code"] == "lien_casse" for i in d["resolus"])
+    assert not any(i["url"].endswith("trouver-des-clients-avocat") for i in d["resolus"])
+    assert any(ch["champ"] == "noindex" for ch in d["changements"])
+    assert tech_crawl.score(c.issues) < 100
+
+
+def test_tech_daily_check_fix_cards_verification_and_bing(env):
+    from datetime import timedelta
+
+    from seo_platform.agents import technical_seo
+
+    settings, db, llm, factory = env
+    sent = []
+
+    class FakeBing:
+        def submit_urls(self, urls):
+            sent.extend(urls)
+            return len(urls)
+
+    ctx = factory()
+    ctx.bing = FakeBing()
+    done = technical_seo.daily_check(ctx)
+    assert any("santé" in x for x in done) and len(sent) == 7  # premier contrôle : pages du sitemap
+    fix = next(p for p in db.list_proposals(kind="tech_fix") if p["payload"]["code"] == "erreur_http")
+    assert "301 Redirects" in fix["payload"]["etapes"]
+    assert any(p["kind"] == "schema_markup" for p in db.list_proposals())  # une proposition JSON-LD par semaine
+
+    client = TestClient(create_app(settings, db, context_factory=factory))
+    auth = ("damien", "pw")
+    client.post(f"/p/{fix['id']}/decision", data={"verdict": "approve", "comment": ""}, auth=auth)
+    assert db.get_proposal(fix["id"])["status"] == "approved"
+    assert "Correction technique" in client.get("/", auth=auth).text  # dans « Tes actions en cours »
+    client.post(f"/p/{fix['id']}/fait", auth=auth)
+    # Lendemain, problème toujours là : la carte revient dans tes actions
+    ctx = factory()
+    ctx.today = ctx.today + timedelta(days=1)
+    technical_seo.daily_check(ctx)
+    p = db.get_proposal(fix["id"])
+    assert p["status"] == "approved" and p["apply_result"].startswith("Encore présent")
+    # Surlendemain, corrigé (la page n'existe plus et plus aucun lien n'y mène)
+    client.post(f"/p/{fix['id']}/fait", auth=auth)
+    ctx = factory()
+    ctx.site = _SiteV2(fixed=True, noindex=True)
+    ctx.today = ctx.today + timedelta(days=2)
+    technical_seo.daily_check(ctx)
+    p = db.get_proposal(fix["id"])
+    assert p["status"] == "applied" and "Vérifié corrigé" in p["apply_result"]
+    regression = next(p for p in db.list_proposals(kind="tech_fix") if p["payload"]["code"] == "noindex")
+    assert regression["status"] == "pending"
+    page = client.get("/technique", auth=auth).text
+    assert "Depuis le contrôle précédent" in page and "noindex" in page
+
+
+def test_schema_markup_proposal(env):
+    import json as _json
+
+    from seo_platform.agents import technical_seo
+
+    settings, db, llm, factory = env
+    ctx = factory()
+    pid = technical_seo.propose_schema(ctx, SITE + "etude-de-cas-maitre-valerie-cama")
+    p = db.get_proposal(pid)
+    data = _json.loads(p["payload"]["jsonld"])
+    assert "aggregateRating" not in _json.dumps(data)  # jamais de note inventée
+    assert any("Avis" in w for w in p["payload"]["a_verifier"])
+    assert technical_seo.propose_schema(ctx, SITE + "etude-de-cas-maitre-valerie-cama") is None  # pas de doublon
+    client = TestClient(create_app(settings, db, context_factory=factory))
+    page = client.get(f"/p/{pid}", auth=("damien", "pw")).text
+    assert "application/ld+json" in page and "Inside &lt;head&gt; tag" in page
+
+
+def test_meta_two_variants_and_choice(env):
+    from seo_platform.agents import technical_seo
+
+    settings, db, llm, factory = env
+    pid = technical_seo.mission_meta(factory(), {"cible": SITE, "requete": "agence seo avocat", "consigne": "x",
+                                                 "justification_business": "y"})
+    p = db.get_proposal(pid)
+    assert len(p["payload"]["variantes"]) == 2 and p["payload"]["serp"]
+    assert any(name == "run_agent:proposer_balises" for name, _ in llm.calls)
+    client = TestClient(create_app(settings, db, context_factory=factory))
+    client.post(f"/p/{pid}/variante/1", auth=("damien", "pw"))
+    p = db.get_proposal(pid)
+    assert p["payload"]["choix"] == 1 and p["payload"]["title"] == p["payload"]["variantes"][1]["title"]
+    assert "Choisir celle-ci" in client.get(f"/p/{pid}", auth=("damien", "pw")).text
+
+
+def test_pagespeed_parse():
+    from seo_platform.sources.pagespeed import parse
+
+    data = {
+        "loadingExperience": {"origin_fallback": True, "metrics": {}},
+        "originLoadingExperience": {"overall_category": "AVERAGE", "metrics": {
+            "LARGEST_CONTENTFUL_PAINT_MS": {"percentile": 2900, "category": "AVERAGE"}}},
+        "lighthouseResult": {"categories": {"performance": {"score": 0.62}}, "audits": {
+            "largest-contentful-paint": {"displayValue": "3,1 s"},
+            "uses-webp-images": {"title": "Utiliser des formats d'image modernes",
+                                 "details": {"type": "opportunity", "overallSavingsMs": 900}}}},
+    }
+    r = parse(SITE, data)
+    assert r["score_mobile"] == 62 and r["terrain_page"] is None
+    assert r["terrain_site"]["global"] == "à améliorer" and r["pistes"][0]["gain_ms"] == 900

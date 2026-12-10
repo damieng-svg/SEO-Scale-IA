@@ -32,9 +32,17 @@
   <div class="muted">Page : <a href="{{ d.url }}" target="_blank" rel="noopener">{{ d.url }}</a> · requête cible : <strong>{{ d.requete_cible }}</strong></div>
   <div class="diff" style="margin-top:12px">
     <div><div class="muted">Actuel</div><p><strong>{{ d.ancien_title }}</strong></p><p>{{ d.ancienne_meta }}</p></div>
-    <div><div class="muted">Proposé</div><p><strong>{{ d.title }}</strong> <span class="muted">({{ d.title|length }} car.)</span></p><p>{{ d.meta_description }} <span class="muted">({{ d.meta_description|length }} car.)</span></p></div>
+    <div><div class="muted">Version retenue{% if d.variantes %} ({{ d.choix + 1 }}/{{ d.variantes|length }}){% endif %}</div><p><strong>{{ d.title }}</strong> <span class="muted">({{ d.title|length }} car.)</span></p><p>{{ d.meta_description }} <span class="muted">({{ d.meta_description|length }} car.)</span></p></div>
   </div>
   {% for a in d.alertes_longueur %}<p class="delta down">⚠ {{ a }}</p>{% endfor %}
+  {% if d.variantes and d.variantes|length > 1 %}
+  <strong>Les 2 versions proposées</strong>
+  <table>{% for v in d.variantes %}<tr><td style="width:120px"><span class="badge">{{ v.angle }}</span>{% if loop.index0 == d.recommandee %}<br><span class="muted">recommandée</span>{% endif %}</td>
+    <td><strong>{{ v.title }}</strong> <span class="muted">({{ v.title|length }})</span><br>{{ v.meta_description }} <span class="muted">({{ v.meta_description|length }})</span></td>
+    <td style="width:150px">{% if loop.index0 == d.choix %}<span class="badge conforme">retenue</span>{% elif p.status == "pending" %}<form method="post" action="/p/{{ p.id }}/variante/{{ loop.index0 }}" style="margin:0"><button class="btn">Choisir celle-ci</button></form>{% endif %}</td></tr>{% endfor %}</table>
+  {% endif %}
+  {% if d.serp %}<p><strong>Ce que montre Google :</strong> {{ d.serp }}</p>{% endif %}
+  {% if d.cannibalisation %}<p><strong>Cannibalisation :</strong> {{ d.cannibalisation }}</p>{% endif %}
   <p><strong>Pourquoi :</strong> {{ d.justification }}</p>
   {% if d.donnees %}<p class="muted">GSC 28 j : {{ d.donnees.clicks }} clics, {{ d.donnees.impressions }} impressions, CTR {{ '%.1f'|format(d.donnees.ctr * 100) }} %, position {{ d.donnees.position }}</p>{% endif %}
 </div>
@@ -85,9 +93,32 @@
 
 {% elif p.kind == "tech_fix" %}
 <div class="card">
+  {% if d.code %}
+  <p><strong>Problème :</strong> {{ d.probleme }} · gravité <span class="badge">{{ d.gravite }}</span></p>
+  <strong>Pages concernées ({{ d.pages|length }})</strong>
+  <table>{% for pg in d.pages %}<tr><td><a href="{{ pg.url }}" target="_blank" rel="noopener">{{ pg.url }}</a></td><td class="muted">{{ pg.detail }}</td></tr>{% endfor %}</table>
+  <p><strong>Dans Webflow :</strong> {{ d.etapes }}</p>
+  <p class="muted">Valide pour l'ajouter à tes actions. Une fois corrigé et le site publié, clique « C'est fait » : le contrôle technique du lendemain vérifie chaque page et te rend la carte si le problème est toujours là.</p>
+  {% else %}
   <p><strong>Page :</strong> <a href="{{ d.url }}" target="_blank" rel="noopener">{{ d.url }}</a> · gravité {{ d.gravite }}</p>
   <p><strong>Problème :</strong> {{ d.probleme }}</p>
   <p><strong>Correction :</strong> {{ d.correction }}</p>
+  {% endif %}
+  {% if p.apply_result %}<p><strong>Vérification :</strong> {{ p.apply_result }}</p>{% endif %}
+  {% if p.status == "approved" %}<form method="post" action="/p/{{ p.id }}/fait"><button class="btn ok">C'est fait</button></form>{% endif %}
+</div>
+
+{% elif p.kind == "schema_markup" %}
+<div class="card">
+  <p><strong>Page :</strong> <a href="{{ d.url }}" target="_blank" rel="noopener">{{ d.url }}</a> · types : {% for t in d.types %}<span class="badge">{{ t }}</span> {% endfor %}</p>
+  {% if d.a_verifier %}<p><strong>À vérifier avant de coller :</strong></p><ul class="tight">{% for x in d.a_verifier %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+  <p><strong>Dans Webflow :</strong> {{ d.etapes }}</p>
+  <textarea readonly onclick="this.select()" style="min-height:260px;font-family:ui-monospace,Menlo,monospace;font-size:12px">&lt;script type="application/ld+json"&gt;
+{{ d.jsonld }}
+&lt;/script&gt;</textarea>
+  <p class="muted">Clique dans le cadre pour tout sélectionner, puis copie. Tu peux le tester avant sur validator.schema.org.</p>
+  {% if p.apply_result %}<p><strong>Vérification :</strong> {{ p.apply_result }}</p>{% endif %}
+  {% if p.status == "approved" %}<form method="post" action="/p/{{ p.id }}/fait"><button class="btn ok">C'est fait</button></form>{% endif %}
 </div>
 {% endif %}
 

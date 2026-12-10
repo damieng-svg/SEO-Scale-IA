@@ -7,7 +7,8 @@ from __future__ import annotations
 import json
 from datetime import date, timedelta
 
-from .. import ai_visibility, extras, impact, leads
+from .. import ai_visibility, extras, impact, leads, tech_crawl
+from . import technical_seo
 from ..analysis import Analysis, analyze
 from ..profile import get_profile
 from ..sources.gsc import period
@@ -90,6 +91,14 @@ def _extras_for(ctx: Context, weekly: bool) -> dict:
     return data or {"connecte": False}
 
 
+def _tech_for(ctx: Context, weekly: bool) -> dict:
+    """Le flash ne voit que l'évolution (régressions, changements) ; l'analyse hebdo voit tout."""
+    data = tech_crawl.summary(technical_seo.latest(ctx.db))
+    if weekly or not data.get("disponible"):
+        return data
+    return {k: data[k] for k in ("jour", "score_sante", "score_precedent", "evolution")}
+
+
 def report(ctx: Context, analysis: Analysis) -> AnalystReport:
     """Flash quotidien économe, ou analyse hebdomadaire complète (recherche web, relevé IA)."""
     profile = get_profile(ctx.db)
@@ -119,6 +128,7 @@ def report(ctx: Context, analysis: Analysis) -> AnalystReport:
         "## GA4 (quotidien) et, si nouveau cette semaine, Bing Webmaster + indexation Google\n"
         + json.dumps(_extras_for(ctx, weekly), ensure_ascii=False),
         "## Registre des rendez-vous\n" + json.dumps(leads.summary(ctx.db, ctx.today), ensure_ascii=False),
+        "## Santé technique (contrôle quotidien du site)\n" + json.dumps(_tech_for(ctx, weekly), ensure_ascii=False),
         "## Visibilité dans les IA (relevé hebdomadaire ChatGPT / Gemini / Mistral / Claude)"
         + (" : NOUVEAU RELEVÉ, à analyser\n" if ai_new else "\n") + json.dumps(ai, ensure_ascii=False),
         "## Tes analyses précédentes (hypothèses à faire évoluer)\n"

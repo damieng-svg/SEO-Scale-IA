@@ -71,7 +71,49 @@ class FakeSearchConsole:
         return rows
 
 
+DEMO_PAGES = {
+    "": ("Agence SEO 100 % spécialisée pour les cabinets d'avocats", 2400, 1, True,
+         ["blog", "blog/referencement-avocat", "etude-de-cas-maitre-valerie-cama", "contact"], 4),
+    "blog": ("Blog SEO avocat | SEO Scale", 450, 1, False,
+             ["blog/referencement-avocat", "blog/referencement-local-avocat", "blog/trouver-des-clients-avocat",
+              "blog/ancien-article"], 0),
+    "blog/referencement-avocat": ("Référencement avocat : le guide complet pour votre cabinet en 2026", 2600, 1,
+                                  False, ["", "blog/referencement-local-avocat"], 0),
+    "blog/referencement-local-avocat": ("Référencement local avocat", 1800, 2, False, ["", "blog/referencement-avocat"], 1),
+    "blog/trouver-des-clients-avocat": ("Trouver des clients avocat", 1500, 1, False, [""], 0),
+    "blog/google-my-business-avocat": ("Google My Business avocat", 1300, 1, False, [""], 0),
+    "etude-de-cas-maitre-valerie-cama": ("Étude de cas : Maître Valérie Cama", 900, 1, False, ["contact"], 0),
+    "contact": ("Contact | SEO Scale", 120, 1, False, [""], 0),
+}
+
+
 class FakeSite:
+    """Site de démonstration : une page orpheline, une page à 2 H1, un lien vers une page supprimée."""
+
+    def fetch(self, url: str, user_agent: str | None = None):
+        from .sources.site import Fetched
+
+        path = url.replace(SITE, "").rstrip("/")
+        if path == "blog/ancien-article":
+            return Fetched(url, 404, {}, "", 80)
+        if path not in DEMO_PAGES:
+            return Fetched(url, 404, {}, "", 60)
+        title, words, h1, jsonld, links, no_alt = DEMO_PAGES[path]
+        body = " ".join(["mot"] * words)
+        html = (f'<html lang="fr"><head><title>{title}</title><meta name="description" content="{title} : '
+                f'accompagnement SEO pour avocats."><link rel="canonical" href="{SITE + path}">'
+                '<meta property="og:title" content="x"><meta property="og:image" content="x.png">'
+                + ('<script type="application/ld+json">{"@context":"https://schema.org","@type":"Organization",'
+                   '"name":"SEO Scale"}</script>' if jsonld else "")
+                + "</head><body>" + "<h1>Titre</h1>" * h1 + f"<p>{body}</p>"
+                + "".join(f'<a href="/{link}">lien</a>' for link in links)
+                + '<img src="a.webp" alt="Damien Gendron">' + '<img src="b.webp" alt="">' * no_alt
+                + "</body></html>")
+        return Fetched(url, 200, {"content-type": "text/html"}, html, 180)
+
+    def robots_txt(self) -> str:
+        return "User-agent: *\nDisallow:\n\nUser-agent: GPTBot\nDisallow: /\n\nSitemap: " + SITE + "sitemap.xml"
+
     def page(self, url: str) -> PageInfo | None:
         return PageInfo(url, "Agence SEO 100 % spécialisée pour les cabinets d'avocats",
                         "Un accompagnement SEO qui apporte de vrais clients aux cabinets d'avocats.",
@@ -79,7 +121,8 @@ class FakeSite:
 
     def sitemap_urls(self) -> list[str]:
         return [SITE, SITE + "blog/referencement-avocat", SITE + "blog/referencement-local-avocat",
-                SITE + "blog/trouver-des-clients-avocat", SITE + "blog/google-my-business-avocat"]
+                SITE + "blog/trouver-des-clients-avocat", SITE + "blog/google-my-business-avocat",
+                SITE + "etude-de-cas-maitre-valerie-cama", SITE + "contact"]
 
 
 class FakeEngine:
@@ -130,7 +173,9 @@ class FakeLLM:
         self.calls.append(("run_agent" if finish_tool == "terminer_journee" else f"run_agent:{finish_tool}", prompt))
         from . import costs
         costs.track("anthropic", "claude-opus-5-5", 60000, 6000, 3 if web_search else 0,
-                    "SEO Director (enquête)" if finish_tool == "terminer_journee" else "SEO Analyst")
+                    {"terminer_journee": "SEO Director (enquête)", "proposer_balises": "Technical SEO"}.get(finish_tool, "SEO Analyst"))
+        if finish_tool == "proposer_balises":
+            return _meta_choices()
         if finish_tool == "rendre_analyse":
             handlers["search_console"]({"dimensions": ["page", "device"], "jours": 28,
                                         "filtre_requete": "agence seo avocat", "filtre_page": "", "limite": 20})
@@ -238,6 +283,45 @@ def _meta():
                          "suivi des dossiers signés. Analyse offerte de 30 min.",
         justification="La requête est en position 2,8 : le title actuel n'affiche pas le mot-clé exact au début "
                       "ni de bénéfice concret. La meta ajoute la preuve (suivi des dossiers) et l'offre d'analyse.",
+    )
+
+
+def _meta_choices():
+    return {
+        "requete_cible": "agence seo avocat",
+        "serp": "Les 5 premiers résultats titrent tous « Agence SEO pour avocats » + nom de marque, sans bénéfice "
+                "chiffré ni exclusivité. Aucun ne parle de dossiers signés.",
+        "cannibalisation": "Le pilier /blog/referencement-avocat reçoit aussi des impressions sur « seo avocat » : "
+                           "le title de l'accueil garde l'intention « agence », l'article l'intention « guide ».",
+        "variantes": [
+            {"angle": "dossiers signés", "title": "Agence SEO avocat : plus de dossiers signés, pas de clics",
+             "meta_description": "Agence SEO dédiée aux cabinets d'avocats : référencement local, contenus validés "
+                                 "par vous, suivi des dossiers signés. Analyse offerte de 30 min."},
+            {"angle": "exclusivité", "title": "Agence SEO avocat : un seul cabinet par matière et ville",
+             "meta_description": "SEO réservé aux avocats, en exclusivité par matière et par ressort. Pas de résultat, "
+                                 "pas de facture. Réservez votre analyse offerte de 30 min."},
+        ],
+        "recommandee": 0,
+        "justification": "La requête est en position 2,8 : le title actuel n'affiche ni le mot-clé exact au début "
+                         "ni de bénéfice concret, contrairement à ce qui ferait la différence face aux concurrents.",
+    }
+
+
+def _schema():
+    import json as _json
+    return s.SchemaProposal(
+        types=["ProfessionalService", "WebSite"],
+        jsonld=_json.dumps({"@context": "https://schema.org", "@graph": [
+            {"@type": "ProfessionalService", "@id": SITE + "#agence", "name": "SEO Scale", "url": SITE,
+             "description": "Agence SEO exclusivement dédiée aux cabinets d'avocats.",
+             "founder": {"@type": "Person", "name": "Damien Gendron"}, "areaServed": "FR",
+             "knowsAbout": ["SEO pour avocats", "référencement local", "visibilité dans les IA"],
+             "aggregateRating": {"@type": "AggregateRating", "ratingValue": "5", "reviewCount": "12"}},
+            {"@type": "WebSite", "name": "SEO Scale", "url": SITE, "publisher": {"@id": SITE + "#agence"}}]},
+            ensure_ascii=False),
+        explication="Dit clairement à Google et aux IA que SEO Scale est une agence SEO réservée aux avocats, "
+                    "fondée par Damien Gendron. C'est ce qu'elles reprennent quand on leur demande une agence.",
+        a_verifier=["URL du logo à ajouter si tu veux qu'il apparaisse"],
     )
 
 
@@ -361,5 +445,5 @@ def _director_daily(schema, prompt):
 
 CANNED = {
     s.AnalystReport: _analyst, s.MetaProposal: _meta, s.ContentPlan: _plan, s.ArticleDraft: _article,
-    s.ComplianceReport: _compliance, s.TechAudit: _audit,
+    s.ComplianceReport: _compliance, s.TechAudit: _audit, s.SchemaProposal: _schema,
 }

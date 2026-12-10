@@ -11,7 +11,8 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.templating import Jinja2Templates
 
-from .. import ai_visibility, costs, extras, leads, publisher
+from .. import ai_visibility, costs, extras, leads, publisher, tech_crawl
+from ..agents import technical_seo
 from ..agents.base import add_report_feedback, load_prompt, report_feedback
 from ..config import Settings, load_settings
 from ..profile import get_profile, objectives, save_profile
@@ -23,7 +24,7 @@ TEMPLATES = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 AGENTS = [
     ("seo_director", "SEO Director", "Coordonne l'équipe, fixe les priorités et rédige ton rapport du matin."),
     ("seo_analyst", "SEO Analyst", "Dit ce qui se passe vraiment : faits chiffrés et fiables, anomalies vérifiées, hypothèses suivies."),
-    ("technical_seo", "Technical SEO", "Titles, metas, audit des pages et problèmes techniques."),
+    ("technical_seo", "Technical SEO", "Contrôle technique quotidien, corrections Webflow revérifiées, données structurées, vitesse, titles."),
     ("content_strategist", "Content Strategist", "Mots-clés, cocons sémantiques et briefs de contenus."),
     ("content_writer", "Content Writer", "Rédige les articles à partir des briefs que tu valides."),
     ("legal_reviewer", "Legal Reviewer", "Contrôle chaque contenu au regard du RIN et des règles de publicité."),
@@ -53,11 +54,17 @@ FICHES = {
                    "impressions comme du bruit. Sa veille web est une indication, pas une capture exacte de Google.",
     },
     "technical_seo": {
-        "quand": "Sur mission du SEO Director (title/meta d'une page précise, audit hebdomadaire au plus).",
-        "lit": "Les données Search Console de la page visée, son title, sa meta et son H1 actuels, la consigne du Director.",
-        "produit": "Un nouveau title + meta justifiés, ou la liste des problèmes techniques importants.",
-        "toi": "Tu valides : le title et la meta sont modifiés dans Webflow (tu publies le site toi-même).",
-        "limites": "Il ne retravaille pas une page déjà traitée depuis moins de 30 jours.",
+        "quand": "Chaque matin, contrôle de tout le site (gratuit, sans IA) ; vitesse et une proposition de données "
+                 "structurées une fois par semaine ; titles/metas et audits sur mission du SEO Director.",
+        "lit": "Toutes les pages du site (codes HTTP, redirections, canoniques, noindex, robots.txt, liens, images, JSON-LD), "
+               "PageSpeed, la Search Console, et pour un title : les résultats Google de la requête et la cannibalisation.",
+        "produit": "Un score de santé /100 et les régressions du jour ; des corrections groupées par type avec la marche "
+                   "à suivre dans Webflow ; des blocs JSON-LD prêts à coller ; 2 versions de title/meta au choix. "
+                   "Il soumet les pages nouvelles ou modifiées à Bing (qui alimente ChatGPT).",
+        "toi": "Tu valides, tu fais la correction dans Webflow, tu publies et tu cliques « C'est fait » : il revérifie le "
+               "lendemain et te la rend si le problème est toujours là. Pour un title, tu choisis la version.",
+        "limites": "Il ne modifie rien seul sur le site (sauf title/meta validés). Les corrections critiques et les régressions "
+                   "arrivent seules ; les autres passent par le Director. La vitesse mesurée est celle de Google sur mobile.",
     },
     "content_strategist": {
         "quand": "Sur mission du SEO Director.",
@@ -87,6 +94,7 @@ KIND_LABELS = {
     "content_brief": "Brief de contenu",
     "article_draft": "Article",
     "tech_fix": "Correction technique",
+    "schema_markup": "Données structurées",
     "strategy_update": "Plan SEO",
     "owner_action": "Action pour toi",
 }
@@ -155,7 +163,9 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
         run = db.latest_run()
         return TEMPLATES.TemplateResponse(request, "dashboard.html", {
             "pending": pending,
-            "my_actions": db.list_proposals(status="approved", kind="owner_action", limit=20),
+            "my_actions": sorted((p for k in ("owner_action", "tech_fix", "schema_markup")
+                                  for p in db.list_proposals(status="approved", kind=k, limit=20)), key=lambda p: -p["id"]),
+            "tech": tech_crawl.summary(technical_seo.latest(db), for_agent=False),
             "run": run,
             "running": is_running(),
             "metrics": db.latest_metrics(),
@@ -193,11 +203,28 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
     @app.post("/p/{pid}/fait")
     def owner_done(pid: int, user: str = Depends(auth)):
         p = db.get_proposal(pid)
-        if p and p["kind"] == "owner_action" and p["status"] == "approved":
+        if p and p["kind"] in ("owner_action", "tech_fix", "schema_markup") and p["status"] == "approved":
             from ..db import now_iso
-            db.set_status(pid, "applied", applied_at=now_iso(),
-                          apply_result="Fait. L'impact sera mesuré à J+14 et J+28 quand c'est mesurable.")
+            db.set_status(pid, "applied", applied_at=now_iso(), apply_result=(
+                "Fait. L'impact sera mesuré à J+14 et J+28 quand c'est mesurable." if p["kind"] == "owner_action"
+                else "Fait selon toi : le contrôle technique de demain vérifie que c'est bien corrigé."))
         return RedirectResponse("/", status_code=303)
+
+    @app.post("/p/{pid}/variante/{index}")
+    def choose_variant(pid: int, index: int, user: str = Depends(auth)):
+        p = db.get_proposal(pid)
+        if p and p["kind"] == "meta_update" and p["status"] == PENDING and 0 <= index < len(p["payload"].get("variantes", [])):
+            db.update_payload(pid, technical_seo.select_variant(p["payload"], index))
+        return RedirectResponse(f"/p/{pid}", status_code=303)
+
+    @app.get("/technique", response_class=HTMLResponse)
+    def technique(request: Request, user: str = Depends(auth)):
+        snap = technical_seo.latest(db)
+        return TEMPLATES.TemplateResponse(request, "technique.html", {
+            "t": tech_crawl.summary(snap, for_agent=False),
+            "pages": sorted((snap or {}).get("pages", {}).items()),
+            "open_fixes": db.list_proposals(status=[PENDING, "approved"], kind="tech_fix", limit=50),
+        })
 
     @app.post("/p/{pid}/retry")
     def retry(pid: int, user: str = Depends(auth)):

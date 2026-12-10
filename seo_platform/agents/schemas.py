@@ -51,6 +51,30 @@ class MetaProposal(BaseModel):
     justification: str
 
 
+class MetaVariant(BaseModel):
+    angle: str = Field(description="L'idée de cette version en quelques mots (ex. bénéfice, preuve, exclusivité)")
+    title: str = Field(description="Balise title, 60 caractères maximum")
+    meta_description: str = Field(description="Meta description, 155 caractères maximum")
+
+
+class MetaChoices(BaseModel):
+    requete_cible: str
+    serp: str = Field(description="Ce que montrent les résultats Google actuels pour la requête : titres des "
+                                  "concurrents, angle dominant, comment se démarquer")
+    cannibalisation: str = Field(description="Autres pages du site sur la même requête et ce que ça implique, "
+                                             "ou « aucune »")
+    variantes: list[MetaVariant] = Field(description="Exactement 2 versions d'angle différent")
+    recommandee: int = Field(description="Index (0 ou 1) de la version que tu recommandes")
+    justification: str
+
+
+class SchemaProposal(BaseModel):
+    types: list[str] = Field(description="Types schema.org utilisés, ex. ProfessionalService, WebSite, BlogPosting")
+    jsonld: str = Field(description="Le JSON-LD complet (objet JSON, éventuellement avec @graph), sans balise <script>")
+    explication: str = Field(description="En deux phrases pour Damien : ce que ce balisage apporte à cette page")
+    a_verifier: list[str] = Field(description="Informations à confirmer par Damien (dates, adresse, prix…)")
+
+
 class TechIssue(BaseModel):
     url: str
     probleme: str

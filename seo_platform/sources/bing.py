@@ -23,6 +23,17 @@ class BingWebmaster:
         r.raise_for_status()
         return r.json().get("d") or []
 
+    def submit_urls(self, urls: list[str]) -> int:
+        """Demande à Bing d'explorer ces URL (nouvelles pages, pages modifiées). Quota quotidien limité."""
+        import httpx
+
+        if not urls:
+            return 0
+        r = httpx.post(API + "SubmitUrlBatch", params={"apikey": self.key},
+                       json={"siteUrl": self.site, "urlList": urls}, timeout=60)
+        r.raise_for_status()
+        return len(urls)
+
     def summary(self, today: date) -> dict:
         """28 derniers jours contre les 28 précédents, et requêtes principales."""
         traffic = [(d, row) for row in self._get("GetRankAndTrafficStats") if (d := _date(row.get("Date")))]
