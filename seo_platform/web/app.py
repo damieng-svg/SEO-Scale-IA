@@ -13,7 +13,7 @@ from fastapi.templating import Jinja2Templates
 
 from .. import (ai_visibility, content_inventory, costs, extras, google_rules, google_watch, keywords, leads,
                publisher, tech_crawl)
-from ..agents import content_strategist, technical_seo
+from ..agents import authority, content_strategist, technical_seo
 from ..agents.base import add_report_feedback, load_prompt, report_feedback
 from ..config import Settings, load_settings
 from ..profile import get_profile, objectives, save_profile
@@ -30,6 +30,7 @@ AGENTS = [
     ("content_writer", "Content Writer", "Rédige les articles à partir des briefs que tu valides."),
     ("legal_reviewer", "Legal Reviewer", "Contrôle chaque contenu au regard du RIN et des règles de publicité."),
     ("google_reviewer", "Relecteur Google", "Relit chaque brief et chaque article avec les règles de Google, et suit leurs mises à jour."),
+    ("authority", "Autorité", "Fait citer SEO Scale là où Google et les IA puisent leurs sources : médias juridiques, podcasts, partenaires. Sans achat de liens."),
     ("competitor_watch", "Veille concurrents", "Positions réelles sur tes requêtes clés, nouveautés et offres des concurrents, citations IA, trous à combler."),
 ]
 
@@ -113,6 +114,19 @@ FICHES = {
         "toi": "Tu tranches : son avis est affiché sur chaque proposition, il ne bloque rien seul.",
         "limites": "Il signale « à vérifier » quand il n'est pas sûr d'un article du RIN : ce n'est pas un avis juridique.",
     },
+    "authority": {
+        "quand": "Une fois par semaine.",
+        "lit": "Tes liens entrants (Bing Webmaster), les sources citées par les IA et le résumé IA de Google sur "
+               "tes questions, le top 10 de tes requêtes, les médias qui ont cité tes concurrents, le web (mentions "
+               "sans lien, profils de la marque), ton registre de rendez-vous.",
+        "produit": "3 opportunités au plus par semaine (cible, raison mesurée, angle chiffré, message prêt à "
+                   "envoyer, temps pour toi), une demande d'avis aux clients signés depuis 45 jours, les profils "
+                   "de marque à corriger, une idée de contenu qui attire des liens par mois, et le suivi.",
+        "toi": "Tu valides, tu envoies toi-même, tu cliques « C'est fait » ; à J+10 il te propose une relance ; "
+               "tu notes le résultat (obtenu, refus, sans réponse). Un lien vu par Bing est noté tout seul.",
+        "limites": "Aucun achat, échange ou réseau de liens ; vendeurs de liens écartés ; pas de recontact d'un "
+                   "même site avant 6 mois ; 45 minutes par semaine pour toi au plus. Rien n'est envoyé seul.",
+    },
     "competitor_watch": {
         "quand": "Une fois par semaine.",
         "lit": "La vraie page Google de tes requêtes clés (DataForSEO, plafonné), les plans de site et pages d'offre "
@@ -135,6 +149,7 @@ KIND_LABELS = {
     "internal_links": "Liens internes",
     "strategy_update": "Plan SEO",
     "owner_action": "Action pour toi",
+    "authority_outreach": "Autorité",
     "google_rules": "Règles Google",
 }
 STATUS_LABELS = {
@@ -203,9 +218,10 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
         return TEMPLATES.TemplateResponse(request, "dashboard.html", {
             "pending": pending,
             "my_actions": sorted((p for k in ("owner_action", "tech_fix", "schema_markup", "internal_links",
-                                              "article_draft")
+                                              "article_draft", "authority_outreach")
                                   for p in db.list_proposals(status="approved", kind=k, limit=20)), key=lambda p: -p["id"]),
             "tech": tech_crawl.summary(technical_seo.latest(db), for_agent=False),
+            "relances": authority.follow_ups(db, date.today()),
             "run": run,
             "running": is_running(),
             "metrics": db.latest_metrics(),
@@ -254,6 +270,9 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
     @app.post("/p/{pid}/fait")
     def owner_done(pid: int, user: str = Depends(auth)):
         p = db.get_proposal(pid)
+        if p and p["kind"] == "authority_outreach":
+            authority.mark_sent(db, pid, date.today().isoformat())
+            return RedirectResponse("/", status_code=303)
         if p and p["kind"] in ("owner_action", "tech_fix", "schema_markup", "internal_links") and p["status"] == "approved":
             from ..db import now_iso
             db.set_status(pid, "applied", applied_at=now_iso(), apply_result=(
@@ -296,6 +315,21 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
             "serp_budget": keywords.serp_budget(db, settings, date.today()),
             "dfs": bool(settings.dataforseo_login and settings.dataforseo_password),
         })
+
+    @app.post("/p/{pid}/resultat")
+    def outreach_result(pid: int, resultat: str = Form(...), url: str = Form(""), user: str = Depends(auth)):
+        if not authority.set_result(db, pid, resultat, url):
+            raise HTTPException(400)
+        return RedirectResponse(f"/p/{pid}", status_code=303)
+
+    @app.get("/autorite", response_class=HTMLResponse)
+    def authority_page(request: Request, user: str = Depends(auth)):
+        reg = authority.register(db)
+        return TEMPLATES.TemplateResponse(request, "autorite.html", {
+            "a": authority.latest(db), "relances": authority.follow_ups(db, date.today()),
+            "contacts": authority.contacts(db),
+            "registre": sorted(reg.items(), key=lambda x: x[1].get("contacte_le", ""), reverse=True),
+            "bing": bool(settings.bing_api_key)})
 
     @app.get("/concurrents", response_class=HTMLResponse)
     def competitors_page(request: Request, user: str = Depends(auth)):

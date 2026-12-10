@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Autorité · SEO Scale IA{% endblock %}
+{% block content %}
+<h1>Autorité</h1>
+<p class="muted">Faire citer SEO Scale là où Google et les IA vont chercher leurs sources. Sans achat ni échange de liens : chaque message est préparé par l'agent et envoyé par toi.{% if not bing %} <strong>Bing Webmaster non connecté : liens entrants indisponibles.</strong>{% endif %}</p>
+{% if not a.jour %}
+<div class="card">Premier relevé au prochain passage des agents.</div>
+{% else %}
+{% set k = a.kpis or {} %}
+<div class="kpis" style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px">
+  <div class="card"><div class="muted">Sites qui te citent (Bing)</div><div style="font-size:28px;font-weight:600">{{ k.sites_qui_te_citent if k.sites_qui_te_citent is not none else '—' }}</div>{% if a.liens.gagnes or a.liens.perdus %}<div class="muted">+{{ a.liens.gagnes|length }} / −{{ a.liens.perdus|length }} cette semaine</div>{% endif %}</div>
+  <div class="card"><div class="muted">Recherches de ta marque (28 j)</div><div style="font-size:28px;font-weight:600">{{ k.recherches_de_marque.impressions_28j if k.recherches_de_marque else '—' }}</div><div class="muted">impressions « seo scale »</div></div>
+  <div class="card"><div class="muted">Part de voix dans les IA</div><div style="font-size:28px;font-weight:600">{{ (k.part_de_voix_ia ~ ' %') if k.part_de_voix_ia is not none else '—' }}</div></div>
+  <div class="card"><div class="muted">Contacts</div><div style="font-size:28px;font-weight:600">{{ contacts.obtenus }}</div><div class="muted">obtenu(s) · {{ contacts.envoyes }} en attente de réponse</div></div>
+</div>
+
+<div class="card" style="border-left:4px solid var(--accent)"><strong>Semaine du {{ a.jour }}</strong><p style="margin:6px 0">{{ a.plan.synthese }}</p>
+  {% if a.propositions %}<p class="muted" style="margin:0">{{ a.propositions|length }} opportunité(s) dans ta file de validation.</p>{% endif %}
+  {% if a.refuses %}<p class="muted" style="margin:6px 0 0">Écartés : {% for r in a.refuses %}{{ r.domaine }} ({{ r.raison }}){% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}</div>
+
+{% if relances %}<h2>À relancer</h2><div class="card"><ul class="tight">{% for r in relances %}<li><a href="/p/{{ r.id }}">{{ r.titre }}</a> <span class="muted">· envoyé il y a {{ r.jours }} jours</span></li>{% endfor %}</ul></div>{% endif %}
+
+{% if a.plan.profils_marque %}
+<h2>Ta marque sur les profils qui comptent</h2>
+<div class="card"><table>{% for pm in a.plan.profils_marque %}<tr><td style="width:220px">{% if pm.url %}<a href="{{ pm.url }}" target="_blank" rel="noopener">{{ pm.plateforme }}</a>{% else %}{{ pm.plateforme }}{% endif %}</td><td style="width:110px"><span class="badge {{ 'conforme' if pm.etat == 'ok' else 'a_corriger' }}">{{ {'ok': 'ok', 'a_creer': 'à créer', 'incoherent': 'incohérent'}[pm.etat] }}</span></td><td>{{ pm.action }}</td></tr>{% endfor %}</table>
+<p class="muted" style="margin-bottom:0">Google et les IA reconnaissent une entreprise quand son nom, sa description et son site sont les mêmes partout.</p></div>
+{% endif %}
+
+{% if a.plan.contenu_aimant %}{% set c = a.plan.contenu_aimant %}
+<h2>Idée de contenu qui attire des liens</h2>
+<div class="card"><strong>{{ c.titre }}</strong><p style="margin:6px 0">{{ c.pourquoi }}</p><p class="muted" style="margin:0">Données : {{ c.donnees }} · transmise au SEO Director, qui peut la confier au Content Strategist.</p></div>
+{% endif %}
+
+<h2>Registre des contacts</h2>
+<div class="card">{% if registre %}<table><tr><th>Site</th><th>Contacté le</th><th>Statut</th></tr>{% for d, r in registre %}<tr><td>{% if r.proposition %}<a href="/p/{{ r.proposition }}">{{ d }}</a>{% else %}{{ d }}{% endif %}</td><td>{{ r.contacte_le or '—' }}</td><td><span class="badge {{ 'conforme' if r.statut == 'obtenu' else '' }}">{{ {'envoye': 'envoyé', 'obtenu': 'obtenu', 'refus': 'refus', 'sans_reponse': 'sans réponse'}.get(r.statut, r.statut) }}</span>{% if r.url %} · <a href="{{ r.url }}" target="_blank" rel="noopener">voir</a>{% endif %}</td></tr>{% endfor %}</table>
+<p class="muted" style="margin-bottom:0">Un site contacté n'est pas recontacté avant 6 mois.</p>{% else %}<p class="muted" style="margin:0">Aucun contact pour l'instant.</p>{% endif %}</div>
+
+{% if a.liens.disponible %}
+<h2>Tes liens entrants (vus par Bing)</h2>
+<div class="card">
+  {% if a.liens.gagnes %}<p><strong>Gagnés :</strong> {{ a.liens.gagnes|join(', ') }}</p>{% endif %}
+  {% if a.liens.perdus %}<p><strong>Perdus :</strong> {{ a.liens.perdus|join(', ') }}</p>{% endif %}
+  <p class="muted" style="margin:0">{{ a.liens.domaines|join(', ') }}</p>
+</div>
+{% endif %}
+{% endif %}
+{% endblock %}

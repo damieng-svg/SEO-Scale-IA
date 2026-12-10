@@ -11,7 +11,7 @@ from .. import ai_visibility, content_inventory, extras, google_rules, google_wa
 from ..db import REVISION, now_iso
 from ..analysis import normalize
 from ..profile import get_profile, objectives, profile_block
-from . import competitor_watch, content_strategist, content_writer, seo_analyst, technical_seo
+from . import authority, competitor_watch, content_strategist, content_writer, seo_analyst, technical_seo
 from .base import Context
 from .tools import LIRE_PAGE, SEARCH_CONSOLE, lire_page_handler, search_console_handler, tool
 
@@ -228,6 +228,8 @@ def investigate(ctx: Context, analysis, analyst_report, weekly: bool = True) -> 
         "## Veille concurrents (positions réelles sur nos requêtes clés, leurs nouveautés, IA, trous à combler ; "
         "une alerte éventuelle est à arbitrer)\n"
         + json.dumps(competitor_watch.for_agents(ctx.db), ensure_ascii=False),
+        "## Autorité (liens entrants, recherches de marque, opportunités envoyées ou obtenues, profils de marque)\n"
+        + json.dumps(authority.for_agents(ctx.db), ensure_ascii=False),
         "## Corrections techniques et balisages validés, pas encore faits par Damien\n"
         + ("\n".join(f"- {p['title']} (depuis le {p['created_at'][:10]})"
                      for k in ("tech_fix", "schema_markup", "internal_links")
@@ -330,6 +332,7 @@ def run_day(ctx: Context) -> dict:
     done += step("Veille Google", google_watch.collect, ctx) or []
     done += step("Calibrage du Relecteur Google", google_rules.calibrate_existing, ctx) or []
     done += step("Veille concurrents", competitor_watch.run, ctx) or []
+    done += step("Autorité", authority.run, ctx) or []
     analysis = step("SEO Analyst (collecte)", seo_analyst.collect, ctx)
     analyst_report = step("SEO Analyst (analyse)", seo_analyst.report, ctx, analysis) if analysis else None
 

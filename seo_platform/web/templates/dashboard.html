@@ -100,15 +100,20 @@
 </div>
 {% endif %}
 
+{% if relances %}
+<div class="card"><strong>À relancer (sans réponse depuis 10 jours)</strong>
+  <ul class="tight">{% for r in relances %}<li><a href="/p/{{ r.id }}">{{ r.titre }}</a> <span class="muted">· envoyé il y a {{ r.jours }} jours</span></li>{% endfor %}</ul></div>
+{% endif %}
 {% if my_actions %}
 <h2>Tes actions en cours</h2>
 {% for p in my_actions %}
 <div class="card item">
-  <div>{% if p.kind == 'owner_action' %}<span class="badge">{{ p.payload.minutes_action or '?' }} min</span>{% else %}<span class="badge">{{ kind_labels.get(p.kind, p.kind) }}</span>{% endif %}{% if p.payload.mission and p.payload.mission.score_priorite %}<span class="badge score">{{ p.payload.mission.score_priorite }}/25</span>{% endif %}
+  <div>{% if p.kind == 'owner_action' %}<span class="badge">{{ p.payload.minutes_action or '?' }} min</span>{% elif p.kind == 'authority_outreach' %}<span class="badge">Autorité · {{ p.payload.minutes or '?' }} min</span>{% else %}<span class="badge">{{ kind_labels.get(p.kind, p.kind) }}</span>{% endif %}{% if p.payload.mission and p.payload.mission.score_priorite %}<span class="badge score">{{ p.payload.mission.score_priorite }}/25</span>{% endif %}
     <a href="/p/{{ p.id }}" class="t" style="color:inherit">{{ p.title }}</a>
     <div class="muted">Validée le {{ (p.decided_at or p.created_at)[:10] }} · {{ p.summary[:160] }}</div>
     {% if p.apply_result and p.apply_result.startswith('Encore') %}<div class="delta down">{{ p.apply_result }}</div>{% endif %}</div>
   {% if p.kind == 'article_draft' %}<a class="btn ok" href="/p/{{ p.id }}#publie">Publié ?</a>
+  {% elif p.kind == 'authority_outreach' %}<form method="post" action="/p/{{ p.id }}/fait"><button class="btn ok">Envoyé</button></form>
   {% else %}<form method="post" action="/p/{{ p.id }}/fait"><button class="btn ok">C'est fait</button></form>{% endif %}
 </div>
 {% endfor %}

@@ -227,7 +227,9 @@ class FakeLLM:
         from . import costs
         costs.track("anthropic", "claude-opus-5-5", 60000, 6000, 3 if web_search else 0,
                     {"terminer_journee": "SEO Director (enquête)", "proposer_balises": "Technical SEO",
-                     "rendre_brief": "Content Strategist"}.get(finish_tool, "SEO Analyst"))
+                     "rendre_brief": "Content Strategist", "rendre_plan_autorite": "Autorité"}.get(finish_tool, "SEO Analyst"))
+        if finish_tool == "rendre_plan_autorite":
+            return _authority_plan()
         if finish_tool == "proposer_balises":
             return _meta_choices()
         if finish_tool == "rendre_brief":
@@ -527,6 +529,41 @@ def _article():
                                   detail="Visibilité dans la réponse IA de Google et ChatGPT."),
                      s.Changement(type="retire", section="Annuaires payants 2023", detail="Information datée.")],
     )
+
+
+def _authority_plan():
+    t = dict(type="media_juridique", minutes=15, contact="Formulaire « Proposer une tribune » du site",
+             objet="Proposition de tribune : ce que les IA répondent aux justiciables qui cherchent un avocat")
+    return {
+        "synthese": "Deux médias juridiques cités par les IA sur nos questions, et une mention sans lien.",
+        "cibles": [
+            t | {"domaine": "village-justice.com", "url": "https://www.village-justice.com/articles/",
+                 "nom": "Village de la Justice",
+                 "pourquoi": "Source de ChatGPT et Gemini sur « comment un avocat trouve des clients sur Google ».",
+                 "angle": "Tribune chiffrée : sur 16 questions posées à 4 IA, quels cabinets sont cités et pourquoi.",
+                 "message": "Bonjour, je mesure chaque semaine ce que ChatGPT, Gemini, Mistral et Claude répondent "
+                            "aux justiciables qui cherchent un avocat. Je vous propose une tribune avec ces chiffres. "
+                            "Damien Gendron, SEO Scale", "pertinence": 5, "autorite": 5, "probabilite": 3},
+            t | {"domaine": "blog-annuaire.fr", "url": "https://blog-annuaire.fr/", "nom": "Blog annuaire",
+                 "type": "annuaire_qualite", "pourquoi": "Top 10 sur « référencement avocat ».",
+                 "angle": "Fiche agence.", "message": "Bonjour…", "pertinence": 3, "autorite": 2,
+                 "probabilite": 4},
+            t | {"domaine": "lepetitjuriste.fr", "url": "https://lepetitjuriste.fr/seo-avocats",
+                 "nom": "Le Petit Juriste", "type": "mention_sans_lien",
+                 "pourquoi": "Cite SEO Scale sans lien dans un article sur le marketing des avocats.",
+                 "angle": "Ajouter le lien vers la source citée.", "objet": "Merci pour la mention de SEO Scale",
+                 "message": "Bonjour, merci d'avoir cité SEO Scale. Pourriez-vous ajouter le lien vers "
+                            "seo-avocat.fr pour vos lecteurs ? Damien", "minutes": 3,
+                 "pertinence": 4, "autorite": 3, "probabilite": 4}],
+        "profils_marque": [
+            {"plateforme": "LinkedIn (page entreprise)", "url": "https://www.linkedin.com/company/seo-scale",
+             "etat": "incoherent", "action": "Aligner la description sur « agence SEO réservée aux avocats »."},
+            {"plateforme": "Fiche Google", "url": "", "etat": "a_creer",
+             "action": "Créer la fiche d'établissement SEO Scale (zone desservie : France)."}],
+        "contenu_aimant": {"titre": "Baromètre : quels cabinets d'avocats les IA recommandent-elles ?",
+                           "pourquoi": "Donnée unique (panel hebdomadaire), reprenable par les médias juridiques.",
+                           "donnees": "Panel IA de SEO Scale, 16 questions × 4 IA, anonymisé."},
+    }
 
 
 def _compliance():

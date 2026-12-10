@@ -395,3 +395,44 @@ class CompetitorReport(BaseModel):
     alerte: AlerteConcurrent | None = Field(
         description="Seulement si un fait menace vraiment les rendez-vous (concurrent qui passe devant sur une "
                     "requête qui rapporte, offre qui attaque la nôtre) ; sinon null")
+
+
+class AuthorityTarget(BaseModel):
+    domaine: str
+    url: str = Field(description="Page précise (article, émission, rubrique tribune, page partenaires)")
+    nom: str
+    type: Literal["media_juridique", "ordre_incubateur", "podcast", "annuaire_qualite", "partenaire",
+                  "mention_sans_lien", "autre"]
+    pourquoi: str = Field(description="Le fait mesuré qui en fait une cible (cité par les IA sur telle question, "
+                                      "top 10 de telle requête, a déjà invité un concurrent…)")
+    angle: str = Field(description="Ce que Damien propose, appuyé sur un chiffre ou un cas réel de SEO Scale")
+    objet: str
+    message: str = Field(description="Message court et personnalisé, prêt à envoyer par Damien (pas commercial)")
+    contact: str = Field(description="Où trouver le contact (page contact, formulaire, profil) ; jamais d'adresse "
+                                     "e-mail inventée")
+    minutes: int = Field(description="Temps pour Damien, 20 max")
+    pertinence: int = Field(description="1 à 5 : lu par des avocats ou cité par les IA sur nos sujets")
+    autorite: int = Field(description="1 à 5 : site reconnu, éditorial, cité ailleurs")
+    probabilite: int = Field(description="1 à 5 : chance réaliste d'obtenir la mention")
+
+
+class BrandProfile(BaseModel):
+    plateforme: str
+    url: str
+    etat: Literal["ok", "a_creer", "incoherent"]
+    action: str = Field(description="Ce qu'il faut faire, vide si ok")
+
+
+class LinkableAsset(BaseModel):
+    titre: str
+    pourquoi: str
+    donnees: str = Field(description="Données réelles de SEO Scale à utiliser (panel IA, cas clients anonymisés…)")
+
+
+class AuthorityPlan(BaseModel):
+    synthese: str
+    cibles: list[AuthorityTarget] = Field(description="3 au plus, les meilleures, dont les mentions sans lien")
+    profils_marque: list[BrandProfile] = Field(description="Présence et cohérence de SEO Scale / Damien Gendron "
+                                                           "sur les profils qui comptent pour Google et les IA")
+    contenu_aimant: LinkableAsset | None = Field(description="Une idée de contenu qui attire des liens (une fois "
+                                                             "par mois, sinon null)")

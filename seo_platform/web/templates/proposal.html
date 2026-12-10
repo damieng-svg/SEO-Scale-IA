@@ -205,6 +205,29 @@
   <p class="muted">Si tu valides, ce plan devient la feuille de route que le Director suit chaque jour.</p>
 </div>
 
+{% elif p.kind == "authority_outreach" %}
+<div class="card">
+  {% if d.type == 'avis_client' %}
+  <p><strong>Pourquoi :</strong> un avis Google ou un témoignage réel d'un cabinet signé pèse pour Google, pour les IA et pour tes prospects. {{ d.minutes }} minutes.</p>
+  <p class="muted">{{ d.regles }}</p>
+  {% else %}
+  <p><strong>Cible :</strong> <a href="{{ d.url }}" target="_blank" rel="noopener">{{ d.nom }}</a> ({{ d.domaine }}) · <span class="badge">{{ d.type.replace('_', ' ') }}</span> · pertinence {{ d.pertinence }}/5 · autorité {{ d.autorite }}/5 · chance {{ d.probabilite }}/5</p>
+  <p><strong>Pourquoi eux :</strong> {{ d.pourquoi }}</p>
+  <p><strong>Angle :</strong> {{ d.angle }}</p>
+  <p><strong>Où trouver le contact :</strong> {{ d.contact }} · {{ d.minutes }} minutes pour toi</p>
+  {% endif %}
+  <p style="margin-bottom:4px"><strong>Objet :</strong> {{ d.objet }}</p>
+  <textarea readonly onclick="this.select()" style="min-height:150px">{{ d.message }}</textarea>
+  <p class="muted">C'est toi qui envoies, depuis ta messagerie ou LinkedIn : rien ne part tout seul. Valide pour l'ajouter à « Tes actions en cours », puis clique « Envoyé ». Sans réponse à J+10, il te proposera de relancer une fois.</p>
+  {% if p.status == "approved" %}<form method="post" action="/p/{{ p.id }}/fait"><button class="btn ok">Envoyé</button></form>{% endif %}
+  {% if p.status == "applied" %}
+  {% if d.resultat %}<p><strong>Résultat :</strong> <span class="badge {{ 'conforme' if d.resultat == 'obtenu' else '' }}">{{ {'obtenu': 'obtenu', 'refus': 'refus', 'sans_reponse': 'sans réponse'}[d.resultat] }}</span>{% if d.url_obtenue %} · <a href="{{ d.url_obtenue }}" target="_blank" rel="noopener">voir</a>{% endif %}</p>
+  {% else %}<form method="post" action="/p/{{ p.id }}/resultat" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+    <select name="resultat"><option value="obtenu">Obtenu</option><option value="refus">Refus</option><option value="sans_reponse">Sans réponse</option></select>
+    <input name="url" placeholder="Adresse de la page obtenue (facultatif)" style="flex:1"><button class="btn">Noter le résultat</button></form>{% endif %}
+  {% endif %}
+</div>
+
 {% elif p.kind == "owner_action" %}
 <div class="card">
   <p><strong>Temps estimé pour toi :</strong> {{ d.minutes_action or "?" }} minutes{% if d.url %} · page : <a href="{{ d.url }}" target="_blank" rel="noopener">{{ d.url }}</a>{% endif %}</p>

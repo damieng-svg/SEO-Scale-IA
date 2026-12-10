@@ -1310,3 +1310,93 @@ def test_competitor_watch_weekly(env):
     client = TestClient(create_app(settings, db, context_factory=factory))
     page = client.get("/concurrents", auth=("damien", "pw")).text
     assert "Positions sur tes requêtes clés" in page and "ourama.fr" in page and "pas dans ta liste" in page
+
+
+def test_authority_agent(env):
+    import json
+    from datetime import timedelta
+
+    from seo_platform import ai_visibility, keywords, leads
+    from seo_platform.agents import authority
+    from seo_platform.sources.site import Fetched
+
+    settings, db, llm, factory = env
+    ctx = factory()
+
+    class FakeBing:
+        def __init__(self, doms):
+            self.doms = doms
+
+        def linking_domains(self):
+            return {d: [{"source": f"https://{d}/page", "cible": SITE, "ancre": "SEO Scale"}] for d in self.doms}
+
+    class Seller(FakeSite):
+        def fetch(self, url, user_agent=None):
+            if "blog-annuaire.fr" in url:
+                return Fetched(url, 200, {}, "<html><body>Publier un article sponsorisé : 90 €</body></html>", 50)
+            return super().fetch(url, user_agent)
+
+    ctx.bing = FakeBing(["annuaire-a.fr"])
+    ctx.site = Seller()
+    # sources des IA et du résumé IA de Google -> cibles
+    ai_visibility.ensure_schema(db)
+    with db.tx() as c:
+        c.execute("INSERT INTO ai_checks (created_at, day, engine, famille, question, essai, sources_json, score_json) "
+                  "VALUES ('x', ?, 'ChatGPT', 'commerciale', 'Quelle agence SEO pour avocat ?', 1, ?, ?)",
+                  (ctx.today.isoformat(), json.dumps([{"url": "https://www.village-justice.com/a", "title": "VJ"},
+                                                      {"url": "https://annuaire-a.fr/x", "title": "A"}]),
+                   json.dumps({"cite": False, "rang": None, "lien_site": False, "concurrents": [], "domaines": []})))
+    db.set_kv(keywords.SERP_CACHE_KEY, json.dumps({"référencement avocat": {"jour": ctx.today.isoformat(),
+              "resultats": [{"url": "https://www.legalplace.fr/x", "titre": "LP"}],
+              "reponse_ia_google": {"sources_citees": ["village-justice.com"]}}}))
+
+    cands = {c["domaine"]: c for c in authority.candidates(ctx, {"annuaire-a.fr"})}
+    assert cands["village-justice.com"]["score"] >= 6 and "annuaire-a.fr" not in cands  # déjà en lien : exclu
+    assert "legalplace.fr" in cands
+
+    # client signé depuis 45 jours -> demande d'avis (une seule fois)
+    leads.add(db, day=(ctx.today - timedelta(days=60)).isoformat(), source=next(iter(leads.SOURCES)),
+              canal="cal.com", statut="signe",
+              matiere="Droit de la famille", ville="Lyon")
+
+    done = authority.run(ctx)
+    a = authority.latest(db)
+    props = db.list_proposals(status="pending", kind=authority.KIND)
+    titles = " ".join(p["title"] for p in props)
+    assert "Village de la Justice" in titles and "Le Petit Juriste" in titles and "avis" in titles
+    assert "Blog annuaire" not in titles and a["refuses"][0]["domaine"] == "blog-annuaire.fr"  # vendeur de liens
+    assert a["kpis"]["sites_qui_te_citent"] == 1 and a["plan"]["contenu_aimant"]
+    assert "rendre_plan_autorite" in " ".join(n for n, _ in llm.calls)
+    assert authority.run(ctx) == []  # une fois par semaine
+    assert not authority.review_requests(ctx)  # avis déjà demandé
+
+    # validé -> envoyé -> relance à J+10 -> lien vu par Bing = obtenu ; pas de recontact avant 6 mois
+    vj = next(p for p in props if "Village" in p["title"])
+    client = TestClient(create_app(settings, db, context_factory=factory))
+    client.post(f"/p/{vj['id']}/decision", data={"verdict": "approve", "comment": ""}, auth=("damien", "pw"),
+                follow_redirects=False)
+    assert "Envoyé" in client.get("/", auth=("damien", "pw")).text
+    client.post(f"/p/{vj['id']}/fait", auth=("damien", "pw"), follow_redirects=False)
+    assert db.get_proposal(vj["id"])["status"] == "applied"
+    assert authority.register(db)["village-justice.com"]["statut"] == "envoye"
+    later = ctx.today + timedelta(days=12)
+    db._conn.execute("UPDATE proposals SET applied_at = ? WHERE id = ?", ((ctx.today - timedelta(days=12)).isoformat(),
+                                                                         vj["id"]))
+    db._conn.commit()
+    assert authority.follow_ups(db, ctx.today)[0]["id"] == vj["id"]
+    ctx2 = factory()
+    ctx2.today = ctx.today + timedelta(days=7)
+    ctx2.bing = FakeBing(["annuaire-a.fr", "village-justice.com"])
+    ctx2.site = Seller()
+    done = authority.run(ctx2)
+    assert any("village-justice.com" in x for x in done)
+    assert db.get_proposal(vj["id"])["payload"]["resultat"] == "obtenu"
+    assert authority.latest(db)["liens"]["gagnes"] == ["village-justice.com"]
+    assert "village-justice.com" not in {c["domaine"] for c in authority.candidates(ctx2, set())}
+
+    # résultat noté à la main + page Autorité
+    other = next(p for p in props if "Petit Juriste" in p["title"])
+    assert authority.set_result(db, other["id"], "refus") and authority.register(db)["lepetitjuriste.fr"]["statut"] == "refus"
+    page = client.get("/autorite", auth=("damien", "pw")).text
+    assert "Registre des contacts" in page and "Baromètre" in page and "à créer" in page
+    assert "Village de la Justice" in client.get(f"/p/{vj['id']}", auth=("damien", "pw")).text

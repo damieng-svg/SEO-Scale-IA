@@ -34,6 +34,30 @@ class BingWebmaster:
         r.raise_for_status()
         return len(urls)
 
+    def _get_raw(self, method: str, **params) -> dict | list:
+        import httpx
+
+        r = httpx.get(API + method, params={"siteUrl": self.site, "apikey": self.key, **params}, timeout=60)
+        r.raise_for_status()
+        return r.json().get("d") or {}
+
+    def linking_domains(self, max_pages: int = 10) -> dict[str, list[dict]]:
+        """Sites qui pointent vers nous (liens entrants vus par Bing) : domaine -> [{source, cible, ancre}]."""
+        from urllib.parse import urlparse
+
+        counts = self._get_raw("GetLinkCounts", page=0)
+        pages = [x.get("Url") for x in (counts.get("Links") if isinstance(counts, dict) else counts) or []
+                 if x.get("Url")][:max_pages]
+        out: dict[str, list[dict]] = {}
+        for target in pages:
+            got = self._get_raw("GetUrlLinks", link=target, page=0)
+            for det in (got.get("Details") if isinstance(got, dict) else got) or []:
+                src = det.get("Url") or ""
+                host = urlparse(src).netloc.lower().removeprefix("www.")
+                if host:
+                    out.setdefault(host, []).append({"source": src, "cible": target, "ancre": det.get("AnchorText", "")})
+        return out
+
     def summary(self, today: date) -> dict:
         """28 derniers jours contre les 28 précédents, et requêtes principales."""
         traffic = [(d, row) for row in self._get("GetRankAndTrafficStats") if (d := _date(row.get("Date")))]
