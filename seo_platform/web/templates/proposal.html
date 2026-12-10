@@ -108,6 +108,22 @@
   {% if p.status == "approved" %}<form method="post" action="/p/{{ p.id }}/fait"><button class="btn ok">C'est fait</button></form>{% endif %}
 </div>
 
+{% elif p.kind == "internal_links" %}
+<div class="card">
+  <p><strong>Page qui doit recevoir les liens :</strong> <a href="{{ d.cible }}" target="_blank" rel="noopener">{{ d.cible }}</a></p>
+  {% for sg in d.suggestions %}
+  <div style="border-top:1px solid var(--line);padding-top:10px;margin-top:10px">
+    <p style="margin:0"><strong>Dans</strong> <a href="{{ sg.page_source }}" target="_blank" rel="noopener">{{ sg.page_source }}</a></p>
+    <p class="muted" style="margin:6px 0">Avant : « {{ sg.phrase_existante }} »</p>
+    <p style="margin:6px 0">Après : « {{ sg.nouvelle_phrase }} » · lien sur <strong>{{ sg.ancre }}</strong></p>
+    <p class="muted" style="margin:0">{{ sg.pourquoi }}</p>
+  </div>
+  {% endfor %}
+  <p><strong>Dans Webflow :</strong> {{ d.etapes }}</p>
+  {% if p.apply_result %}<p><strong>Vérification :</strong> {{ p.apply_result }}</p>{% endif %}
+  {% if p.status == "approved" %}<form method="post" action="/p/{{ p.id }}/fait"><button class="btn ok">C'est fait</button></form>{% endif %}
+</div>
+
 {% elif p.kind == "schema_markup" %}
 <div class="card">
   <p><strong>Page :</strong> <a href="{{ d.url }}" target="_blank" rel="noopener">{{ d.url }}</a> · types : {% for t in d.types %}<span class="badge">{{ t }}</span> {% endfor %}</p>

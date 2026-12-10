@@ -87,12 +87,49 @@ DEMO_PAGES = {
 }
 
 
+DEMO_TEXT = ("Le référencement d'un cabinet d'avocats repose sur la preuve. Un cabinet de droit de la famille a "
+             "doublé ses demandes de rendez-vous en neuf mois grâce au SEO local. Les annuaires restent utiles mais "
+             "ne suffisent pas.")
+DEMO_ANCHORS = {"": "agence SEO pour avocats", "blog/referencement-avocat": "guide du référencement avocat",
+                "etude-de-cas-maitre-valerie-cama": "étude de cas", "contact": "nous contacter",
+                "blog/referencement-local-avocat": "référencement local"}
+DEMO_CTA = {"", "blog/referencement-avocat", "etude-de-cas-maitre-valerie-cama"}
+
+
+class FakeCompetitor:
+    """Site concurrent de démonstration (WordPress, sitemap en index)."""
+
+    def __init__(self, site_url: str):
+        self.site_url = site_url
+
+    def fetch(self, url: str, user_agent: str | None = None):
+        from .sources.site import Fetched
+
+        html = ('<html lang="fr"><head><title>Agence marketing avocats</title><script type="application/ld+json">'
+                '{"@context":"https://schema.org","@type":"LocalBusiness","name":"Concurrent"}</script></head><body>'
+                "<h1>Agence</h1><p>" + "mot " * 1200 + '</p><a href="https://cal.com/concurrent">RDV</a></body></html>')
+        return Fetched(url, 200, {"content-type": "text/html"}, html, 300)
+
+    def sitemap_urls(self) -> list[str]:
+        return [self.site_url + "post-sitemap.xml", self.site_url + "page-sitemap.xml"]
+
+    def sitemap_urls_from(self, url: str) -> list[str]:
+        if "post" in url:
+            return [self.site_url + f"blog/article-{i}" for i in range(42)]
+        return [self.site_url, self.site_url + "contact", self.site_url + "offre"]
+
+
 class FakeSite:
     """Site de démonstration : une page orpheline, une page à 2 H1, un lien vers une page supprimée."""
 
     def fetch(self, url: str, user_agent: str | None = None):
         from .sources.site import Fetched
 
+        if not url.startswith(SITE):  # http:// ou sans www : redirection vers la bonne adresse
+            if url.startswith(("http://", "https://example-agence")):
+                rest = url.split("/", 3)[3] if url.count("/") >= 3 else ""
+                return Fetched(url, 301, {"location": SITE + rest}, "", 40)
+            return None
         path = url.replace(SITE, "").rstrip("/")
         if path == "blog/ancien-article":
             return Fetched(url, 404, {}, "", 80)
@@ -105,11 +142,26 @@ class FakeSite:
                 '<meta property="og:title" content="x"><meta property="og:image" content="x.png">'
                 + ('<script type="application/ld+json">{"@context":"https://schema.org","@type":"Organization",'
                    '"name":"SEO Scale"}</script>' if jsonld else "")
-                + "</head><body>" + "<h1>Titre</h1>" * h1 + f"<p>{body}</p>"
-                + "".join(f'<a href="/{link}">lien</a>' for link in links)
-                + '<img src="a.webp" alt="Damien Gendron">' + '<img src="b.webp" alt="">' * no_alt
+                + '</head><body><nav><a href="/">Accueil</a><a href="/blog">Blog</a>'
+                '<a href="/#rdv">Mon analyse offerte</a></nav>' + "<h1>Titre</h1>" * h1 + f"<p>{body}</p>"
+                + "".join(f'<a href="/{link}">{DEMO_ANCHORS.get(link, "en savoir plus")}</a>' for link in links)
+                + ('<a href="/#rdv">Réserver mon analyse offerte</a>' if path in DEMO_CTA else "")
+                + ('<img src="/images/hero.jpg" alt="Accueil">' if path == "" else "")
+                + '<img src="/images/a.webp" alt="Damien Gendron">' + '<img src="/images/b.webp" alt="">' * no_alt
+                + '<footer><a href="/contact">Contact</a><a href="tel:+33600000000">Appeler</a></footer>'
                 + "</body></html>")
         return Fetched(url, 200, {"content-type": "text/html"}, html, 180)
+
+    def head(self, url: str):
+        sizes = {"hero.jpg": ("650000", "image/jpeg"), "a.webp": ("80000", "image/webp"),
+                 "b.webp": ("140000", "image/webp")}
+        name = url.rsplit("/", 1)[-1]
+        if name not in sizes:
+            return None
+        return {"content-length": sizes[name][0], "content-type": sizes[name][1]}
+
+    def for_site(self, site_url: str):
+        return FakeCompetitor(site_url)
 
     def robots_txt(self) -> str:
         return "User-agent: *\nDisallow:\n\nUser-agent: GPTBot\nDisallow: /\n\nSitemap: " + SITE + "sitemap.xml"
@@ -117,7 +169,8 @@ class FakeSite:
     def page(self, url: str) -> PageInfo | None:
         return PageInfo(url, "Agence SEO 100 % spécialisée pour les cabinets d'avocats",
                         "Un accompagnement SEO qui apporte de vrais clients aux cabinets d'avocats.",
-                        "L'agence SEO qui remplit les cabinets d'avocats", 2400)
+                        "L'agence SEO qui remplit les cabinets d'avocats", 2400,
+                        ["H2 Pourquoi le SEO", "H2 Ce que vous recevez"], DEMO_TEXT)
 
     def sitemap_urls(self) -> list[str]:
         return [SITE, SITE + "blog/referencement-avocat", SITE + "blog/referencement-local-avocat",
@@ -325,6 +378,21 @@ def _schema():
     )
 
 
+def _links():
+    return s.LinkPlan(
+        resume="Deux articles très lus renvoient enfin vers l'étude de cas, la page qui rassure avant la réservation.",
+        suggestions=[s.LinkSuggestion(
+            page_source=SITE + "blog/referencement-avocat",
+            phrase_existante="Un cabinet de droit de la famille a doublé ses demandes de rendez-vous en neuf mois grâce au SEO local.",
+            nouvelle_phrase="Un cabinet de droit de la famille a doublé ses demandes de rendez-vous en neuf mois grâce "
+                            "au SEO local (voir l'étude de cas de Maître Cama).",
+            ancre="étude de cas de Maître Cama",
+            pourquoi="La phrase annonce un résultat : le lecteur veut la preuve, c'est exactement l'étude de cas."),
+            s.LinkSuggestion(page_source=SITE + "blog/inexistant", phrase_existante="Phrase inventée.",
+                             nouvelle_phrase="Phrase inventée avec lien.", ancre="lien", pourquoi="—")],
+    )
+
+
 def _plan():
     return s.ContentPlan(
         synthese="Priorité au pilier « référencement avocat » puis au SEO local.",
@@ -445,5 +513,5 @@ def _director_daily(schema, prompt):
 
 CANNED = {
     s.AnalystReport: _analyst, s.MetaProposal: _meta, s.ContentPlan: _plan, s.ArticleDraft: _article,
-    s.ComplianceReport: _compliance, s.TechAudit: _audit, s.SchemaProposal: _schema,
+    s.ComplianceReport: _compliance, s.TechAudit: _audit, s.SchemaProposal: _schema, s.LinkPlan: _links,
 }

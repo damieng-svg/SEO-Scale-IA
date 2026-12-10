@@ -95,6 +95,7 @@ KIND_LABELS = {
     "article_draft": "Article",
     "tech_fix": "Correction technique",
     "schema_markup": "Données structurées",
+    "internal_links": "Liens internes",
     "strategy_update": "Plan SEO",
     "owner_action": "Action pour toi",
 }
@@ -163,7 +164,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
         run = db.latest_run()
         return TEMPLATES.TemplateResponse(request, "dashboard.html", {
             "pending": pending,
-            "my_actions": sorted((p for k in ("owner_action", "tech_fix", "schema_markup")
+            "my_actions": sorted((p for k in ("owner_action", "tech_fix", "schema_markup", "internal_links")
                                   for p in db.list_proposals(status="approved", kind=k, limit=20)), key=lambda p: -p["id"]),
             "tech": tech_crawl.summary(technical_seo.latest(db), for_agent=False),
             "run": run,
@@ -203,7 +204,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
     @app.post("/p/{pid}/fait")
     def owner_done(pid: int, user: str = Depends(auth)):
         p = db.get_proposal(pid)
-        if p and p["kind"] in ("owner_action", "tech_fix", "schema_markup") and p["status"] == "approved":
+        if p and p["kind"] in ("owner_action", "tech_fix", "schema_markup", "internal_links") and p["status"] == "approved":
             from ..db import now_iso
             db.set_status(pid, "applied", applied_at=now_iso(), apply_result=(
                 "Fait. L'impact sera mesuré à J+14 et J+28 quand c'est mesurable." if p["kind"] == "owner_action"
@@ -352,7 +353,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
     def save_agency(
         capacite_mensuelle: int = Form(...), taux_conversion: float = Form(...), panier: str = Form(""),
         places_annoncees: str = Form(""), creneaux_pris: str = Form(""), conversions: str = Form(""),
-        concurrents: str = Form(""), requetes_cles: str = Form(""), visibilite_ia: str = Form(""), temps_quotidien_min: int = Form(15),
+        concurrents: str = Form(""), sites_concurrents: str = Form(""), requetes_cles: str = Form(""), visibilite_ia: str = Form(""), temps_quotidien_min: int = Form(15),
         notes: str = Form(""), user: str = Depends(auth),
     ):
         lines = lambda t: [x.strip() for x in t.splitlines() if x.strip()]  # noqa: E731
@@ -361,7 +362,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
             "taux_conversion": taux_conversion / 100 if taux_conversion > 1 else taux_conversion,
             "panier": panier.strip(), "places_annoncees": places_annoncees.strip(),
             "creneaux_pris": lines(creneaux_pris), "conversions": conversions.strip(),
-            "concurrents": lines(concurrents), "requetes_cles": lines(requetes_cles), "visibilite_ia": bool(visibilite_ia),
+            "concurrents": lines(concurrents), "requetes_cles": lines(requetes_cles),
+            "sites_concurrents": [u for u in lines(sites_concurrents) if u.startswith("http")][:8], "visibilite_ia": bool(visibilite_ia),
             "temps_quotidien_min": temps_quotidien_min, "notes": notes.strip(),
         })
         return RedirectResponse("/agence?ok=1", status_code=303)

@@ -64,15 +64,15 @@ TOOLS = [
     ),
     _tool(
         "confier_mission",
-        "Confie une mission à un agent (technical_seo : meta, audit ou schema ; content_strategist : brief) ou une action "
+        "Confie une mission à un agent (technical_seo : meta, audit, schema ou maillage ; content_strategist : brief) ou une action "
         "concrète à Damien (agent damien, type action) pour ce qu'aucun agent ne sait faire : apparaître sur un site "
         "cité par les IA, améliorer la conversion d'une page, corriger une annonce, maillage, données structurées… "
         "Le nombre de missions autorisé dépend du mode du jour. Zéro mission est une bonne réponse si rien ne le justifie.",
         {
             "agent": {"type": "string", "enum": ["technical_seo", "content_strategist", "damien"]},
-            "type": {"type": "string", "enum": ["meta", "brief", "audit", "schema", "action"]},
+            "type": {"type": "string", "enum": ["meta", "brief", "audit", "schema", "maillage", "action"]},
             "titre": {"type": "string", "description": "Titre court et concret (verbe d'action)"},
-            "cible": {"type": "string", "description": "URL pour meta, schema ou action sur une page, requête pour brief, vide sinon"},
+            "cible": {"type": "string", "description": "URL pour meta, schema, maillage (page qui doit recevoir les liens) ou action sur une page, requête pour brief, vide sinon"},
             "requete": {"type": "string", "description": "Requête principale visée"},
             "consigne": {"type": "string", "description": "Angle, contraintes ; pour une action Damien : les étapes précises, faisables sans toi"},
             "intention_commerciale": {"type": "string", "enum": ["forte", "moyenne", "faible"]},
@@ -132,7 +132,7 @@ def _handlers(ctx: Context, missions: list[dict], weekly: bool = True) -> dict:
         if not weekly and int(args.get("urgence") or 0) < 4:
             return {"refus": "Contrôle quotidien : seules les missions urgentes (urgence ≥ 4) sont acceptées. "
                              "Garde l'idée pour le plan d'action de la semaine."}
-        valid = {"technical_seo": ("meta", "audit", "schema"), "content_strategist": ("brief",), "damien": ("action",)}
+        valid = {"technical_seo": ("meta", "audit", "schema", "maillage"), "content_strategist": ("brief",), "damien": ("action",)}
         if args["type"] not in valid.get(args["agent"], ()):
             return {"refus": f"Le type {args['type']} ne correspond pas à l'agent {args['agent']}."}
         if args["type"] == "action" and int(args.get("minutes_damien") or 0) > 60:
@@ -223,7 +223,7 @@ def investigate(ctx: Context, analysis, analyst_report, weekly: bool = True) -> 
         + json.dumps(tech_crawl.summary(technical_seo.latest(ctx.db)), ensure_ascii=False),
         "## Corrections techniques et balisages validés, pas encore faits par Damien\n"
         + ("\n".join(f"- {p['title']} (depuis le {p['created_at'][:10]})"
-                     for k in ("tech_fix", "schema_markup")
+                     for k in ("tech_fix", "schema_markup", "internal_links")
                      for p in ctx.db.list_proposals(status="approved", kind=k, limit=20)) or "Aucun."),
         "## GA4, Bing Webmaster, indexation Google (si connectés)\n"
         + (json.dumps(extras.latest(ctx.db), ensure_ascii=False) if extras.latest(ctx.db) else "Non connectés."),
@@ -278,6 +278,8 @@ def execute_missions(ctx: Context, missions: list[dict], analysis) -> list[int]:
             created += technical_seo.mission_audit(ctx, m)
         elif m["type"] == "schema":
             pid = technical_seo.propose_schema(ctx, m["cible"], m)
+        elif m["type"] == "maillage":
+            pid = technical_seo.mission_maillage(ctx, m)
         if pid:
             created.append(pid)
     return created

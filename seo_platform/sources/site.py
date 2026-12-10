@@ -71,8 +71,11 @@ class HttpSiteReader:
         return parse_page(url, r.text)
 
     def sitemap_urls(self) -> list[str]:
+        return self.sitemap_urls_from(self.site_url + "sitemap.xml")
+
+    def sitemap_urls_from(self, sitemap_url: str) -> list[str]:
         try:
-            r = self.http.get(self.site_url + "sitemap.xml")
+            r = self.http.get(sitemap_url)
             r.raise_for_status()
         except httpx.HTTPError:
             return []
@@ -97,3 +100,14 @@ class HttpSiteReader:
             return r.text if r.status_code == 200 else ""
         except httpx.HTTPError:
             return ""
+
+    def for_site(self, site_url: str) -> "HttpSiteReader":
+        """Lecteur pour un autre site (comparaison avec les concurrents)."""
+        return HttpSiteReader(site_url)
+
+    def head(self, url: str) -> dict | None:
+        try:
+            r = self.http.head(url)
+        except httpx.HTTPError:
+            return None
+        return {k.lower(): v for k, v in r.headers.items()} if r.status_code == 200 else None

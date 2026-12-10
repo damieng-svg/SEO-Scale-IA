@@ -511,7 +511,8 @@ class _SiteV2(FakeSite):
     def fetch(self, url, user_agent=None):
         f = super().fetch(url, user_agent)
         if self.fixed and f.html:
-            f.html = f.html.replace('<a href="/blog/ancien-article">lien</a>', "")
+            import re
+            f.html = re.sub(r'<a href="/blog/ancien-article">[^<]*</a>', "", f.html)
         if self.noindex and url.endswith("blog/trouver-des-clients-avocat"):
             f.html = f.html.replace("<head>", '<head><meta name="robots" content="noindex">')
         return f
@@ -638,3 +639,98 @@ def test_pagespeed_parse():
     r = parse(SITE, data)
     assert r["score_mobile"] == 62 and r["terrain_page"] is None
     assert r["terrain_site"]["global"] == "à améliorer" and r["pistes"][0]["gain_ms"] == 900
+
+
+def test_linking_cta_hygiene_and_images():
+    from seo_platform import tech_crawl
+    from seo_platform.sources.site import Fetched
+
+    c = tech_crawl.crawl(FakeSite(), SITE)
+    codes = {(i["code"], i["url"].replace(SITE, "")) for i in c.issues}
+    assert ("cta_hors_contenu", "blog/trouver-des-clients-avocat") in codes  # réservation seulement dans le menu
+    assert not any(code == "cta_hors_contenu" and url == "blog/referencement-avocat" for code, url in codes)
+    m = tech_crawl.maillage(c.pages, SITE)
+    home = m["par_page"][SITE]
+    assert home["ancres"]["agence seo pour avocats"] >= 1  # ancres du texte, pas celles du menu
+    assert "accueil" not in home["ancres"]
+    case = m["par_page"][SITE + "etude-de-cas-maitre-valerie-cama"]
+    assert SITE + "blog/referencement-avocat" in case["articles_sans_lien"]
+
+    data, issues = tech_crawl.check_hygiene(FakeSite(), SITE, c.pages)
+    assert all(v["ok"] for v in data["variantes"]) and data["vrai_404"] and not issues
+
+    class BadSite(FakeSite):
+        def fetch(self, url, user_agent=None):
+            if url.startswith("http://"):
+                return Fetched(url, 200, {}, "<html></html>", 50)
+            if "page-inexistante" in url:
+                return Fetched(url, 200, {}, "<html></html>", 50)
+            return super().fetch(url, user_agent)
+
+    _, issues = tech_crawl.check_hygiene(BadSite(), SITE, c.pages)
+    assert {"variante_non_redirigee", "soft_404"} <= {i["code"] for i in issues}
+
+    data, issues = tech_crawl.check_images(FakeSite(), c.pages)
+    assert data["plus_lourdes"][0]["image"] == "hero.jpg"
+    assert [i["code"] for i in issues if i["url"] == SITE] == ["image_lourde"]
+
+
+def test_weekly_index_competitors_and_internal_links(env):
+    from seo_platform.agents import technical_seo
+    from seo_platform.profile import get_profile, save_profile
+
+    settings, db, llm, factory = env
+    save_profile(db, get_profile(db) | {"sites_concurrents": ["https://www.concurrent.fr/"]})
+
+    class Inspect:
+        def urlInspection(self):
+            return self
+
+        def index(self):
+            return self
+
+        def inspect(self, body):
+            self.url = body["inspectionUrl"]
+            return self
+
+        def execute(self):
+            ok = "google-my-business" not in self.url
+            return {"inspectionResult": {"indexStatusResult": {
+                "verdict": "PASS" if ok else "NEUTRAL",
+                "coverageState": "Envoyée et indexée" if ok else "Explorée, actuellement non indexée",
+                "googleCanonical": self.url, "userCanonical": self.url}}}
+
+    ctx = factory()
+    ctx.gsc.service = Inspect()
+    technical_seo.daily_check(ctx)
+    snap = technical_seo.latest(db)
+    conc = snap["hebdo"]["concurrents"]["sites"]
+    assert conc[0]["nous"] and conc[1]["pages_dans_le_sitemap"] == 45 and conc[1]["articles"] == 42
+    assert snap["hebdo"]["index_google"]["dans_l_index"] == snap["hebdo"]["index_google"]["pages_controlees"] - 1
+    assert any(i["code"] == "non_indexee" and "non indexée" in i["detail"] for i in snap["issues"])
+
+    links = next(p for p in db.list_proposals() if p["kind"] == "internal_links")
+    assert len(links["payload"]["suggestions"]) == 1  # la suggestion à phrase inventée est écartée
+    assert links["payload"]["cible"] == SITE + "etude-de-cas-maitre-valerie-cama"
+
+    client = TestClient(create_app(settings, db, context_factory=factory))
+    auth = ("damien", "pw")
+    assert "Maître Cama" in client.get(f"/p/{links['id']}", auth=auth).text
+    client.post(f"/p/{links['id']}/decision", data={"verdict": "approve", "comment": ""}, auth=auth)
+    client.post(f"/p/{links['id']}/fait", auth=auth)
+
+    class Linked(FakeSite):
+        def fetch(self, url, user_agent=None):
+            f = super().fetch(url, user_agent)
+            if f and f.html and url.endswith("blog/referencement-avocat"):
+                f.html = f.html.replace("</p>", '</p><a href="/etude-de-cas-maitre-valerie-cama">étude de cas de Maître Cama</a>', 1)
+            return f
+
+    from datetime import timedelta
+    ctx = factory()
+    ctx.site, ctx.today = Linked(), ctx.today + timedelta(days=1)
+    technical_seo.daily_check(ctx)
+    p = db.get_proposal(links["id"])
+    assert p["status"] == "applied" and "Vérifié corrigé" in p["apply_result"]
+    page = client.get("/technique", auth=auth).text
+    assert "Liens vers les pages qui vendent" in page and "Comparaison avec les concurrents" in page

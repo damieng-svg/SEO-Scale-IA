@@ -75,6 +75,19 @@ class SchemaProposal(BaseModel):
     a_verifier: list[str] = Field(description="Informations à confirmer par Damien (dates, adresse, prix…)")
 
 
+class LinkSuggestion(BaseModel):
+    page_source: str = Field(description="URL de l'article où ajouter le lien")
+    phrase_existante: str = Field(description="Phrase copiée mot pour mot de l'article, à remplacer")
+    nouvelle_phrase: str = Field(description="La même phrase réécrite avec le lien (le moins de changements possible)")
+    ancre: str = Field(description="Texte exact du lien, présent dans la nouvelle phrase")
+    pourquoi: str
+
+
+class LinkPlan(BaseModel):
+    suggestions: list[LinkSuggestion]
+    resume: str = Field(description="En une phrase pour Damien : ce que ces liens apportent")
+
+
 class TechIssue(BaseModel):
     url: str
     probleme: str

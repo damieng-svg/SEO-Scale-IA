@@ -25,6 +25,18 @@ passent par le SEO Director.</p>
 </div>
 {% elif e.premier_controle %}<div class="card muted">Premier contrôle : les comparaisons commencent demain.</div>{% endif %}
 
+{% set m = t.maillage_vers_pages_qui_vendent %}
+{% if m %}
+<h2>Liens vers les pages qui vendent</h2>
+<div class="card"><p class="muted" style="margin-top:0">Liens placés dans le texte des pages (hors menu et pied de page). Ce sont eux qui transmettent l'autorité des articles aux pages qui font prendre rendez-vous.</p>
+<table><tr><th>Page qui vend</th><th>Pages qui y mènent dans le texte</th><th>Ancres utilisées</th><th>Articles sans lien</th></tr>
+{% for u, v in m.par_page.items() %}<tr><td>{{ u }}</td><td><strong>{{ v.pages_qui_y_menent_dans_le_texte }}</strong></td>
+<td class="muted">{% for a, n in v.ancres.items() %}« {{ a }} » ×{{ n }}{{ ', ' if not loop.last }}{% else %}aucune{% endfor %}</td>
+<td>{{ v.articles_sans_lien|length }}</td></tr>{% endfor %}</table></div>
+{% endif %}
+
+{% if t.pages_sans_reservation %}<div class="card" style="border-left:4px solid var(--warn)"><strong>Pages sans aucun moyen de réserver :</strong> {{ t.pages_sans_reservation|join(', ') }}</div>{% endif %}
+
 <h2>Problèmes relevés</h2>
 {% for g in t.problemes %}
 <details class="card" {% if g.gravite == 'critique' %}open{% endif %}>
@@ -48,6 +60,25 @@ passent par le SEO Director.</p>
 </table></div>
 {% endif %}
 
+{% if t.index_google %}<h2>Index Google</h2>
+<div class="card"><strong>{{ t.index_google.dans_l_index }}</strong> page(s) dans l'index sur {{ t.index_google.pages_controlees }} pages indexables inspectées{% if t.index_google.erreurs %} <span class="muted">({{ t.index_google.erreurs }} inspection(s) en erreur)</span>{% endif %}.</div>{% endif %}
+
+{% if t.images %}<h2>Images</h2>
+<div class="card">{{ t.images.images_mesurees }} images mesurées, {{ t.images.poids_total_ko }} Ko au total. Les plus lourdes :
+{% for x in t.images.plus_lourdes %}{{ x.image }} ({{ x.ko }} Ko){{ ', ' if not loop.last }}{% endfor %}</div>{% endif %}
+
+{% if t.concurrents %}<h2>Comparaison avec les concurrents ({{ t.concurrents.jour }})</h2>
+<div class="card"><table><tr><th>Site</th><th>Pages</th><th>Articles</th><th>Mots sur l'accueil</th><th>Données structurées</th><th>Score mobile</th><th>Réservation visible</th></tr>
+{% for r in t.concurrents.sites %}<tr {% if r.nous %}style="font-weight:600"{% endif %}><td>{{ 'Nous' if r.nous else r.site }}</td>
+{% if r.erreur %}<td colspan="6" class="muted">{{ r.erreur }}</td>{% else %}
+<td>{{ r.pages_dans_le_sitemap }}</td><td>{{ r.articles }}</td><td>{{ r.mots_accueil }}</td><td>{{ r.donnees_structurees|join(', ') or '—' }}</td>
+<td>{{ r.score_mobile if r.score_mobile is not none else '—' }}</td><td>{{ 'oui' if r.reservation_visible else 'non' }}</td>{% endif %}</tr>{% endfor %}</table></div>
+{% else %}<h2>Comparaison avec les concurrents</h2><div class="card muted">Ajoute l'adresse des sites concurrents dans <a href="/agence">Agence & plan</a> : la comparaison se fait chaque semaine.</div>{% endif %}
+
+{% if t.hygiene_adresses %}<h2>Adresses du site</h2>
+<div class="card"><table>{% for v in t.hygiene_adresses.variantes %}<tr><td>{{ v.adresse }}</td><td>{{ '✓ redirige' if v.ok else '✗' }} vers {{ v.arrivee }}{% if v.sauts > 1 %} ({{ v.sauts }} sauts){% endif %}</td></tr>{% endfor %}
+<tr><td>Adresse inexistante</td><td>{{ '✓ vraie erreur 404' if t.hygiene_adresses.vrai_404 else '✗ répond 200 (soft 404)' }}</td></tr></table></div>{% endif %}
+
 <h2>Robots</h2>
 <div class="card">
   <p style="margin-top:0">robots.txt {{ 'présent' if t.robots.robots_txt else 'absent' }}{% if t.robots.sitemap_declare %}, sitemap déclaré{% endif %}.
@@ -58,9 +89,9 @@ passent par le SEO Director.</p>
 
 <h2>Toutes les pages</h2>
 <div class="card"><table>
-  <tr><th>Page</th><th>Statut</th><th>Title</th><th>JSON-LD</th><th>Mots</th><th>Liens entrants</th><th>Profondeur</th></tr>
+  <tr><th>Page</th><th>Statut</th><th>Title</th><th>JSON-LD</th><th>Réservation</th><th>Mots</th><th>Liens entrants</th><th>Profondeur</th></tr>
   {% for url, p in pages %}<tr><td>{{ url }}</td><td>{{ p.status }}{% if p.noindex %} <span class="badge bloquant">noindex</span>{% endif %}</td>
-    <td class="muted">{{ p.title or p.redirige_vers or '' }}</td><td>{{ (p.jsonld or [])|join(', ') or '—' }}</td>
+    <td class="muted">{{ p.title or p.redirige_vers or '' }}</td><td>{{ (p.jsonld or [])|join(', ') or '—' }}</td><td>{{ (p.cta or [])|join(', ') or ('—' if p.title else '') }}</td>
     <td>{{ p.mots or '' }}</td><td>{{ p.liens_entrants }}</td><td>{{ p.profondeur if p.profondeur < 99 else '—' }}</td></tr>{% endfor %}
 </table></div>
 {% else %}

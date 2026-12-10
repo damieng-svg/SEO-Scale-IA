@@ -17,6 +17,7 @@ DEFAULT_PROFILE: dict = {
     "creneaux_pris": [],                # ["Droit de la famille — Lyon", ...]
     "conversions": "RDV cal.com (principal), puis WhatsApp et téléphone",
     "concurrents": ["Ourama", "Guilhem Delachapelle", "Avocat Service", "Minucci Tech", "Hendy"],
+    "sites_concurrents": [],            # URL d'accueil des concurrents, pour la comparaison technique
     "requetes_cles": list(DEFAULT_KEY_QUERIES),  # requêtes « qui rapportent », suivies chaque jour
     "visibilite_ia": True,
     "temps_quotidien_min": 15,

@@ -32,3 +32,13 @@ SEO Scale, ce qu'il propose, pour qui, et qui écrit.
   information absente de la page ou de la fiche agence (adresse, téléphone, date inventés).
 - Rends un JSON valide (sans balise `<script>`), avec `@context` https://schema.org, et liste dans
   `a_verifier` tout ce que Damien doit confirmer.
+
+## 3. Liens internes vers une page qui vend
+On te donne la page qui doit recevoir les liens (accueil, étude de cas, contact), ses requêtes Google et
+des articles qui ne pointent pas encore vers elle.
+- Une suggestion par article au plus, seulement si un passage s'y prête vraiment : le lien doit aider le
+  lecteur (preuve, étape suivante), pas être forcé.
+- Copie la phrase existante **mot pour mot** (elle est vérifiée automatiquement, sinon la suggestion est
+  écartée) et réécris-la avec le moins de changements possible.
+- Ancre descriptive et variée, proche des requêtes de la page cible, jamais « cliquez ici » ni la même
+  ancre exacte partout.

@@ -4,16 +4,16 @@ from __future__ import annotations
 
 import json
 from datetime import date, timedelta
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 from .. import tech_crawl
 from ..analysis import expected_ctr, normalize
 from ..db import APPLIED, APPROVED, PENDING, REVISION, SUPERSEDED
 from ..profile import get_profile, profile_block
-from ..sources.gsc import period
+from ..sources.gsc import inspect_urls, period
 from .base import Context
 from .legal_reviewer import review
-from .schemas import MetaChoices, SchemaProposal
+from .schemas import LinkPlan, MetaChoices, SchemaProposal
 from .tools import strict_schema, tool
 
 AGENT = "technical_seo"
@@ -21,6 +21,7 @@ TITLE_MAX, META_MAX = 60, 155
 WEEKLY_KEY = "tech_weekly_day"
 BING_DAILY_MAX = 10
 SPEED_PAGES = 5
+MAX_INSPECTIONS = 60
 NO_FIX_CARD = ("jsonld_absent",)  # traité par une proposition de balisage, pas par une carte de correction
 FORBIDDEN_SCHEMA_KEYS = ("aggregateRating", "review", "reviewRating")
 
@@ -59,31 +60,108 @@ def _speed(ctx: Context, snapshot_pages: dict) -> tuple[dict | None, list[dict]]
             issues.append(tech_crawl._issue("vitesse_mauvaise", r["url"], f"score mobile {r['score_mobile']}/100"))
         elif r.get("score_mobile") is not None and r["score_mobile"] < 80:
             issues.append(tech_crawl._issue("vitesse_moyenne", r["url"], f"score mobile {r['score_mobile']}/100"))
-    return {"jour": ctx.today.isoformat(), "pages": results}, issues
+    return {"jour": ctx.today.isoformat(), "pages": results}, issues  # noqa
+
+
+def _index_check(ctx: Context, pages: dict) -> tuple[dict | None, list[dict]]:
+    """Inspection d'URL Google de toutes les pages indexables : sont-elles vraiment dans l'index ?"""
+    if getattr(ctx.gsc, "service", None) is None:
+        return None, []
+    urls = [u for u, p in pages.items() if p.get("status") == 200 and "title" in p and not p.get("noindex")
+            and (not p.get("canonical") or tech_crawl._same(p["canonical"], u))][:MAX_INSPECTIONS]
+    results = inspect_urls(ctx.gsc, ctx.settings.gsc_property, urls)
+    issues = []
+    for r in results:
+        if r.get("erreur"):
+            continue
+        if r.get("verdict") != "PASS":
+            issues.append(tech_crawl._issue("non_indexee", r["url"], r.get("couverture") or r.get("verdict") or ""))
+        elif r.get("canonique_google") and not tech_crawl._same(r["canonique_google"], r["url"]):
+            issues.append(tech_crawl._issue("canonique_google", r["url"], f"Google a retenu {r['canonique_google']}"))
+    return {"pages_controlees": len(results), "dans_l_index": sum(r.get("verdict") == "PASS" for r in results),
+            "erreurs": sum(1 for r in results if r.get("erreur"))}, issues
+
+
+def _site_metrics(reader, url: str) -> dict:
+    """Ce qu'on compare avec les concurrents : contenu de l'accueil, données structurées, taille du site."""
+    out: dict = {"site": url}
+    f = reader.fetch(url) if hasattr(reader, "fetch") else None
+    if f is not None and 300 <= f.status < 400:
+        url = urljoin(url, f.headers.get("location", ""))
+        f = reader.fetch(url)
+    if f is None or f.status != 200 or not f.html:
+        return out | {"erreur": f"accueil injoignable ({f.status if f else 'pas de réponse'})"}
+    p = tech_crawl._Parser()
+    p.feed(f.html)
+    types, _ = tech_crawl._jsonld_types(p.jsonld)
+    locs = reader.sitemap_urls()
+    subs = [u for u in locs if u.lower().endswith(".xml")]
+    if subs and hasattr(reader, "sitemap_urls_from"):  # index de sitemaps (WordPress…)
+        pages = [u for u in locs if not u.lower().endswith(".xml")]
+        for sub in subs[:5]:
+            pages += reader.sitemap_urls_from(sub)
+        locs = pages
+    return out | {
+        "title": p.title, "mots_accueil": p.words, "donnees_structurees": types,
+        "pages_dans_le_sitemap": len(locs), "articles": sum(1 for u in locs if "/blog" in u or "/article" in u),
+        "reservation_visible": bool(p.ctas),
+    }
+
+
+def _competitors(ctx: Context) -> dict | None:
+    sites = get_profile(ctx.db).get("sites_concurrents") or []
+    if not sites or not hasattr(ctx.site, "for_site"):
+        return None
+    rows = [_site_metrics(ctx.site, tech_crawl._norm(ctx.settings.site_url)) | {"nous": True}]
+    for u in sites[:6]:
+        try:
+            rows.append(_site_metrics(ctx.site.for_site(u), u))
+        except Exception as exc:
+            rows.append({"site": u, "erreur": str(exc)[:150]})
+    if ctx.pagespeed is not None:
+        scores = {r["url"]: r.get("score_mobile") for r in ctx.pagespeed.run_many([r["site"] for r in rows])}
+        for r in rows:
+            r["score_mobile"] = scores.get(r["site"])
+    return {"jour": ctx.today.isoformat(), "sites": rows}
 
 
 def daily_check(ctx: Context) -> list[str]:
-    """Chaque jour : explore le site, compare avec la veille, revérifie les corrections, alerte en cas de
-    régression. Une fois par semaine : vitesse (PageSpeed) et une proposition de données structurées."""
+    """Chaque jour : explore le site, adresses et robots, compare avec la veille, revérifie les corrections,
+    alerte en cas de régression. Une fois par semaine : vitesse, index Google, images, concurrents, et une
+    proposition de données structurées et de liens internes."""
     if not hasattr(ctx.site, "fetch"):
         return []
     done: list[str] = []
     old = latest(ctx.db)
     c = tech_crawl.crawl(ctx.site, ctx.settings.site_url)
     robots, robot_issues = tech_crawl.check_robots(ctx.site, ctx.settings.site_url)
-    issues = c.issues + robot_issues
+    hygiene, hygiene_issues = tech_crawl.check_hygiene(ctx.site, ctx.settings.site_url, c.pages)
+    issues = c.issues + robot_issues + hygiene_issues
     weekly = _weekly_due(ctx)
-    vitesse, speed_issues = (old or {}).get("vitesse"), (old or {}).get("vitesse_issues", [])
-    if weekly and ctx.pagespeed is not None:
-        try:
-            vitesse, speed_issues = _speed(ctx, c.pages)
-            done.append(f"Vitesse mesurée (PageSpeed, {len(vitesse['pages'])} pages)")
-        except Exception as exc:
-            ctx.log(f"Technical SEO : PageSpeed en erreur ({exc})")
-    issues += speed_issues
-    snap = {"jour": ctx.today.isoformat(), "pages": c.pages, "issues": issues, "robots": robots,
+    hebdo = dict((old or {}).get("hebdo") or {})
+    hebdo_issues: dict = dict((old or {}).get("hebdo_issues") or {})
+    if weekly:
+        checks = (
+            ("vitesse", lambda: _speed(ctx, c.pages) if ctx.pagespeed is not None else (None, [])),
+            ("index_google", lambda: _index_check(ctx, c.pages)),
+            ("images", lambda: tech_crawl.check_images(ctx.site, c.pages)),
+            ("concurrents", lambda: (_competitors(ctx), [])),
+        )
+        for name, fn in checks:
+            try:
+                data, found = fn()
+            except Exception as exc:
+                ctx.log(f"Technical SEO : {name} en erreur ({exc})")
+                continue
+            if data:
+                hebdo[name], hebdo_issues[name] = data, found
+                done.append({"vitesse": "Vitesse mesurée (PageSpeed)", "index_google": "Index Google vérifié page par page",
+                             "images": "Poids des images contrôlé", "concurrents": "Comparaison technique avec les concurrents"}[name])
+    issues += [i for lst in hebdo_issues.values() for i in lst]
+    snap = {"jour": ctx.today.isoformat(), "pages": c.pages, "issues": issues, "robots": robots, "hygiene": hygiene,
+            "maillage": tech_crawl.maillage(c.pages, tech_crawl._norm(ctx.settings.site_url)),
             "score": tech_crawl.score(issues), "score_precedent": (old or {}).get("score"),
-            "vitesse": vitesse, "vitesse_issues": speed_issues}
+            "hebdo": hebdo, "hebdo_issues": hebdo_issues}
     snap["diff"] = tech_crawl.diff(old, snap)
     if old:
         ctx.db.set_kv(tech_crawl.PREVIOUS_KEY, json.dumps(old, ensure_ascii=False))
@@ -103,10 +181,10 @@ def daily_check(ctx: Context) -> list[str]:
     if weekly:
         ctx.db.set_kv(WEEKLY_KEY, ctx.today.isoformat())
         target = _schema_target(ctx, snap)
-        if target:
-            pid = propose_schema(ctx, target)
-            if pid:
-                done.append("Données structurées proposées pour " + (urlparse(target).path or "/"))
+        if target and propose_schema(ctx, target):
+            done.append("Données structurées proposées pour " + (urlparse(target).path or "/"))
+        if propose_links(ctx, snap):
+            done.append("Liens internes proposés vers une page qui vend")
     return done
 
 
@@ -165,6 +243,11 @@ def _verify_fixes(ctx: Context, snap: dict) -> int:
             if p["status"] == APPLIED and (d.get("verifie") or p["created_at"] < since):
                 continue
             remaining = [pg for pg in d.get("pages", []) if (d["code"], pg["url"]) in current]
+        elif p["kind"] == "internal_links" and p["status"] == APPLIED and not d.get("verifie") \
+                and p["created_at"] >= since:
+            remaining = [sg for sg in d.get("suggestions", []) if not any(
+                a["url"] == d["cible"] and a["zone"] == "contenu"
+                for a in snap["pages"].get(sg["page_source"], {}).get("ancres", []))]
         elif p["kind"] == "schema_markup" and p["status"] in (APPROVED, APPLIED) and not d.get("verifie"):
             types = jsonld.get(tech_crawl._norm(d.get("url", "")))
             remaining = [] if types else [{"url": d.get("url")}]
@@ -182,7 +265,8 @@ def _verify_fixes(ctx: Context, snap: dict) -> int:
                                   apply_result=f"Vérifié corrigé au contrôle du {day} ✓")
         elif p["status"] == APPLIED:
             n += 1
-            ctx.db.update_payload(p["id"], d | ({"pages": remaining} if p["kind"] == "tech_fix" else {}))
+            ctx.db.update_payload(p["id"], d | ({"pages": remaining} if p["kind"] == "tech_fix" else
+                                                ({"suggestions": remaining} if p["kind"] == "internal_links" else {})))
             ctx.db.set_status(p["id"], APPROVED, apply_result=(
                 f"Encore présent sur {len(remaining)} page(s) au contrôle du {day} : à reprendre "
                 "(pense à publier le site dans Webflow)."))
@@ -297,6 +381,80 @@ def propose_schema(ctx: Context, url: str, mission: dict | None = None) -> int |
         title=f"Données structurées pour {label}", summary=proposal.explication, payload=payload,
         compliance=compliance)
     ctx.log(f"Technical SEO : JSON-LD #{pid} pour {path}")
+    return pid
+
+
+# ---- Liens internes vers les pages qui vendent ---------------------------------------------
+
+def _target_queries(ctx: Context, url: str) -> list[str]:
+    if ctx.gsc is None:
+        return []
+    start, end = period(28, today=ctx.today)
+    rows = [r for r in ctx.gsc.query(start, end, ["query", "page"], 1000)
+            if tech_crawl._norm(r.keys[1]).rstrip("/") == tech_crawl._norm(url).rstrip("/")]
+    return [r.keys[0] for r in sorted(rows, key=lambda r: -r.impressions)[:8]]
+
+
+def propose_links(ctx: Context, snap: dict | None = None, target: str | None = None,
+                  mission: dict | None = None) -> int | None:
+    """Phrases exactes à modifier dans des articles pour faire un lien vers une page qui vend."""
+    snap = snap or latest(ctx.db)
+    m = (snap or {}).get("maillage") or {}
+    stats = m.get("par_page") or {}
+    if target:
+        target = tech_crawl._norm(target)
+    else:  # la page qui vend la moins soutenue par les articles
+        candidates = [(u, v) for u, v in stats.items() if v["articles_sans_lien"]
+                      and not ctx.db.has_open_dedup(f"liens:{urlparse(u).path or '/'}")]
+        if not candidates:
+            return None
+        target = min(candidates, key=lambda x: (x[1]["pages_qui_y_menent_dans_le_texte"], x[0] != m["pages_qui_vendent"][0]))[0]
+    key = f"liens:{urlparse(target).path or '/'}"
+    if ctx.db.has_open_dedup(key):
+        return None
+    sources = (stats.get(target) or {}).get("articles_sans_lien") or [
+        u for u in snap["pages"] if tech_crawl.is_article(u) and snap["pages"][u].get("status") == 200]
+    articles = []
+    for u in sources[:3]:
+        info = ctx.site.page(u)
+        if info and info.text:
+            articles.append((u, info))
+    if not articles:
+        return None
+    tinfo = ctx.site.page(target)
+    prompt = (
+        f"Page qui vend : {target}\nTitle : {tinfo.title if tinfo else ''}\nH1 : {tinfo.h1 if tinfo else ''}\n"
+        f"Requêtes Google de cette page : {', '.join(_target_queries(ctx, target)) or 'inconnues'}\n"
+        f"Ancres déjà utilisées vers elle : {json.dumps((stats.get(target) or {}).get('ancres', {}), ensure_ascii=False)}\n\n"
+        + "\n\n".join(f"### Article {u}\n{i.text[:5000]}" for u, i in articles)
+        + "\n\nPour chaque article (une suggestion par article au plus), choisis UNE phrase existante où un lien "
+        "vers la page qui vend est naturel et utile au lecteur. Copie cette phrase mot pour mot, puis réécris-la "
+        "avec le moins de changements possible pour y placer une ancre descriptive et variée (pas « cliquez ici », "
+        "pas toujours la même ancre). Si aucun passage ne s'y prête, n'en propose pas."
+        + (f"\n\nMission du SEO Director : {mission.get('consigne', '')}" if mission else "")
+    )
+    plan = ctx.llm.structured(system=ctx.system_prompt(AGENT), prompt=prompt, schema=LinkPlan,
+                              effort="medium", max_tokens=8000)
+    texts = {u: normalize(i.text) for u, i in articles}
+    kept = []
+    for sug in plan.suggestions:
+        src = tech_crawl._norm(sug.page_source)
+        if src in texts and normalize(sug.phrase_existante)[:80] in texts[src] \
+                and normalize(sug.ancre) in normalize(sug.nouvelle_phrase):
+            kept.append(sug.model_dump() | {"page_source": src})
+    if not kept:
+        ctx.log("Technical SEO : aucune suggestion de lien vérifiable (phrases introuvables), rien proposé.")
+        return None
+    label = "l'accueil" if target == tech_crawl._norm(ctx.settings.site_url) else urlparse(target).path
+    pid = ctx.db.add_proposal(
+        agent=AGENT, kind="internal_links", run_id=ctx.run_id, dedup_key=key,
+        title=f"{len(kept)} lien(s) interne(s) vers {label}", summary=plan.resume,
+        payload={"cible": target, "suggestions": kept,
+                 "etapes": ("Pour chaque article : ouvre la page dans le Designer, double-clique sur le texte, "
+                            "remplace la phrase, sélectionne l'ancre, clique sur l'icône lien et colle l'URL cible. "
+                            "Publish, puis « C'est fait » : je vérifie que les liens sont bien en place.")}
+                | ({"mission": mission} if mission else {}))
+    ctx.log(f"Technical SEO : {len(kept)} lien(s) interne(s) proposé(s) vers {label} (#{pid})")
     return pid
 
 
@@ -437,6 +595,10 @@ def mission_meta(ctx: Context, mission: dict) -> int | None:
                       summary=mission.get("justification_business", ""), mission=mission)
     ctx.log(f"Technical SEO : mission meta #{pid} ({path})")
     return pid
+
+
+def mission_maillage(ctx: Context, mission: dict) -> int | None:
+    return propose_links(ctx, target=mission.get("cible") or None, mission=mission)
 
 
 def mission_audit(ctx: Context, mission: dict) -> list[int]:

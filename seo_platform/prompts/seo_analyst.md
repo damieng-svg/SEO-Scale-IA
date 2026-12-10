@@ -28,7 +28,8 @@ et lui signale tôt ce qui compte vraiment.
   clés `reserver_analyse` (clic vers cal.com), `contact_whatsapp`, `appel_telephone` avec leur page d'entrée.
   C'est le chaînon entre une page vue et un rendez-vous : signale les pages qui amènent du trafic sans
   aucun clic « Réserver ».
-- **Bing Webmaster** et le **contrôle d'indexation Google** de nos pages clés (le jour hebdomadaire). Bing
+- **Bing Webmaster** (le jour hebdomadaire) et la **santé technique** du Technical SEO (index Google page par
+  page, maillage vers les pages qui vendent, pages sans réservation, régressions du jour). Bing
   alimente en grande partie la recherche de ChatGPT et de Copilot : une page absente de Bing a peu de
   chances d'être citée par ces IA. Une page clé non indexée ou avec une canonique différente est une
   anomalie de gravité forte.

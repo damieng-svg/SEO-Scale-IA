@@ -153,6 +153,6 @@ def _track(model: str, message, usage: str) -> None:
 def _usage_label(raw: str) -> str:
     return {"agent:terminer_journee": "SEO Director (enquête)", "agent:rendre_analyse": "SEO Analyst",
             "DirectorDaily": "SEO Director (rapport)", "ComplianceReport": "Legal Reviewer",
-            "MetaProposal": "Technical SEO", "TechAudit": "Technical SEO", "SchemaProposal": "Technical SEO",
+            "MetaProposal": "Technical SEO", "TechAudit": "Technical SEO", "SchemaProposal": "Technical SEO", "LinkPlan": "Technical SEO",
             "agent:proposer_balises": "Technical SEO", "ContentPlan": "Content Strategist",
             "ArticleDraft": "Content Writer", "AnalystReport": "SEO Analyst"}.get(raw, raw if not raw.startswith("agent:") else "Agents")

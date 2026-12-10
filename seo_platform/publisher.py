@@ -30,7 +30,7 @@ def apply(db: Database, settings: Settings, proposal: dict, webflow: Webflow | N
         return "Nouveau plan SEO en vigueur."
     if kind == "owner_action":
         return "Action ajoutée à ta liste : clique sur « C'est fait » quand tu l'as réalisée."
-    if kind in ("tech_fix", "schema_markup"):
+    if kind in ("tech_fix", "schema_markup", "internal_links"):
         return ("Ajouté à « Tes actions en cours » : fais-le dans Webflow, publie le site, puis clique « C'est fait ». "
                 "Le contrôle technique du lendemain vérifie que c'est bien corrigé.")
     if kind not in ("meta_update", "article_draft"):

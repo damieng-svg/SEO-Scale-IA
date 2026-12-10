@@ -106,9 +106,60 @@ ISSUES: dict[str, tuple[str, str, str]] = {
                          "de l'image), retirer les scripts tiers inutiles (Site settings > Custom code), limiter les animations."),
     "vitesse_moyenne": ("mineur", "Performance mobile à améliorer",
                         "Voir le détail PageSpeed : images trop lourdes, scripts tiers, polices."),
+    "sans_lien_offre": ("important", "Article sans lien dans le texte vers une page qui vend (accueil, étude de cas, contact)",
+                        "Dans le Designer, ajoute dans le corps de l'article un lien vers l'accueil ou l'étude de cas, avec une "
+                        "ancre descriptive (ex. « agence SEO pour avocats »). Je te propose chaque semaine les phrases exactes."),
+    "sans_cta": ("important", "Page sans aucun moyen de réserver ou de contacter",
+                 "Ajoute un bouton « Mon analyse offerte » (lien vers /#rdv) dans la page, idéalement après l'introduction "
+                 "et en fin de page. Un composant (Symbol) réutilisable évite de le refaire sur chaque article."),
+    "cta_hors_contenu": ("mineur", "Réservation seulement dans le menu ou le pied de page",
+                         "Ajoute un encart « Mon analyse offerte » dans le corps de l'article : le lecteur qui finit l'article "
+                         "doit avoir le bouton sous les yeux."),
+    "variante_non_redirigee": ("critique", "Une autre version de l'adresse du site s'affiche sans rediriger",
+                               "Site settings > Publishing : coche « Make default » sur le domaine www et active la redirection "
+                               "HTTPS (« Enable SSL » + « Redirect to HTTPS »), puis Publish."),
+    "redirection_en_chaine": ("mineur", "Redirections en chaîne (plusieurs sauts)",
+                              "Site settings > Publishing > 301 Redirects : fais pointer l'ancienne URL directement vers la "
+                              "destination finale."),
+    "slash_duplique": ("important", "La même page répond avec et sans « / » final (contenu dupliqué)",
+                       "Ajoute une redirection 301 de la version avec « / » vers la version sans, ou vérifie que la balise "
+                       "canonique pointe vers la version sans « / »."),
+    "soft_404": ("important", "Une adresse inexistante répond « 200 » au lieu de « 404 »",
+                 "Vérifie que la page 404 de Webflow est bien la page utilitaire « 404 » (Pages > Utility pages) et "
+                 "qu'aucune règle de redirection générique (/(.*)) n'envoie tout vers l'accueil."),
+    "non_indexee": ("important", "Page saine mais pas dans l'index de Google",
+                    "Si Google l'a « explorée mais pas indexée », c'est un signal de qualité : enrichir le contenu ou la "
+                    "fusionner (brief possible). Sinon : demande l'indexation dans Search Console > Inspection de l'URL."),
+    "canonique_google": ("important", "Google a choisi une autre page comme version principale",
+                         "Les deux pages se ressemblent trop pour Google : différencie leur contenu, ou ajoute une "
+                         "redirection 301 si l'une est en trop."),
+    "image_lourde": ("important", "Images de plus de 300 Ko",
+                     "Remplace l'image par une version compressée (WebP, 1600 px de large au plus) : dans Webflow, panneau "
+                     "Assets > sélectionne l'image > « Convert to WebP » ou « Compress », puis Publish."),
+    "image_format": ("mineur", "Images en JPG/PNG lourdes, convertissables en WebP",
+                     "Panneau Assets > sélectionne les images > « Convert to WebP », puis Publish."),
 }
 PENALTY = {"critique": 12, "important": 4, "mineur": 1}
 CAP_PER_CODE = 20
+
+
+VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
+CHROME_TAGS = {"nav", "header", "footer"}
+CHROME_ROLES = {"banner", "navigation", "contentinfo"}
+
+
+def cta_kind(href: str) -> str | None:
+    """Lien qui mène à une prise de contact (ce qui fait un rendez-vous)."""
+    h = (href or "").lower()
+    if "#rdv" in h or "cal.com" in h:
+        return "rdv"
+    if "wa.me" in h or "whatsapp" in h:
+        return "whatsapp"
+    if h.startswith("tel:"):
+        return "telephone"
+    if h.rstrip("/").endswith("/contact") or h.startswith("/contact"):
+        return "contact"
+    return None
 
 
 class _Parser(HTMLParser):
@@ -117,13 +168,29 @@ class _Parser(HTMLParser):
         self.title, self.meta, self.robots, self.canonical, self.lang = "", None, "", "", ""
         self.og_title = self.og_image = False
         self.h1, self.links, self.imgs_no_alt, self.imgs = 0, [], 0, 0
+        self.anchors: list[dict] = []      # {"href", "ancre", "zone"}
+        self.ctas: list[dict] = []         # {"type", "zone"}
+        self.images: list[str] = []
         self.jsonld: list[str] = []
         self.words = 0
         self._in, self._skip = "", 0
         self._buf: list[str] = []
+        self._stack: list[tuple[str, bool]] = []
+        self._a: dict | None = None
+
+    @property
+    def _zone(self) -> str:
+        return "navigation" if any(chrome for _, chrome in self._stack) else "contenu"
 
     def handle_starttag(self, tag, attrs):
         a = {k.lower(): (v or "") for k, v in attrs}
+        if tag not in VOID:
+            cls = a.get("class", "").lower()
+            chrome = (tag in CHROME_TAGS or a.get("role", "").lower() in CHROME_ROLES
+                      or "w-nav" in cls.split() or "footer" in cls)
+            self._stack.append((tag, chrome))
+        if a.get("data-cal-link"):
+            self.ctas.append({"type": "rdv", "zone": self._zone})
         if tag == "html":
             self.lang = a.get("lang", "")
         elif tag == "title":
@@ -144,13 +211,25 @@ class _Parser(HTMLParser):
             self.h1 += 1
         elif tag == "a" and a.get("href"):
             self.links.append(a["href"])
+            self._a = {"href": a["href"], "ancre": a.get("aria-label", ""), "zone": self._zone, "_txt": []}
+            kind = cta_kind(a["href"])
+            if kind:
+                self.ctas.append({"type": kind, "zone": self._zone})
+        elif tag == "iframe" and "cal.com" in a.get("src", "").lower():
+            self.ctas.append({"type": "rdv", "zone": self._zone})
         elif tag == "img":
             self.imgs += 1
+            if a.get("src") and not a["src"].startswith("data:"):
+                self.images.append(a["src"])
             if "alt" not in a or (not a["alt"].strip() and a.get("role") != "presentation"
                                   and a.get("aria-hidden") != "true"):
                 self.imgs_no_alt += 1
+            if self._a is not None and a.get("alt"):
+                self._a["_txt"].append(a["alt"])
         elif tag == "script":
             self._skip += 1
+            if "cal.com" in a.get("src", "").lower():
+                self.ctas.append({"type": "rdv", "zone": self._zone})
             if a.get("type", "").lower() == "application/ld+json":
                 self._in = "jsonld"
         elif tag in ("style", "noscript"):
@@ -161,16 +240,28 @@ class _Parser(HTMLParser):
             self.title = "".join(self._buf).strip()
         elif tag == "script" and self._in == "jsonld":
             self.jsonld.append("".join(self._buf))
+        if tag == "a" and self._a is not None:
+            txt = " ".join(" ".join(self._a.pop("_txt")).split())
+            self._a["ancre"] = (txt or self._a["ancre"])[:120]
+            self.anchors.append(self._a)
+            self._a = None
         if tag in ("script", "style", "noscript"):
             self._skip = max(0, self._skip - 1)
         if tag in ("title", "script"):
             self._in, self._buf = "", []
+        if tag not in VOID:
+            for i in range(len(self._stack) - 1, -1, -1):
+                if self._stack[i][0] == tag:
+                    del self._stack[i:]
+                    break
 
     def handle_data(self, data):
         if self._in:
             self._buf.append(data)
         elif not self._skip:
             self.words += len(data.split())
+            if self._a is not None:
+                self._a["_txt"].append(data)
 
 
 def _jsonld_types(blocks: list[str]) -> tuple[list[str], bool]:
@@ -240,7 +331,16 @@ def crawl(site, site_url: str, max_pages: int = MAX_PAGES) -> Crawl:
             noindex = "noindex" in p.robots or "noindex" in f.headers.get("x-robots-tag", "").lower()
             info.update(title=p.title, meta=p.meta, h1=p.h1, canonical=p.canonical, noindex=noindex, lang=p.lang,
                         jsonld=types, jsonld_invalide=invalid, mots=p.words, images=p.imgs,
-                        images_sans_alt=p.imgs_no_alt, og=p.og_title and p.og_image)
+                        images_sans_alt=p.imgs_no_alt, og=p.og_title and p.og_image,
+                        cta=sorted({c["type"] for c in p.ctas}),
+                        cta_contenu=sorted({c["type"] for c in p.ctas if c["zone"] == "contenu"}),
+                        images_src=list(dict.fromkeys(urljoin(url, i) for i in p.images))[:40])
+            ancres = []
+            for anc in p.anchors:
+                t = urljoin(url, anc["href"])
+                if urlparse(t).scheme in ("http", "https") and urlparse(t).netloc.lower() == host and _norm(t) != url:
+                    ancres.append({"url": _norm(t), "ancre": anc["ancre"], "zone": anc["zone"]})
+            info["ancres"] = ancres[:150]
             for href in p.links:
                 target = urljoin(url, href)
                 if urlparse(target).scheme not in ("http", "https") or urlparse(target).netloc.lower() != host:
@@ -261,7 +361,7 @@ def crawl(site, site_url: str, max_pages: int = MAX_PAGES) -> Crawl:
         info["liens_entrants"] = inlinks.get(url, 0)
         info["profondeur"] = depth.get(url, 99)
         info["liens"] = sorted(set(info.get("liens", [])))
-    result.issues = _issues(result.pages, home)
+    result.issues = _issues(result.pages, home) + linking_issues(result.pages, home)
     return result
 
 
@@ -436,5 +536,169 @@ def summary(snapshot: dict | None, for_agent: bool = True) -> dict:
         "robots": snapshot.get("robots", {}),
         "evolution": {k: (v[:10] if isinstance(v, list) else v) for k, v in snapshot.get("diff", {}).items()},
         "problemes": groups,
-        "vitesse": snapshot.get("vitesse"),
+        "hygiene_adresses": snapshot.get("hygiene"),
+        "maillage_vers_pages_qui_vendent": _maillage_brief(snapshot.get("maillage"), for_agent),
+        "pages_sans_reservation": [u for u, p in ok_pages(pages) if not p.get("cta")],
+        **{k: v for k, v in (snapshot.get("hebdo") or {}).items()},
     }
+
+
+def ok_pages(pages: dict) -> list[tuple[str, dict]]:
+    return [(u, p) for u, p in pages.items() if p.get("status") == 200 and "title" in p and not p.get("noindex")
+            and not any(k in urlparse(u).path.lower() for k in UTILITY_PATHS)]
+
+
+def _maillage_brief(m: dict | None, for_agent: bool) -> dict | None:
+    if not m:
+        return None
+    if not for_agent:
+        return m
+    return {u: {"pages_qui_y_menent_dans_le_texte": v["pages_qui_y_menent_dans_le_texte"], "ancres": v["ancres"],
+                "nb_articles_sans_lien": len(v["articles_sans_lien"])} for u, v in m["par_page"].items()}
+
+
+# ---- Pages qui vendent et maillage interne -----------------------------------------------
+
+def money_pages(pages: dict[str, dict], home: str) -> list[str]:
+    """Pages qui amènent des rendez-vous : accueil, étude(s) de cas, contact."""
+    out = [home]
+    for u in pages:
+        path = urlparse(u).path.lower()
+        if u != home and ("etude-de-cas" in path or path.rstrip("/").endswith("/contact")):
+            out.append(u)
+    return [u for u in out if pages.get(u, {}).get("status") == 200]
+
+
+def is_article(url: str) -> bool:
+    path = urlparse(url).path.strip("/")
+    return path.startswith("blog/") and path != "blog"
+
+
+def maillage(pages: dict[str, dict], home: str) -> dict:
+    """Liens du texte (hors menu et pied de page) vers les pages qui vendent, et leurs ancres."""
+    money = money_pages(pages, home)
+    stats = {}
+    for m in money:
+        sources: dict[str, list[str]] = {}
+        for src, p in pages.items():
+            for a in p.get("ancres", []):
+                if a["url"] == m and a["zone"] == "contenu":
+                    sources.setdefault(src, []).append(a["ancre"])
+        ancres = Counter(x.strip().lower() for v in sources.values() for x in v if x.strip())
+        stats[m] = {"pages_qui_y_menent_dans_le_texte": len(sources), "ancres": dict(ancres.most_common(6)),
+                    "articles_sans_lien": sorted(u for u, p in pages.items() if is_article(u)
+                                                 and p.get("status") == 200 and not p.get("noindex") and u not in sources)}
+    return {"pages_qui_vendent": money, "par_page": stats}
+
+
+def linking_issues(pages: dict[str, dict], home: str) -> list[dict]:
+    money = set(money_pages(pages, home))
+    out = []
+    for url, p in pages.items():
+        if p.get("status") != 200 or "title" not in p or p.get("noindex"):
+            continue
+        utility = any(k in urlparse(url).path.lower() for k in UTILITY_PATHS)
+        if is_article(url) and not any(a["url"] in money and a["zone"] == "contenu" for a in p.get("ancres", [])):
+            out.append(_issue("sans_lien_offre", url))
+        if utility or url in money and url != home:
+            continue
+        if not p.get("cta"):
+            out.append(_issue("sans_cta", url))
+        elif is_article(url) and not p.get("cta_contenu"):
+            out.append(_issue("cta_hors_contenu", url, "réservation seulement dans le menu / pied de page"))
+    return out
+
+
+# ---- Hygiène des adresses ------------------------------------------------------------------
+
+def _hops(site, url: str, max_hops: int = 5) -> tuple[int, int, str]:
+    """Suit les redirections : (nombre de sauts, statut final, URL finale)."""
+    hops = 0
+    while hops <= max_hops:
+        f = site.fetch(url)
+        if f is None:
+            return hops, 0, url
+        if 300 <= f.status < 400 and f.headers.get("location"):
+            url = urljoin(url, f.headers["location"])
+            hops += 1
+            continue
+        return hops, f.status, url
+    return hops, 0, url
+
+
+def check_hygiene(site, site_url: str, pages: dict[str, dict]) -> tuple[dict, list[dict]]:
+    """http/https, www/sans www, « / » final, vraie erreur 404, chaînes de redirection."""
+    if not hasattr(site, "fetch"):
+        return {}, []
+    home = _norm(site_url)
+    pr = urlparse(home)
+    host = pr.netloc
+    bare = host[4:] if host.startswith("www.") else "www." + host
+    issues, checked = [], []
+    for variant in (f"http://{host}/", f"https://{bare}/", f"http://{bare}/"):
+        hops, status, final = _hops(site, variant)
+        ok = hops > 0 and status == 200 and _same(final, home)
+        checked.append({"adresse": variant, "sauts": hops, "arrivee": final if status else "injoignable", "ok": ok})
+        if status == 200 and not ok:
+            issues.append(_issue("variante_non_redirigee", variant, f"répond 200 sur {final} au lieu de rediriger"))
+        elif ok and hops > 1:
+            issues.append(_issue("redirection_en_chaine", variant, f"{hops} sauts avant {final}"))
+    for url, p in pages.items():
+        if p.get("status") in (301, 302, 307, 308):
+            hops, status, final = _hops(site, url)
+            if hops > 1:
+                issues.append(_issue("redirection_en_chaine", url, f"{hops} sauts avant {final}"))
+    sample = next((u for u, p in pages.items() if is_article(u) and p.get("status") == 200), None)
+    if sample:
+        f = site.fetch(sample.rstrip("/") + "/")
+        if f is not None and f.status == 200 and f.html:
+            pp = _Parser()
+            pp.feed(f.html)
+            canon = _norm(pp.canonical) if pp.canonical else ""
+            if not (canon and canon.rstrip("/") == _norm(sample).rstrip("/") and not canon.endswith("/")):
+                issues.append(_issue("slash_duplique", sample.rstrip("/") + "/",
+                                     "répond 200 sans canonique vers la version sans /"))
+    f = site.fetch(home + "page-inexistante-controle-seo-scale")
+    soft = f is not None and f.status == 200
+    if soft:
+        issues.append(_issue("soft_404", home + "page-inexistante-controle-seo-scale", "statut 200"))
+    return {"variantes": checked, "vrai_404": not soft}, issues
+
+
+# ---- Images -----------------------------------------------------------------------------------
+
+IMG_HEAVY, IMG_FORMAT = 300_000, 100_000
+
+
+def check_images(site, pages: dict[str, dict], max_images: int = 150) -> tuple[dict, list[dict]]:
+    """Poids et format des images (requêtes HEAD, une fois par semaine)."""
+    if not hasattr(site, "head"):
+        return {}, []
+    by_img: dict[str, list[str]] = {}
+    for url, p in pages.items():
+        if p.get("status") == 200 and not p.get("noindex"):
+            for src in p.get("images_src", []):
+                by_img.setdefault(src, []).append(url)
+    sizes = {}
+    for src in list(by_img)[:max_images]:
+        h = site.head(src)
+        if h and h.get("content-length", "").isdigit():
+            sizes[src] = (int(h["content-length"]), h.get("content-type", ""))
+    issues = []
+    heavy: dict[str, list[str]] = {}
+    oldfmt: dict[str, list[str]] = {}
+    for src, (size, ctype) in sizes.items():
+        name = src.rsplit("/", 1)[-1][:60]
+        for page in by_img[src]:
+            if size > IMG_HEAVY:
+                heavy.setdefault(page, []).append(f"{name} ({size // 1000} Ko)")
+            elif size > IMG_FORMAT and ("jpeg" in ctype or "png" in ctype or src.lower().endswith((".jpg", ".jpeg", ".png"))):
+                oldfmt.setdefault(page, []).append(f"{name} ({size // 1000} Ko)")
+    for page, lst in heavy.items():
+        issues.append(_issue("image_lourde", page, ", ".join(lst[:4])))
+    for page, lst in oldfmt.items():
+        issues.append(_issue("image_format", page, ", ".join(lst[:4])))
+    total = sum(v[0] for v in sizes.values())
+    return {"images_mesurees": len(sizes), "poids_total_ko": total // 1000,
+            "plus_lourdes": [{"image": k.rsplit("/", 1)[-1][:60], "ko": v[0] // 1000}
+                             for k, v in sorted(sizes.items(), key=lambda x: -x[1][0])[:5]]}, issues

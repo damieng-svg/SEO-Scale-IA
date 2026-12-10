@@ -35,8 +35,13 @@ def parse(url: str, data: dict) -> dict:
          for a in audits.values() if (a.get("details") or {}).get("type") == "opportunity"
          and ((a.get("details") or {}).get("overallSavingsMs") or 0) >= 200),
         key=lambda x: -x["gain_ms"])[:4]
+    third = [{"service": (i.get("entity") if isinstance(i.get("entity"), str) else (i.get("entity") or {}).get("text", "?")),
+              "blocage_ms": round(i.get("blockingTime") or 0)}
+             for i in ((audits.get("third-party-summary") or {}).get("details") or {}).get("items", [])
+             if (i.get("blockingTime") or 0) >= 100]
     return {
         "url": url,
+        "services_tiers_lents": sorted(third, key=lambda x: -x["blocage_ms"])[:4],
         "score_mobile": round(perf * 100) if perf is not None else None,
         "terrain_page": (None if data.get("loadingExperience", {}).get("origin_fallback")
                          else field(data.get("loadingExperience", {}))),
