@@ -186,8 +186,8 @@ def test_article_on_static_blog_is_manual(env):
     run_once(factory())
     art = db.list_proposals(status="pending", kind="article_draft")[0]
     msg = publisher.apply(db, settings, db.decide(art["id"], "approve"))
-    assert "copie le HTML" in msg
-    assert db.get_proposal(art["id"])["status"] == "applied"
+    assert "Prêt à coller" in msg and "Publié" in msg
+    assert db.get_proposal(art["id"])["status"] == "approved"  # dans tes actions jusqu'au clic « Publié »
 
 
 def test_agent_prompt_editable_from_dashboard(env):
@@ -950,3 +950,54 @@ def test_google_rules_checks_review_and_watch(env):
     page = client.get("/google", auth=("damien", "pw")).text
     assert "December 2026 core update" in page and "images originales" in page and "source Google" in page
     assert "core update" in str(google_watch.for_agents(db))
+
+
+def test_writer_update_fix_facts_voice_package_and_publication(env):
+    from seo_platform import article_tools, impact
+    from seo_platform.agents import content_writer
+
+    settings, db, llm, factory = env
+    ctx = factory()
+    # A. le texte principal d'une page, sans menu ni pied de page
+    html = ('<html><body><nav class="w-nav"><a href="/">Accueil</a><p>menu</p></nav><h1>Titre</h1><p>Intro utile.</p>'
+            '<div class="footer"><p>Mentions</p></div><h2>Partie</h2><ul><li>Point A</li></ul></body></html>')
+    txt = article_tools.main_content(html)
+    assert txt == "# Titre\nIntro utile.\n## Partie\n- Point A"
+
+    run_once(factory())
+    brief = db.list_proposals(status="pending", kind="content_brief")[-1]
+    db.decide(brief["id"], "approve")
+    run_once(factory())
+    art = db.list_proposals(status="pending", kind="article_draft")[0]
+    d = art["payload"]
+    write_prompt = [pr for name, pr in llm.calls if name == "ArticleDraft"][-1]
+    assert "texte actuel de la page" in write_prompt and "<!--CTA-->" in write_prompt  # A + E
+    assert "Modèle de ton" in write_prompt  # D
+    assert d["changements"] and d["changements"][0]["type"] == "garde"
+    # B. correction ciblée appliquée par le code, la phrase interdite a disparu
+    assert any(c["applique"] for c in d["corrections_auto"]) and any(not c["applique"] for c in d["corrections_auto"])
+    assert "meilleur avocat" not in d["corps_html"]
+    # C. chiffre absent du brief -> à vérifier
+    assert any(f["chiffre"].startswith("34") for f in d["faits_a_verifier"])
+    # E. livrable : encadré, auteur, JSON-LD
+    pk = d["pret_a_coller"]
+    assert "encadre-analyse" in pk["corps_html"] and "<!--CTA-->" not in pk["corps_html"]
+    assert "Rédigé par Damien Gendron" in pk["corps_html"] and '"@type": "BlogPosting"' in pk["head_code"]
+    assert '"dateModified"' in pk["head_code"]  # mise à jour
+    client = TestClient(create_app(settings, db, context_factory=factory))
+    page = client.get(f"/p/{art['id']}", auth=("damien", "pw")).text
+    assert "Prêt à coller dans Webflow" in page and "Ce qui change" in page and "Chiffres à confirmer" in page
+
+    # F. validé -> dans tes actions -> « Publié » -> vérification en ligne + liens internes + mesure sur l'URL
+    client.post(f"/p/{art['id']}/decision", data={"verdict": "approve", "comment": ""}, auth=("damien", "pw"),
+                follow_redirects=False)
+    assert db.get_proposal(art["id"])["status"] == "approved"
+    assert "Publié ?" in client.get("/", auth=("damien", "pw")).text
+    url = SITE + "blog/referencement-avocat"
+    client.post(f"/p/{art['id']}/publie", data={"url": url}, auth=("damien", "pw"), follow_redirects=False)
+    p = db.get_proposal(art["id"])
+    assert p["status"] == "applied" and p["payload"]["url_publiee"] == url
+    assert impact.target_url(p, settings.site_url) == url
+    done = content_writer.after_publication(factory())
+    v = db.get_proposal(art["id"])["payload"]["verif_publication"]
+    assert done and v["essais"] and "ok" in v

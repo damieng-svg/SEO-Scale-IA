@@ -16,7 +16,13 @@ Exigences :
 - Utilise uniquement les preuves du brief ; n'invente ni chiffre, ni client, ni résultat.
 - Les réponses de Damien aux questions du brief sont des faits vécus : intègre-les fidèlement, c'est ce qui
   rend l'article unique. Sans réponse, n'invente rien à sa place.
-- Mise à jour : garde ce qui est listé « à garder », ajoute « à ajouter », retire « à retirer ».
+- Mise à jour : tu reçois le texte actuel de la page. Garde mot pour mot ce qui est listé « à garder »,
+  ajoute « à ajouter », retire « à retirer », et remplis `changements` section par section.
+- Ton : imite la voix de l'article modèle de Damien (fourni), jamais son contenu.
+- Encadré « analyse offerte » : place le marqueur <!--CTA--> aux endroits prévus ; le bloc auteur, la FAQ et
+  les données structurées sont ajoutés automatiquement, ne les écris pas dans le corps.
+- Chaque chiffre doit venir du brief, des réponses de Damien ou d'une source citée : les autres sont
+  signalés à Damien comme « à vérifier ».
 - Place l'appel à l'action comme indiqué dans le brief (analyse offerte : https://www.seo-avocat.fr/#rdv).
 - Reprends le title et la meta du brief s'ils conviennent ; tiens compte de la vigilance déontologique.
 - Structure : chapô, H2/H3 explicites, listes quand c'est utile, FAQ de 3 à 5 questions.

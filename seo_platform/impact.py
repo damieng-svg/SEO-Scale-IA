@@ -31,7 +31,7 @@ def target_url(proposal: dict, site_url: str) -> str | None:
     if proposal["kind"] in ("meta_update", "owner_action"):
         return d.get("url") or None
     if proposal["kind"] == "article_draft":
-        return d.get("url_existante") or site_url.rstrip("/") + "/blog/" + d.get("slug", "")
+        return d.get("url_publiee") or d.get("url_existante") or site_url.rstrip("/") + "/blog/" + d.get("slug", "")
     return None
 
 

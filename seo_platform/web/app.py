@@ -83,10 +83,16 @@ FICHES = {
     },
     "content_writer": {
         "quand": "Chaque matin, s'il y a des briefs validés (2 articles par jour au maximum).",
-        "lit": "Le brief validé, la page existante s'il s'agit d'une mise à jour, tes retours précédents.",
-        "produit": "Un article complet (1 500 à 2 500 mots) avec meta, FAQ, sources et points à vérifier.",
-        "toi": "Tu relis : valider, demander une correction (il réécrit selon ton commentaire) ou refuser.",
-        "limites": "Le blog étant en pages statiques, tu colles le HTML validé dans Webflow.",
+        "lit": "Le brief validé et tes réponses à ses questions, le texte actuel de la page s'il s'agit d'une mise à "
+               "jour, ton article qui marche le mieux (modèle de ton), les règles de Google, tes retours précédents.",
+        "produit": "Un article relu par le Relecteur Google et le Legal Reviewer puis corrigé automatiquement, avec "
+                   "les chiffres à confirmer surlignés, « ce qui change » pour une mise à jour, et un livrable prêt à "
+                   "coller dans Webflow (corps avec encadré « analyse offerte » et bloc auteur, données structurées, "
+                   "réglages, fiches visuels).",
+        "toi": "Tu relis et valides, tu colles le livrable dans Webflow, tu publies puis tu cliques « Publié » avec "
+               "l'URL. Le lendemain : vérification en ligne, envoi à Bing, liens internes proposés ; mesure à J+14/J+28.",
+        "limites": "Blog en pages statiques : la publication reste manuelle. Une seule passe de correction "
+                   "automatique ; ce qui reste t'est signalé.",
     },
     "google_reviewer": {
         "quand": "Automatiquement sur chaque brief (avant qu'il t'arrive) et chaque article ; veille des annonces "
@@ -184,7 +190,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
         run = db.latest_run()
         return TEMPLATES.TemplateResponse(request, "dashboard.html", {
             "pending": pending,
-            "my_actions": sorted((p for k in ("owner_action", "tech_fix", "schema_markup", "internal_links")
+            "my_actions": sorted((p for k in ("owner_action", "tech_fix", "schema_markup", "internal_links",
+                                              "article_draft")
                                   for p in db.list_proposals(status="approved", kind=k, limit=20)), key=lambda p: -p["id"]),
             "tech": tech_crawl.summary(technical_seo.latest(db), for_agent=False),
             "run": run,
@@ -233,6 +240,14 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
                 "Fait. L'impact sera mesuré à J+14 et J+28 quand c'est mesurable." if p["kind"] == "owner_action"
                 else "Fait selon toi : le contrôle technique de demain vérifie que c'est bien corrigé."))
         return RedirectResponse("/", status_code=303)
+
+    @app.post("/p/{pid}/publie")
+    def published(pid: int, url: str = Form(...), user: str = Depends(auth)):
+        from ..agents import content_writer
+
+        if not content_writer.mark_published(db, pid, url.strip()):
+            raise HTTPException(400, "URL invalide ou article pas encore validé.")
+        return RedirectResponse(f"/p/{pid}", status_code=303)
 
     @app.post("/p/{pid}/variante/{index}")
     def choose_variant(pid: int, index: int, user: str = Depends(auth)):

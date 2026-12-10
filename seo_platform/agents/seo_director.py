@@ -332,6 +332,7 @@ def run_day(ctx: Context) -> dict:
     ids = step("Content Writer", content_writer.write_from_approved_briefs, ctx, 2) or []
     if ids:
         done.append(f"{len(ids)} article(s) rédigé(s) à partir de tes briefs validés")
+    done += step("Après publication", content_writer.after_publication, ctx) or []
 
     # 5. Le Director enquête et décide
     weekly = is_planning_day(ctx)

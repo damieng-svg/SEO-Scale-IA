@@ -108,7 +108,8 @@
     <a href="/p/{{ p.id }}" class="t" style="color:inherit">{{ p.title }}</a>
     <div class="muted">Validée le {{ (p.decided_at or p.created_at)[:10] }} · {{ p.summary[:160] }}</div>
     {% if p.apply_result and p.apply_result.startswith('Encore') %}<div class="delta down">{{ p.apply_result }}</div>{% endif %}</div>
-  <form method="post" action="/p/{{ p.id }}/fait"><button class="btn ok">C'est fait</button></form>
+  {% if p.kind == 'article_draft' %}<a class="btn ok" href="/p/{{ p.id }}#publie">Publié ?</a>
+  {% else %}<form method="post" action="/p/{{ p.id }}/fait"><button class="btn ok">C'est fait</button></form>{% endif %}
 </div>
 {% endfor %}
 {% endif %}

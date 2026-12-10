@@ -45,10 +45,9 @@ def apply(db: Database, settings: Settings, proposal: dict, webflow: Webflow | N
 
     if kind == "article_draft" and not settings.webflow_blog_collection_id:
         # Blog en pages statiques : l'API Webflow ne permet pas d'écrire le contenu d'une page.
-        msg = ("Article validé. Ton blog est en pages statiques : copie le HTML (bouton ci-dessus) "
-               "dans une nouvelle page du dossier /blog de Webflow.")
-        db.set_status(proposal["id"], APPLIED, applied_at=now_iso(), apply_result=msg)
-        return msg
+        # Il reste « validé » dans tes actions jusqu'à ce que tu cliques « Publié » avec l'URL.
+        return ("Article validé : colle le livrable dans Webflow (bloc « Prêt à coller »), publie, puis clique "
+                "« Publié » avec l'URL. La mesure d'impact partira de ce jour-là.")
     if webflow is None and settings.webflow_enabled:
         webflow = Webflow(settings.webflow_token, settings.webflow_site_id)
     if webflow is None:

@@ -101,20 +101,70 @@
 </div>
 
 {% elif p.kind == "article_draft" %}
+{% set pk = d.pret_a_coller %}
+<div class="card" style="border-left:4px solid var(--accent)">
+  <strong>En 30 secondes</strong>
+  <p style="margin:6px 0">{{ d.chapo }}</p>
+  <div class="muted">« {{ d.mot_cle_principal }} » · {{ 'mise à jour de ' ~ d.url_existante if d.url_existante else 'nouvel article' }} · /blog/{{ d.slug }}</div>
+  {% if d.corrections_auto %}<p style="margin:8px 0 0">✓ {{ d.corrections_auto|selectattr('applique')|list|length }} passage(s) corrigé(s) automatiquement après relecture (Google et déontologie).</p>{% endif %}
+  {% if d.faits_a_verifier %}<p class="delta down" style="margin:6px 0 0">⚠ {{ d.faits_a_verifier|length }} chiffre(s) absent(s) du brief et de tes réponses : surlignés en jaune, à confirmer.</p>{% endif %}
+  {% for a in (d.controle_google.alertes if d.controle_google else []) %}<p class="delta down" style="margin:4px 0 0">⚠ {{ a }}</p>{% endfor %}
+</div>
+
+{% if d.changements %}
+<div class="card"><strong>Ce qui change par rapport à la page en ligne</strong>
+  <table>{% for c in d.changements %}<tr><td style="width:90px"><span class="badge {{ {'garde': 'conforme', 'retire': 'a_corriger'}.get(c.type, '') }}">{{ {'garde': 'gardé', 'ajoute': 'ajouté', 'reecrit': 'réécrit', 'retire': 'retiré'}[c.type] }}</span></td><td style="width:220px">{{ c.section }}</td><td>{{ c.detail }}</td></tr>{% endfor %}</table>
+</div>
+{% endif %}
+
 <div class="card">
   <p><strong>Meta title :</strong> {{ d.meta_title }} <span class="muted">({{ d.meta_title|length }} car.)</span><br>
-     <strong>Meta description :</strong> {{ d.meta_description }} <span class="muted">({{ d.meta_description|length }} car.)</span><br>
-     <strong>Slug :</strong> /blog/{{ d.slug }}</p>
-  <p><em>{{ d.chapo }}</em></p>
-  <iframe class="article" sandbox srcdoc="<html><body style='font-family:Georgia,serif;max-width:720px;margin:24px auto;padding:0 16px;line-height:1.6'><h1>{{ d.titre_h1 }}</h1>{{ d.corps_html }}{% if d.faq %}<h2>Questions fréquentes</h2>{% for q in d.faq %}<h3>{{ q.question }}</h3><p>{{ q.reponse }}</p>{% endfor %}{% endif %}</body></html>"></iframe>
-  <details style="margin-top:10px"><summary>HTML à copier dans Webflow</summary>
-    <textarea readonly onclick="this.select()" style="min-height:160px;font-family:ui-monospace,Menlo,monospace;font-size:12px">{{ d.corps_html }}{% if d.faq %}<h2>Questions fréquentes</h2>{% for q in d.faq %}<h3>{{ q.question }}</h3><p>{{ q.reponse }}</p>{% endfor %}{% endif %}</textarea>
-  </details>
-  {% if d.points_a_verifier %}<p><strong>Points à vérifier par toi :</strong></p><ul class="tight">{% for x in d.points_a_verifier %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+     <strong>Meta description :</strong> {{ d.meta_description }} <span class="muted">({{ d.meta_description|length }} car.)</span></p>
+  {% set ns = namespace(body=(pk.corps_html if pk else d.corps_html)) %}
+  {% for f in d.faits_a_verifier %}{% set ns.body = ns.body.replace(f.chiffre, '<mark>' ~ f.chiffre ~ '</mark>') %}{% endfor %}
+  <iframe class="article" sandbox srcdoc="<html><body style='font-family:Georgia,serif;max-width:720px;margin:24px auto;padding:0 16px;line-height:1.6'><h1>{{ d.titre_h1 }}</h1><p><em>{{ d.chapo }}</em></p>{{ ns.body }}{% if not pk and d.faq %}<h2>Questions fréquentes</h2>{% for q in d.faq %}<h3>{{ q.question }}</h3><p>{{ q.reponse }}</p>{% endfor %}{% endif %}</body></html>"></iframe>
+  {% if d.faits_a_verifier %}<strong>Chiffres à confirmer</strong><ul class="tight">{% for f in d.faits_a_verifier %}<li><mark>{{ f.chiffre }}</mark> · « {{ f.phrase }} »</li>{% endfor %}</ul>{% endif %}
+  {% if d.points_a_verifier %}<strong>Points à vérifier par toi</strong><ul class="tight">{% for x in d.points_a_verifier %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
   {% if d.signature_auteur %}<p><strong>Signature :</strong> {{ d.signature_auteur }}</p>{% endif %}
-  {% if d.images %}<p><strong>Visuels à placer :</strong></p><ul class="tight">{% for m in d.images %}<li>{{ m.description }} <span class="muted">(alt : « {{ m.alt }} » · {{ m.emplacement }})</span></li>{% endfor %}</ul>{% endif %}
-  {% if d.sources %}<p><strong>Sources citées :</strong></p><ul class="tight">{% for x in d.sources %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+  {% if d.sources %}<strong>Sources citées</strong><ul class="tight">{% for x in d.sources %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+  {% if d.sources_verifiees %}<p class="muted">Sources ouvertes : {% for v in d.sources_verifiees %}{{ v.url }} {{ '✓' if v.lisible else '✗ illisible' }}{{ ', ' if not loop.last }}{% endfor %}</p>{% endif %}
+  {% if d.corrections_auto %}<details><summary class="muted">Corrections automatiques ({{ d.corrections_auto|length }})</summary><table>
+    {% for c in d.corrections_auto %}<tr><td class="muted" style="width:40%">{{ c.avant }}</td><td style="width:40%">{{ c.apres }}</td><td class="muted">{{ c.raison }}{% if not c.applique %} · <strong>non appliquée</strong> (passage introuvable){% endif %}</td></tr>{% endfor %}</table></details>{% endif %}
 </div>
+
+{% if pk %}
+<div class="card"><strong>Prêt à coller dans Webflow</strong>
+  <p class="muted" style="margin:4px 0 10px">1. Crée la page dans le dossier /blog (ou ouvre la page existante) avec ces réglages. 2. Colle le corps dans un bloc Embed. 3. Colle le code dans « Custom code » &gt; « Inside head tag » de la page. 4. Produis et place les visuels. 5. Publish, puis « Publié » ci-dessous.</p>
+  <table>
+    <tr><th style="width:160px">Slug</th><td>{{ pk.reglages.slug }}</td></tr>
+    <tr><th>Title</th><td>{{ pk.reglages.title }}</td></tr>
+    <tr><th>Meta description</th><td>{{ pk.reglages.meta_description }}</td></tr>
+    <tr><th>Titre Open Graph</th><td>{{ pk.reglages.og_title }}</td></tr>
+    <tr><th>H1 de la page</th><td>{{ d.titre_h1 }}</td></tr>
+  </table>
+  <p style="margin:12px 0 4px"><strong>Corps</strong> (encadré « analyse offerte », FAQ et bloc auteur inclus)</p>
+  <textarea readonly onclick="this.select()" style="min-height:140px;font-family:ui-monospace,Menlo,monospace;font-size:12px">{{ pk.corps_html }}</textarea>
+  <p style="margin:12px 0 4px"><strong>Code de la page</strong> (données structurées Article, auteur = toi)</p>
+  <textarea readonly onclick="this.select()" style="min-height:110px;font-family:ui-monospace,Menlo,monospace;font-size:12px">{{ pk.head_code }}</textarea>
+  {% if d.images %}<p style="margin:12px 0 4px"><strong>Visuels à produire</strong></p><table>{% for m in d.images %}<tr><td style="width:90px"><span class="badge">{{ m.type }}</span></td><td>{{ m.description }}<br><span class="muted">Texte alternatif : « {{ m.alt }} » · Emplacement : {{ m.emplacement }}</span></td></tr>{% endfor %}</table>{% endif %}
+</div>
+{% endif %}
+
+{% if p.status == "approved" %}
+<div class="card" id="publie"><strong>Tu l'as publié ?</strong>
+  <form method="post" action="/p/{{ p.id }}/publie" style="display:flex;gap:10px;margin-top:8px">
+    <input name="url" value="{{ pk.reglages.url if pk else '' }}" style="flex:1">
+    <button class="btn ok">Publié</button>
+  </form>
+  <p class="muted" style="margin-bottom:0">Le lendemain : vérification de la page en ligne (accessible, indexable, bon title, lien de réservation), envoi à Bing, proposition de liens depuis tes pages existantes, puis mesure à J+14 et J+28 sur cette URL.</p>
+</div>
+{% endif %}
+{% if d.verif_publication %}{% set v = d.verif_publication %}
+<div class="card"><strong>Vérification en ligne ({{ v.jour }})</strong> :
+  {% if v.ok %}✓ page accessible et indexable{% if v.bing %}, envoyée à Bing{% endif %}{% if v.liens_internes %}, <a href="/p/{{ v.liens_internes }}">liens internes proposés</a>{% endif %}.
+  {% else %}<ul class="tight">{% for x in v.problemes %}<li class="delta down">{{ x }}</li>{% endfor %}</ul><span class="muted">Revérifié chaque jour ({{ v.essais|length }}/7).</span>{% endif %}
+</div>
+{% endif %}
 
 {% elif p.kind == "google_rules" %}
 <div class="card">

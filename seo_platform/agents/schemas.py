@@ -190,6 +190,12 @@ class FaqItem(BaseModel):
     reponse: str
 
 
+class Changement(BaseModel):
+    type: Literal["garde", "ajoute", "reecrit", "retire"]
+    section: str
+    detail: str = Field(description="Ce qui change et pourquoi, en une phrase")
+
+
 class ArticleDraft(BaseModel):
     titre_h1: str
     slug: str
@@ -202,6 +208,21 @@ class ArticleDraft(BaseModel):
     points_a_verifier: list[str] = Field(description="Affirmations que Damien doit vérifier avant publication")
     signature_auteur: str = Field(description="Signature et bio courte de l'auteur, exactes (celles du brief)")
     images: list[Media] = Field(description="Visuels à produire et à placer, avec texte alternatif")
+    changements: list[Changement] = Field(
+        description="Mise à jour seulement : section par section, ce qui est gardé, ajouté, réécrit ou retiré "
+                    "par rapport au texte actuel ; vide pour un nouvel article")
+
+
+class Remplacement(BaseModel):
+    avant: str = Field(description="Passage EXACT copié du texte actuel (corps HTML, chapô ou réponse de FAQ)")
+    apres: str = Field(description="Passage corrigé")
+    raison: str
+
+
+class Corrections(BaseModel):
+    remplacements: list[Remplacement]
+    meta_title: str = Field(description="Nouveau meta title si à corriger, sinon vide")
+    meta_description: str = Field(description="Nouvelle meta description si à corriger, sinon vide")
 
 
 # ---- Relecteur Google -----------------------------------------------------

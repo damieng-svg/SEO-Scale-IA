@@ -413,7 +413,8 @@ def propose_links(ctx: Context, snap: dict | None = None, target: str | None = N
     if ctx.db.has_open_dedup(key):
         return None
     sources = (stats.get(target) or {}).get("articles_sans_lien") or [
-        u for u in snap["pages"] if tech_crawl.is_article(u) and snap["pages"][u].get("status") == 200]
+        u for u in snap["pages"] if tech_crawl.is_article(u) and snap["pages"][u].get("status") == 200
+        and tech_crawl._norm(u) != target]
     articles = []
     for u in sources[:3]:
         info = ctx.site.page(u)

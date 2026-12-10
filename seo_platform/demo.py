@@ -500,7 +500,8 @@ def _article():
         chapo="Être trouvé sur Google ne suffit pas : il faut être choisi puis appelé. Voici comment y parvenir "
               "dans le respect de vos règles professionnelles.",
         corps_html="<h2>Pourquoi Google reste le premier canal</h2><p>Lorsqu'un justiciable cherche un avocat, "
-                   "il commence presque toujours par une recherche locale…</p><h2>Les 4 leviers</h2><ul><li>La fiche "
+                   "il commence presque toujours par une recherche locale. Chez Maître Cama, 34 % des appels "
+                   "viennent de Google.</p><!--CTA--><h2>Les 4 leviers</h2><ul><li>La fiche "
                    "Google Business Profile</li><li>Une page par domaine d'intervention</li><li>Des contenus utiles"
                    "</li><li>La réputation</li></ul><p>Vous êtes le meilleur avocat de Lyon ? Dites-le.</p>",
         faq=[s.FaqItem(question="Combien coûte le référencement d'un cabinet ?",
@@ -510,6 +511,11 @@ def _article():
         signature_auteur="Damien Gendron, fondateur de SEO Scale, agence SEO dédiée aux cabinets d'avocats.",
         images=[s.Media(type="schema", description="Les 4 leviers du plus rapide au plus durable",
                         alt="Schéma des 4 leviers de visibilité d'un cabinet d'avocats", emplacement="H2 Les 4 leviers")],
+        changements=[s.Changement(type="garde", section="H2 Pourquoi Google reste le premier canal",
+                                  detail="Section qui amène « référencement local avocat » : inchangée."),
+                     s.Changement(type="ajoute", section="H2 Les 4 leviers",
+                                  detail="Visibilité dans la réponse IA de Google et ChatGPT."),
+                     s.Changement(type="retire", section="Annuaires payants 2023", detail="Information datée.")],
     )
 
 
@@ -586,6 +592,12 @@ CANNED = {
     s.AnalystReport: _analyst, s.MetaProposal: _meta, s.ContentPlan: _plan, s.ArticleDraft: _article,
     s.ContentBrief: lambda: s.ContentBrief.model_validate(_brief(880)),
     s.ComplianceReport: _compliance,
+    s.Corrections: lambda: s.Corrections(remplacements=[
+        s.Remplacement(avant="Vous êtes le meilleur avocat de Lyon ? Dites-le.",
+                       apres="Mettez en avant vos domaines d'intervention et votre ressort, sans comparaison.",
+                       raison="Mention comparative interdite (RIN, art. 10)"),
+        s.Remplacement(avant="phrase qui n'existe pas", apres="x", raison="test")],
+        meta_title="", meta_description=""),
     s.GoogleReview: lambda: s.GoogleReview(verdict="a_corriger", synthese="Brief solide ; l'apport original doit "
                                            "être plus concret.", criteres=[
         s.GoogleCheck(regle_id="utile-original", statut="a_corriger", constat="L'apport reste général.",
