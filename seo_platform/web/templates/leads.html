@@ -12,7 +12,12 @@ mesure qui dit si le SEO rapporte : le Director et l'Analyst la lisent chaque ma
   <div class="card kpi"><div class="v">{{ m.dont_google_ou_ia }}</div><div class="l">venues de Google ou d'une IA</div></div>
   <div class="card kpi"><div class="v">{{ m.signes }}</div><div class="l">signées ce mois-ci</div></div>
   <div class="card kpi"><div class="v">{{ s['90_jours'].signes_google_ou_ia }}</div><div class="l">signatures SEO / IA (90 j)</div></div>
+  <div class="card kpi"><div class="v">{{ '{:,.0f}'.format(s['90_jours'].ca_signe_google_ou_ia_eur).replace(',', ' ') }} €</div><div class="l">CA signé venu de Google ou d'une IA (90 j, sur {{ '{:,.0f}'.format(s['90_jours'].ca_signe_eur).replace(',', ' ') }} € au total)</div></div>
 </div>
+{% if s['90_jours'].signes_sans_montant %}<div class="card" style="border-left:4px solid var(--warn)">{{ s['90_jours'].signes_sans_montant }} dossier(s) signé(s) sans montant : indique le montant du contrat pour que le Director sache ce que rapporte chaque source.</div>{% endif %}
+{% if s['90_jours'].ca_par_source %}<div class="card"><strong>CA signé par source (90 j)</strong> :
+  {% for k, v in s['90_jours'].ca_par_source.items() %}{{ k }} {{ '{:,.0f}'.format(v).replace(',', ' ') }} €{{ ' · ' if not loop.last }}{% endfor %}
+  {% if s['90_jours'].panier_moyen_eur %}<span class="muted"> · panier moyen {{ '{:,.0f}'.format(s['90_jours'].panier_moyen_eur).replace(',', ' ') }} €</span>{% endif %}</div>{% endif %}
 
 <form method="post" action="/rendez-vous" class="card">
   <strong>Nouveau rendez-vous</strong>
@@ -23,6 +28,7 @@ mesure qui dit si le SEO rapporte : le Director et l'Analyst la lisent chaque ma
     <label>Matière<br><input name="matiere" placeholder="Droit de la famille" style="width:100%;padding:8px"></label>
     <label>Ville / ressort<br><input name="ville" placeholder="Lyon" style="width:100%;padding:8px"></label>
     <label>Statut<br><select name="statut" style="width:100%;padding:8px">{% for k, v in statuts.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
+    <label>Montant signé (€ TTC, si signé)<br><input name="montant" inputmode="decimal" placeholder="3 000" style="width:100%;padding:8px"></label>
   </div>
   <p><label>Note (requête tapée, page vue, objection…)<br><input name="note" style="width:100%;padding:8px"></label></p>
   <button class="btn">Ajouter</button>
@@ -32,11 +38,12 @@ mesure qui dit si le SEO rapporte : le Director et l'Analyst la lisent chaque ma
 <div class="card">
 {% if rdv %}
 <table>
-  <tr><th>Date</th><th>Source</th><th>Canal</th><th>Matière · ville</th><th>Note</th><th>Statut</th></tr>
+  <tr><th>Date</th><th>Source</th><th>Canal</th><th>Matière · ville</th><th>Note</th><th>Statut</th><th>Montant</th></tr>
   {% for r in rdv %}
   <tr><td>{{ r.day }}</td><td><form method="post" action="/rendez-vous/{{ r.id }}" style="margin:0"><select name="source" onchange="this.form.submit()" {% if r.source == 'inconnue' %}style="border:2px solid var(--warn)"{% endif %}>{% for k, v in sources.items() %}<option value="{{ k }}" {{ 'selected' if r.source == k }}>{{ v }}</option>{% endfor %}</select></form></td><td>{{ r.canal }}</td>
     <td>{{ r.matiere or '—' }}{% if r.ville %} · {{ r.ville }}{% endif %}</td><td class="muted">{{ r.note or '' }}</td>
-    <td><form method="post" action="/rendez-vous/{{ r.id }}" style="margin:0"><select name="statut" onchange="this.form.submit()">{% for k, v in statuts.items() %}<option value="{{ k }}" {{ 'selected' if r.statut == k }}>{{ v }}</option>{% endfor %}</select></form></td></tr>
+    <td><form method="post" action="/rendez-vous/{{ r.id }}" style="margin:0"><select name="statut" onchange="this.form.submit()">{% for k, v in statuts.items() %}<option value="{{ k }}" {{ 'selected' if r.statut == k }}>{{ v }}</option>{% endfor %}</select></form></td>
+    <td>{% if r.statut == 'signe' %}<form method="post" action="/rendez-vous/{{ r.id }}" style="margin:0;display:flex;gap:4px"><input name="montant" inputmode="decimal" value="{{ '%.0f'|format(r.montant) if r.montant else '' }}" placeholder="€ TTC" style="width:80px;{% if not r.montant %}border:2px solid var(--warn){% endif %}"><button class="btn" style="padding:4px 8px">OK</button></form>{% else %}<span class="muted">—</span>{% endif %}</td></tr>
   {% endfor %}
 </table>
 {% else %}<p class="muted" style="margin:0">Aucun rendez-vous noté pour l'instant.</p>{% endif %}

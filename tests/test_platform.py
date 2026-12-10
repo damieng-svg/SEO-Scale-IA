@@ -389,9 +389,61 @@ def test_calcom_sync_and_weekly_extras(env):
 
     ctx = factory()
     ctx.bing = FakeBing()
-    assert extras.collect_weekly(ctx) == ["Relevé Bing Webmaster"]
+    assert extras.collect_weekly(ctx) == ["Relevé Bing Webmaster", "Relevé Google IA (AI Overviews, mode IA)"]
     assert extras.collect_weekly(ctx) == []  # une fois par semaine
-    assert extras.latest(db)["hebdomadaire"]["bing"]["28_jours"]["impressions"] == 400
+    weekly = extras.latest(db)["hebdomadaire"]
+    assert weekly["bing"]["28_jours"]["impressions"] == 400
+    gia = weekly["ia_google"]
+    assert gia["disponible"] and 0 < gia["periode"]["part_ia_impressions_pct"] < 100
+    assert gia["pages_dans_les_reponses_ia"][0]["impressions_ia"] > 0
+    page = client.get("/visibilite-ia", auth=("damien", "pw")).text
+    assert "Pages les plus montrées dans les réponses IA" in page
+
+
+def test_google_ai_query_uses_generative_scope():
+    from datetime import date as d
+
+    from seo_platform.sources.gsc import GoogleSearchConsole
+
+    sent = {}
+
+    class Svc:
+        def searchanalytics(self):
+            return self
+
+        def query(self, siteUrl, body):
+            sent.update(body)
+            return self
+
+        def execute(self):
+            return {"rows": [{"keys": ["https://x/"], "clicks": 2, "impressions": 100, "ctr": 0.02}]}
+
+    gsc = GoogleSearchConsole.__new__(GoogleSearchConsole)
+    gsc.service, gsc.site_url = Svc(), "https://x/"
+    rows = gsc.query_ai(d(2026, 11, 1), d(2026, 11, 28), ["page"])
+    assert sent["scope"] == "generativeAi" and sent["type"] == "web" and rows[0].impressions == 100
+
+
+def test_signed_contract_amounts(env):
+    from seo_platform import leads
+
+    settings, db, llm, factory = env
+    client = TestClient(create_app(settings, db, context_factory=factory))
+    auth = ("damien", "pw")
+    today = date.today().isoformat()
+    client.post("/rendez-vous", data={"day": today, "source": "google", "canal": "cal.com", "matiere": "Famille",
+                                      "statut": "signe", "montant": "3 000 €"}, auth=auth)
+    client.post("/rendez-vous", data={"day": today, "source": "reseau", "canal": "Téléphone", "statut": "signe"}, auth=auth)
+    client.post("/rendez-vous/2", data={"montant": "4500,50"}, auth=auth)
+    client.post("/rendez-vous/2", data={"statut": "signe"}, auth=auth)  # sans montant : inchangé
+    s = leads.summary(db, date.today())["90_jours"]
+    assert s["ca_signe_eur"] == 7500 and s["ca_signe_google_ou_ia_eur"] == 3000
+    assert s["panier_moyen_eur"] == 3750 and s["signes_sans_montant"] == 0
+    assert s["ca_par_matiere"]["Famille"] == 3000
+    assert "CA signé par source" in client.get("/rendez-vous", auth=auth).text
+    run_once(factory())
+    director_prompt = next(p for name, p in llm.calls if name == "run_agent")
+    assert "ca_signe_google_ou_ia_eur" in director_prompt
 
 
 def test_costs_and_report_feedback(env):

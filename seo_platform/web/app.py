@@ -11,7 +11,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.templating import Jinja2Templates
 
-from .. import ai_visibility, costs, leads, publisher
+from .. import ai_visibility, costs, extras, leads, publisher
 from ..agents.base import add_report_feedback, load_prompt, report_feedback
 from ..config import Settings, load_settings
 from ..profile import get_profile, objectives, save_profile
@@ -265,14 +265,18 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
     @app.post("/rendez-vous")
     def add_rendez_vous(
         day: str = Form(...), source: str = Form(...), canal: str = Form("cal.com"), matiere: str = Form(""),
-        ville: str = Form(""), statut: str = Form("a_venir"), note: str = Form(""), user: str = Depends(auth),
+        ville: str = Form(""), statut: str = Form("a_venir"), note: str = Form(""), montant: str = Form(""),
+        user: str = Depends(auth),
     ):
-        leads.add(db, day=day, source=source, canal=canal, matiere=matiere, ville=ville, statut=statut, note=note)
+        leads.add(db, day=day, source=source, canal=canal, matiere=matiere, ville=ville, statut=statut, note=note,
+                  montant=leads.parse_montant(montant))
         return RedirectResponse("/rendez-vous", status_code=303)
 
     @app.post("/rendez-vous/{rdv_id}")
-    def update_rendez_vous(rdv_id: int, statut: str = Form(""), source: str = Form(""), user: str = Depends(auth)):
-        leads.set_status(db, rdv_id, statut or None, source or None)
+    def update_rendez_vous(rdv_id: int, statut: str = Form(""), source: str = Form(""), montant: str = Form(None),
+                           user: str = Depends(auth)):
+        value = None if montant is None else (leads.parse_montant(montant) or 0.0)
+        leads.set_status(db, rdv_id, statut or None, source or None, value)
         return RedirectResponse("/rendez-vous", status_code=303)
 
     @app.post("/retour/{agent}")
@@ -295,6 +299,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
         engines = sorted({r["engine"] for r in rows})
         return TEMPLATES.TemplateResponse(request, "ai.html", {
             "s": ai_visibility.summary(db), "questions": questions, "engines": engines,
+            "gia": extras.latest(db).get("hebdomadaire", {}).get("ia_google"),
             "prompts": "\n".join(f"{f} | {q}" for f, q in ai_visibility.get_prompts(db)),
             "saved": request.query_params.get("ok"),
         })

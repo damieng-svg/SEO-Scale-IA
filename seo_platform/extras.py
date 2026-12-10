@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from datetime import date, timedelta
 
-from .sources.gsc import inspect_urls
+from .sources.gsc import google_ai_summary, inspect_urls
 
 DAILY_KEY, WEEKLY_KEY = "extras_daily", "extras_weekly"
 MAX_INSPECTIONS = 20
@@ -30,7 +30,8 @@ def weekly_due(ctx) -> bool:
 
 
 def collect_weekly(ctx) -> list[str]:
-    if not weekly_due(ctx) or (ctx.bing is None and getattr(ctx.gsc, "service", None) is None):
+    if not weekly_due(ctx) or (ctx.bing is None and getattr(ctx.gsc, "service", None) is None
+                               and not hasattr(ctx.gsc, "query_ai")):
         return []
     data: dict = {"jour": ctx.today.isoformat()}
     done = []
@@ -40,6 +41,12 @@ def collect_weekly(ctx) -> list[str]:
             done.append("Relevé Bing Webmaster")
         except Exception as exc:
             data["bing"] = {"erreur": str(exc)[:200]}
+    if hasattr(ctx.gsc, "query_ai"):
+        try:
+            data["ia_google"] = google_ai_summary(ctx.gsc, ctx.today)
+            done.append("Relevé Google IA (AI Overviews, mode IA)")
+        except Exception as exc:  # fonctionnalité récente : une erreur n'arrête pas le reste
+            data["ia_google"] = {"disponible": False, "erreur": str(exc)[:200]}
     if getattr(ctx.gsc, "service", None) is not None:
         urls = [ctx.settings.site_url] + [u for u in ctx.site.sitemap_urls() if u != ctx.settings.site_url]
         results = inspect_urls(ctx.gsc, ctx.settings.gsc_property, urls[:MAX_INSPECTIONS])

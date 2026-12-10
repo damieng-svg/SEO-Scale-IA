@@ -20,6 +20,17 @@ class FakeSearchConsole:
     def __init__(self, seed: int = 1):
         self.seed = seed
 
+    def query_ai(self, start: date, end: date, dimensions: list[str], row_limit: int = 1000) -> list[Row]:
+        """Réponses IA de Google : ~20 % des impressions, CTR plus faible (ordre de grandeur réel du site)."""
+        share = {"": 0.12, "blog/referencement-avocat": 0.35, "blog/referencement-local-avocat": 0.3,
+                 "blog/trouver-des-clients-avocat": 0.25}
+        rows = []
+        for r in self.query(start, end, dimensions, row_limit):
+            path = r.keys[0].replace(SITE, "") if dimensions == ["page"] else ""
+            k = share.get(path, 0.2) if dimensions == ["page"] else 0.2
+            rows.append(Row(r.keys, round(r.clicks * k * 0.7), round(r.impressions * k), r.ctr * 0.7, 0.0))
+        return [r for r in rows if r.impressions]
+
     def query(self, start: date, end: date, dimensions: list[str], row_limit: int = 1000,
               filters: dict | None = None) -> list[Row]:
         rnd = random.Random(f"{self.seed}-{start}")

@@ -42,6 +42,8 @@ def ensure_schema(db: Database) -> None:
         cols = {r[1] for r in c.execute("PRAGMA table_info(rendez_vous)")}
         if "ext_id" not in cols:
             c.execute("ALTER TABLE rendez_vous ADD COLUMN ext_id TEXT")
+        if "montant" not in cols:  # montant du contrat signé, en € TTC
+            c.execute("ALTER TABLE rendez_vous ADD COLUMN montant REAL")
 
 
 def has_external(db: Database, ext_id: str) -> bool:
@@ -50,22 +52,37 @@ def has_external(db: Database, ext_id: str) -> bool:
 
 
 def add(db: Database, *, day: str, source: str, canal: str, matiere: str = "", ville: str = "",
-        statut: str = "a_venir", note: str = "", ext_id: str | None = None) -> int:
+        statut: str = "a_venir", note: str = "", ext_id: str | None = None, montant: float | None = None) -> int:
     ensure_schema(db)
     if source not in SOURCES or statut not in STATUTS:
         raise ValueError("source ou statut inconnu")
     with db.tx() as c:
         cur = c.execute(
-            "INSERT INTO rendez_vous (created_at, day, source, canal, matiere, ville, statut, note, ext_id) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (now_iso(), day, source, canal, matiere.strip(), ville.strip(), statut, note.strip(), ext_id))
+            "INSERT INTO rendez_vous (created_at, day, source, canal, matiere, ville, statut, note, ext_id, montant) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (now_iso(), day, source, canal, matiere.strip(), ville.strip(), statut, note.strip(), ext_id,
+             montant if montant and montant > 0 else None))
         return cur.lastrowid
 
 
-def set_status(db: Database, rdv_id: int, statut: str | None = None, source: str | None = None) -> None:
+def parse_montant(raw: str | None) -> float | None:
+    """« 3 000 », « 3000,50 », « 3000 € » -> 3000.0 ; vide ou invalide -> None."""
+    txt = (raw or "").replace("€", "").replace("\u202f", "").replace(" ", "").replace(",", ".").strip()
+    try:
+        val = float(txt)
+    except ValueError:
+        return None
+    return val if val > 0 else None
+
+
+def set_status(db: Database, rdv_id: int, statut: str | None = None, source: str | None = None,
+               montant: float | None = None) -> None:
     if statut and statut not in STATUTS or source and source not in SOURCES:
         raise ValueError("statut ou source inconnu")
+    ensure_schema(db)
     with db.tx() as c:
+        if montant is not None:
+            c.execute("UPDATE rendez_vous SET montant = ? WHERE id = ?", (montant if montant > 0 else None, rdv_id))
         if statut:
             c.execute("UPDATE rendez_vous SET statut = ? WHERE id = ?", (statut, rdv_id))
         if source:
@@ -85,6 +102,9 @@ def summary(db: Database, today: date, objectif_mensuel: int | None = None) -> d
     since90 = (today - timedelta(days=90)).isoformat()
 
     def stats(items):
+        signed = [r for r in items if r["statut"] == "signe"]
+        valued = [r for r in signed if r.get("montant")]
+        ca = lambda rs: round(sum(r.get("montant") or 0 for r in rs))  # noqa: E731
         return {
             "rendez_vous": len(items),
             "dont_google_ou_ia": sum(r["source"] in ORGANIC for r in items),
@@ -92,6 +112,14 @@ def summary(db: Database, today: date, objectif_mensuel: int | None = None) -> d
             "signes_google_ou_ia": sum(r["statut"] == "signe" and r["source"] in ORGANIC for r in items),
             "source_a_completer": sum(r["source"] == "inconnue" for r in items),
             "par_source": {SOURCES[k]: n for k in SOURCES if (n := sum(r["source"] == k for r in items))},
+            "ca_signe_eur": ca(signed),
+            "ca_signe_google_ou_ia_eur": ca([r for r in signed if r["source"] in ORGANIC]),
+            "panier_moyen_eur": round(ca(valued) / len(valued)) if valued else None,
+            "signes_sans_montant": len(signed) - len(valued),
+            "ca_par_source": {SOURCES[k]: v for k in SOURCES if (v := ca([r for r in signed if r["source"] == k]))},
+            "ca_par_matiere": dict(sorted(
+                {m: ca([r for r in signed if (r["matiere"] or "non précisée") == m])
+                 for m in {(r["matiere"] or "non précisée") for r in signed}}.items(), key=lambda x: -x[1])),
         }
 
     cur = [r for r in rows if r["day"] >= month]
@@ -99,5 +127,5 @@ def summary(db: Database, today: date, objectif_mensuel: int | None = None) -> d
         "renseigne": bool(rows),
         "mois_en_cours": stats(cur) | ({"objectif_analyses": objectif_mensuel} if objectif_mensuel else {}),
         "90_jours": stats([r for r in rows if r["day"] >= since90]),
-        "derniers": [{k: r[k] for k in ("day", "source", "matiere", "ville", "statut")} for r in rows[:10]],
+        "derniers": [{k: r.get(k) for k in ("day", "source", "matiere", "ville", "statut", "montant")} for r in rows[:10]],
     }

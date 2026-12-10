@@ -3,8 +3,25 @@
 {% block content %}
 <h1>Visibilité dans les IA</h1>
 <p class="muted">Chaque semaine, le panel de questions ci-dessous est posé deux fois à ChatGPT, Gemini, Mistral et Claude,
-recherche web activée. Baromètre de tendance : l'API n'est pas exactement l'application grand public, et les AI Overviews
-de Google n'ont pas d'API (Gemini + Google Search en est le substitut).</p>
+recherche web activée. Baromètre de tendance : l'API n'est pas exactement l'application grand public. Les réponses IA de
+Google (AI Overviews, mode IA) sont mesurées à part, par la Search Console elle-même.</p>
+
+<h2>Réponses IA de Google (AI Overviews, mode IA)</h2>
+{% if gia and gia.disponible %}{% set c, q = gia.periode, gia.periode_precedente %}
+<div class="grid" style="margin:16px 0">
+  <div class="card kpi"><div class="v">{{ c.ia_google.impressions }}</div><div class="l">impressions dans les réponses IA ({{ gia.fenetre_jours }} j)
+    <span class="delta {{ 'up' if c.ia_google.impressions >= q.ia_google.impressions else 'down' }}">{{ '%+d'|format(c.ia_google.impressions - q.ia_google.impressions) }}</span></div></div>
+  <div class="card kpi"><div class="v">{{ c.ia_google.clics }}</div><div class="l">clics depuis les réponses IA <span class="muted">({{ q.ia_google.clics }} avant)</span></div></div>
+  <div class="card kpi"><div class="v">{{ c.part_ia_impressions_pct }} %</div><div class="l">de nos impressions Google sont dans une réponse IA <span class="muted">({{ q.part_ia_impressions_pct }} % avant)</span></div></div>
+  <div class="card kpi"><div class="v">{{ c.ia_google.ctr_pct }} %</div><div class="l">CTR dans les réponses IA, contre {{ c.total_google.ctr_pct }} % au total</div></div>
+</div>
+{% if gia.pages_dans_les_reponses_ia %}<div class="card"><strong>Pages les plus montrées dans les réponses IA</strong> <span class="muted">(du {{ c.du }} au {{ c.au }})</span>
+<table><tr><th>Page</th><th>Impressions IA</th><th>Clics IA</th><th>Part IA de la page</th></tr>
+{% for x in gia.pages_dans_les_reponses_ia %}<tr><td>{{ x.page }}</td><td>{{ x.impressions_ia }}</td><td>{{ x.clics_ia }}</td><td>{{ x.part_ia_de_la_page_pct if x.part_ia_de_la_page_pct is not none else '—' }} %</td></tr>{% endfor %}</table></div>{% endif %}
+{% elif gia and gia.erreur %}<div class="card" style="border-left:4px solid var(--warn)">Relevé Google IA en erreur : {{ gia.erreur }}</div>
+{% else %}<div class="card muted">Premier relevé au prochain passage hebdomadaire.</div>{% endif %}
+
+<h2>Panel ChatGPT, Gemini, Mistral, Claude</h2>
 
 {% if s.disponible %}{% set d, p = s.dernier, s.precedent %}
 <div class="grid" style="margin:16px 0">
