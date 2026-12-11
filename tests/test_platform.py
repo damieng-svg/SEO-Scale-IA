@@ -2355,3 +2355,59 @@ def test_manual_settings_get_exact_values():
     ms = webflow_agent.manual_steps(snap, "slash_duplique", [{"url": SITE + "contact/", "detail": ""}])
     assert ms["lignes"] == [("/contact/", "/contact")]
     assert webflow_agent.manual_steps(snap, "lente", []) is None
+
+
+def test_conversion_and_title_edits_and_booking_link_tagging(env, monkeypatch):
+    import json as _json
+
+    from seo_platform.agents import link_inserter
+
+    settings, db, llm, factory = env
+    run_once(factory())
+    client = TestClient(create_app(settings, db, context_factory=factory))
+    conv = db.add_proposal(agent="conversion", kind="conversion_test", run_id=None, dedup_key="t1", title="Test",
+                           summary="", payload={"url": SITE, "texte_actuel": "Prendre rendez-vous",
+                                                "texte_nouveau": "Réserver", "emplacement": "bouton", "minutes": 2,
+                                                "impact": 3, "confiance": 3, "hypothese": "h",
+                                                "indicateur": "clic_reserver", "effet_attendu": "+"})
+    assert 'name="texte_nouveau_edit"' in client.get(f"/p/{conv}", auth=("damien", "pw")).text
+    r = client.post(f"/p/{conv}/decision", data={"verdict": "approve",
+                                                 "texte_nouveau_edit": "Dernière chance pour réserver !"},
+                    auth=("damien", "pw"))
+    assert r.status_code == 400 and "urgence" in r.text and db.get_proposal(conv)["status"] == "pending"
+    client.post(f"/p/{conv}/decision", data={"verdict": "approve", "texte_nouveau_edit": "Réserver l'analyse offerte"},
+                auth=("damien", "pw"))
+    p = db.get_proposal(conv)
+    assert p["payload"]["texte_nouveau"] == "Réserver l'analyse offerte" and p["status"] != "pending"
+    meta = db.add_proposal(agent="technical_seo", kind="meta_update", run_id=None, dedup_key="m1", title="Meta",
+                           summary="", payload={"url": SITE, "path": "/", "title": "Ancien choix IA",
+                                                "meta_description": "Meta IA", "variantes": [], "choix": 0})
+    assert 'name="title_edit"' in client.get(f"/p/{meta}", auth=("damien", "pw")).text
+    client.post(f"/p/{meta}/decision", data={"verdict": "approve", "title_edit": "Agence SEO pour avocats"},
+                auth=("damien", "pw"))
+    p = db.get_proposal(meta)
+    assert p["payload"]["title"] == "Agence SEO pour avocats" and p["payload"]["meta_description"] == "Meta IA"
+    assert p["payload"]["modifie_par_damien"]["title"]["ia"] == "Ancien choix IA"
+
+    calls = []
+
+    class M:
+        def call(self, name, args):
+            a = args["actions"][0]
+            calls.append(a)
+            if "list_pages" in a:
+                return _json.dumps({"pages": [{"id": "home", "publishedPath": "/"}]})
+            if "query_elements" in a:
+                return _json.dumps({"matches": [{"id": {"component": "home", "element": "b1"}, "type": "Link",
+                                                 "settings": {"link": {"href": "https://cal.com/seo-scale/30min"}}}]})
+            return "{}"
+    ctx = factory()
+    ctx.webflow_mcp = M()
+    rep = link_inserter.tag_booking_links(ctx, [{"url": SITE, "a_marquer": [
+        {"actuel": "https://cal.com/seo-scale/30min",
+         "nouveau": "https://cal.com/seo-scale/30min?utm_source=site&utm_content=accueil"},
+        {"actuel": "https://cal.com/autre", "nouveau": "x"}]}])
+    assert rep["pages"][0]["marques"] == 1 and rep["pages"][0]["restants"] == ["https://cal.com/autre"]
+    assert calls[-1]["set_link"]["link"].endswith("utm_content=accueil")
+    assert any(i["id"] == "utm" for i in publisher.pending_publish(db))
+    assert client.get("/conversion", auth=("damien", "pw")).status_code == 200

@@ -34,6 +34,13 @@
     <div><div class="muted">Actuel</div><p><strong>{{ d.ancien_title }}</strong></p><p>{{ d.ancienne_meta }}</p></div>
     <div><div class="muted">Version retenue{% if d.variantes %} ({{ d.choix + 1 }}/{{ d.variantes|length }}){% endif %}</div><p><strong>{{ d.title }}</strong> <span class="muted">({{ d.title|length }} car.)</span></p><p>{{ d.meta_description }} <span class="muted">({{ d.meta_description|length }} car.)</span></p></div>
   </div>
+  {% if p.status == "pending" %}
+  <div style="margin-top:10px"><label class="muted" style="font-size:12px">Title (modifiable avant de valider)</label>
+  <input name="title_edit" form="decision-form" value="{{ d.title }}" data-max="60" class="counted">
+  <label class="muted" style="font-size:12px">Meta description</label>
+  <textarea name="meta_edit" form="decision-form" data-max="155" class="counted" style="min-height:52px">{{ d.meta_description }}</textarea></div>
+  {% endif %}
+  {% if d.modifie_par_damien %}<p class="muted">Modifié par toi.</p>{% endif %}
   {% for a in d.alertes_longueur %}<p class="delta down">⚠ {{ a }}</p>{% endfor %}
   {% if d.variantes and d.variantes|length > 1 %}
   <strong>Les 2 versions proposées</strong>
@@ -235,7 +242,7 @@
   <p><strong>Où dans Webflow :</strong> {{ d.emplacement }}</p>
   <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
     <div><strong>Texte actuel</strong><div style="background:#f5f5f3;border:1px solid var(--line);border-radius:10px;padding:10px;white-space:pre-wrap">{{ d.texte_actuel or '(ajout)' }}</div></div>
-    <div><strong>Nouveau texte</strong><textarea readonly onclick="this.select()" style="min-height:90px;background:#fbfdf4">{{ d.texte_nouveau }}</textarea></div>
+    <div><strong>Nouveau texte</strong>{% if p.status == "pending" %}<textarea name="texte_nouveau_edit" form="decision-form" style="min-height:90px;background:#fbfdf4">{{ d.texte_nouveau }}</textarea><div class="muted" style="font-size:12px">Modifiable avant de valider (mêmes garde-fous : pas de fausse urgence ni de faux avis).</div>{% else %}<textarea readonly onclick="this.select()" style="min-height:90px;background:#fbfdf4">{{ d.texte_nouveau }}</textarea>{% endif %}{% if d.modifie_par_damien %}<div class="muted" style="font-size:12px">Modifié par toi.</div>{% endif %}</div>
   </div>
   <p><strong>Pourquoi :</strong> {{ d.hypothese }}</p>
   <p><strong>Ce qu'on mesure :</strong> {{ {'clic_reserver': 'taux de clic « Réserver » de la page (GA4)', 'rendez_vous': 'rendez-vous du registre', 'defilement': 'défilement moyen (Clarity)', 'clics_rage': 'clics de rage (Clarity)', 'retours_rapides': 'retours rapides (Clarity)'}[d.indicateur] }} · effet attendu : {{ d.effet_attendu }}</p>
@@ -247,8 +254,13 @@
     {% if m.clarity %}<p class="muted">Clarity avant → après : défilement {{ m.clarity.avant.defilement }} → {{ m.clarity.apres.defilement }} %, clics de rage {{ m.clarity.avant.clics_rage }} → {{ m.clarity.apres.clics_rage }} %</p>{% endif %}
     <p class="muted">Rendez-vous (tout le site) : {{ m.rendez_vous_site.avant }} → {{ m.rendez_vous_site.apres }}. {{ m.rendez_vous_site.note }}</p>
   </div>{% endif %}
+  {% if mcp_ok %}
+  <p class="muted">Si tu valides, le texte est remplacé dans la page par la plateforme (sans publier). La mesure avant / après démarre le jour où tu publies depuis « À mettre en ligne ». Ne touche pas au reste de la page pendant 28 jours.</p>
+  {% else %}
   <p class="muted">Valide pour l'ajouter à « Tes actions en cours ». Fais le changement dans Webflow, publie, puis clique « C'est fait » : la mesure avant / après part de ce jour-là. Ne touche pas au reste de la page pendant 28 jours.</p>
-  {% if p.status == "approved" %}<form method="post" action="/p/{{ p.id }}/fait"><button class="btn ok">C'est fait</button></form>{% endif %}
+  {% endif %}
+  {% if p.applied_at and p.kind == "conversion_test" and not d.mesure %}<p><strong>En test depuis le {{ p.applied_at|paris }}</strong> : résultat à J+28.</p>{% endif %}
+  {% if p.status == "approved" %}<form method="post" action="/p/{{ p.id }}/fait"><button class="btn {{ 'ghost' if mcp_ok else 'ok' }}">C'est fait{{ ' (si tu l\'as fait toi-même)' if mcp_ok }}</button></form>{% endif %}
 </div>
 
 {% elif p.kind == "owner_action" %}

@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Conversion · SEO Scale IA{% endblock %}
 {% block content %}
+{% if msg %}<div class="card note-warn" style="margin:12px 0">{{ msg }}</div>{% endif %}
 <h1>Conversion</h1>
 <p class="muted">Des visites aux rendez-vous, puis aux cabinets signés. L'agent repère où les cabinets se perdent, diagnostique tes pages qui vendent et propose 2 changements au plus par semaine, mesurés honnêtement à J+28.
 {% if not ga4 %} <strong>GA4 non connecté : clics « Réserver » indisponibles.</strong>{% endif %}
@@ -30,8 +31,10 @@
 
 {% set lr = c.apres_clic.liens_reservation or [] %}{% set todo = lr|rejectattr('ok')|selectattr('liens_calcom')|list %}
 {% if todo %}
-<h2>À faire une fois (10 minutes) : marquer tes liens de réservation</h2>
-<div class="card" style="border-left:4px solid var(--warn)"><p style="margin-top:0">Pour savoir de quelle page vient chaque rendez-vous, remplace dans Webflow chaque lien cal.com par sa version marquée. cal.com enregistre ces paramètres avec la réservation, et le registre remplit tout seul la page d'origine.</p>
+<h2>Marquer tes liens de réservation</h2>
+<div class="card" style="border-left:4px solid var(--warn)"><p style="margin-top:0">Pour savoir de quelle page vient chaque rendez-vous, chaque lien cal.com doit porter le nom de sa page. cal.com enregistre ces paramètres avec la réservation, et le registre remplit tout seul la page d'origine.</p>
+{% if mcp_ok %}<form method="post" action="/conversion/marquer-liens" style="margin:0 0 10px"><button class="btn ok">Marquer ces liens dans Webflow</button> <span class="muted">La plateforme remplace les liens ci-dessous sur chaque page, sans rien publier ; tu publies ensuite depuis « À mettre en ligne ».</span></form>{% else %}<p class="muted">Remplace dans Webflow chaque lien par sa version marquée (ou connecte l'agent Webflow sur la page Technique pour que ce soit fait sans toi).</p>{% endif %}
+{% if marquage.pages %}<p class="muted">Dernier marquage ({{ marquage.le|paris }}) : {% for x in marquage.pages %}{{ x.page }} : {{ x.marques }} lien(s) marqué(s){% if x.restants %}, non trouvés dans la page (composant partagé ?) : {{ x.restants|length }}{% endif %}{{ ' · ' if not loop.last }}{% endfor %}.</p>{% elif marquage.erreur %}<p class="delta down">{{ marquage.erreur }}</p>{% endif %}
 <table><tr><th>Page</th><th>Lien actuel</th><th>Lien à mettre</th></tr>
 {% for pg in todo %}{% for l in pg.a_marquer %}<tr><td><a href="{{ pg.url }}" target="_blank" rel="noopener">{{ pg.url.replace('https://', '') }}</a></td><td class="muted" style="word-break:break-all">{{ l.actuel }}</td><td><input readonly onclick="this.select()" value="{{ l.nouveau }}" style="width:100%"></td></tr>{% endfor %}{% endfor %}</table>
 <p class="muted" style="margin-bottom:0">Si le bouton est dans un composant partagé (menu, pied de page), il ne peut porter qu'une seule valeur : laisse-le tel quel et marque les boutons propres à chaque page. L'agent revérifie chaque semaine.</p></div>

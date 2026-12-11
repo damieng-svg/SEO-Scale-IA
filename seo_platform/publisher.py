@@ -224,7 +224,9 @@ def publish(db: Database, settings: Settings, webflow: Webflow | None = None) ->
         if p:
             db.set_status(p["id"], APPLIED, applied_at=p.get("applied_at") or now_iso(),
                           apply_result=(p.get("apply_result") or "").split(" En attente de publication")[0]
-                          + f" Publié le {day}. Le contrôle technique de demain vérifie la page en ligne.")
+                          + (f" Publié le {day} : la mesure avant / après démarre aujourd'hui (résultat à J+28)."
+                             if p["kind"] == "conversion_test"
+                             else f" Publié le {day}. Le contrôle technique de demain vérifie la page en ligne."))
     db.set_kv(PUBLISH_KEY, "[]")
     db.set_kv("webflow_derniere_publication", json.dumps({"le": now_iso()[:16], "pages": sorted(paths),
                                                           "page_seule": bool(page_id)}))

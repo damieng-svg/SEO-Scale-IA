@@ -199,3 +199,47 @@ def replace_text(ctx, p: dict) -> dict | None:
     return {"fait": True, "changements": [{"page": path, "element": el.get("type", "texte"), "avant": full,
                                            "apres": updated}],
             "a_faire_a_la_main": "", "modifications": [{"outil": "data_element_tool", "actions": ["set_text"]}]}
+
+
+TAG_KEY = "marquage_liens_calcom"
+
+
+def tag_booking_links(ctx, todo: list[dict]) -> dict:
+    """Remplace chaque lien cal.com non marqué par sa version avec la page d'origine (set_link), page par page.
+    Les liens d'un composant partagé (menu, pied de page) ne sont pas dans la page : signalés, pas touchés."""
+    from ..publisher import PUBLISH_KEY, pending_publish
+
+    mcp, site_id, db = ctx.webflow_mcp, ctx.settings.webflow_site_id, ctx.db
+    report = {"le": __import__("seo_platform.db", fromlist=["now_iso"]).now_iso()[:16], "pages": []}
+    for pg in todo:
+        path = urlparse(pg["url"]).path or "/"
+        line = {"page": path, "marques": 0, "restants": []}
+        report["pages"].append(line)
+        try:
+            pid = _page_id(mcp, site_id, path)
+            if not pid:
+                line["restants"] = ["page introuvable dans Webflow"]
+                continue
+            links = _call(mcp, "data_element_tool", site_id, pid, [{"label": "liens", "query_elements": {"queries": [
+                {"label": "l", "element_filter": {"type": "Link"}, "limit": 200}]}}])
+            for want in pg.get("a_marquer", []):
+                hits = [n for n in links if isinstance(n.get("id"), dict) and want["actuel"] in (
+                    ((n.get("settings") or {}).get("link") or {}).get("href", ""),
+                    (n.get("attributes") or {}).get("href", ""))]
+                for n in hits:
+                    _call(mcp, "data_element_tool", site_id, pid, [{"label": "utm", "set_link": {
+                        "id": n["id"], "linkType": "url", "link": want["nouveau"]}}])
+                    line["marques"] += 1
+                if not hits:
+                    line["restants"].append(want["actuel"])
+        except Exception as exc:
+            line["restants"].append(f"erreur : {str(exc)[:150]}")
+    db.set_kv(TAG_KEY, json.dumps(report, ensure_ascii=False))
+    done = [x for x in report["pages"] if x["marques"]]
+    if done:
+        items = [i for i in pending_publish(db) if i["id"] != "utm"]
+        items.append({"id": "utm", "titre": f"Liens de réservation marqués sur {len(done)} page(s)",
+                      "pages": [p["url"] for p in todo if (urlparse(p["url"]).path or "/") in {x["page"] for x in done}],
+                      "le": report["le"], "lien": "/conversion"})
+        db.set_kv(PUBLISH_KEY, json.dumps(items, ensure_ascii=False))
+    return report

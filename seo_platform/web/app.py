@@ -336,6 +336,11 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
             else:
                 tech_api.apply_review(db, pid, set(garder), fields, date.today().isoformat())
         cur = db.get_proposal(pid)
+        if cur and cur["kind"] in ("conversion_test", "meta_update") and verdict == "approve" and cur["status"] == PENDING:
+            form = await request.form()
+            err = _apply_text_edits(cur, {k: str(v) for k, v in form.items()})
+            if err:
+                raise HTTPException(400, err)
         if cur and cur["kind"] == "page_insert" and verdict == "approve" and cur["status"] == PENDING:
             from ..agents import page_insert
             page_insert.apply_review(db, pid, {k: str(v) for k, v in (await request.form()).items()})
@@ -443,7 +448,29 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
             "clarity": bool(settings.clarity_api_token), "ga4": bool(settings.ga4_property_id),
             "clarity_url": (f"https://clarity.microsoft.com/projects/view/{settings.clarity_project_id}/impressions"
                             if settings.clarity_project_id else "https://clarity.microsoft.com/projects"),
-            "jours_clarity": len(conversion.clarity_days(db))})
+            "jours_clarity": len(conversion.clarity_days(db)), "mcp_ok": _mcp().connected,
+            "msg": request.query_params.get("msg"),
+            "marquage": json.loads(db.get_kv("marquage_liens_calcom") or "{}")})
+
+    @app.post("/conversion/marquer-liens")
+    def tag_links(user: str = Depends(auth)):
+        from urllib.parse import quote
+
+        from ..agents import link_inserter
+        if not _mcp().connected:
+            return RedirectResponse("/conversion?msg=" + quote("Connecte d'abord l'agent Webflow (page Technique)."),
+                                    status_code=303)
+        lr = (conversion.latest(db).get("apres_clic") or {}).get("liens_reservation") or []
+        todo = [x for x in lr if not x.get("ok") and x.get("a_marquer")]
+
+        def run():
+            try:
+                link_inserter.tag_booking_links(_agent_context(), todo)
+            except Exception as exc:
+                db.set_kv(link_inserter.TAG_KEY, json.dumps({"erreur": str(exc)[:300]}))
+        threading.Thread(target=run, daemon=True).start()
+        return RedirectResponse("/conversion?msg=" + quote(
+            "Marquage lancé : recharge dans une minute pour voir le résultat page par page."), status_code=303)
 
     @app.post("/autorite/liens")
     async def import_links(fichier: UploadFile = File(...), user: str = Depends(auth)):
@@ -528,6 +555,28 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
         if ok:
             image_compress.poll_in_background(db, mcp, settings.webflow_site_id)
         return RedirectResponse("/technique?msg=" + quote(msg) + "#images", status_code=303)
+
+    def _apply_text_edits(p: dict, form: dict) -> str:
+        """Textes retouchés par Damien avant validation (test de conversion, title / meta). Renvoie une erreur ou ""."""
+        d = p["payload"]
+        if p["kind"] == "conversion_test":
+            v = (form.get("texte_nouveau_edit") or "").strip()
+            if v and v != d.get("texte_nouveau"):
+                bad = conversion.guard({"texte_nouveau": v}, "", get_profile(db))
+                if bad:
+                    return f"Texte refusé : {bad}. Corrige-le et revalide."
+                db.update_payload(p["id"], d | {"texte_nouveau": v, "modifie_par_damien": {
+                    "texte_nouveau": {"ia": d.get("texte_nouveau", ""), "damien": v}}})
+        elif p["kind"] == "meta_update":
+            changed = {}
+            for f, name in (("title", "title_edit"), ("meta_description", "meta_edit")):
+                v = (form.get(name) or "").strip()
+                if v and v != d.get(f):
+                    changed[f] = {"ia": d.get(f, ""), "damien": v}
+                    d = d | {f: v}
+            if changed:
+                db.update_payload(p["id"], d | {"modifie_par_damien": changed})
+        return ""
 
     def _cleanup_in_background(pid: int):
         from ..agents import embed_cleanup
