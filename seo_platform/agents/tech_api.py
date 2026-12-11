@@ -147,11 +147,12 @@ def _alt_items(ctx: Context, issues: list[dict], busy: set[str]) -> list[dict]:
     return [{"type": "alt"} | a for a in alt_suggestions(ctx, pages)] if pages else []
 
 
-def propose(ctx: Context, snap: dict, feedback: str = "", parent: dict | None = None) -> int | None:
+def propose(ctx: Context, snap: dict, feedback: str = "", parent: dict | None = None,
+            force: bool = False) -> int | None:
     """Une carte par jour avec tout ce que l'API sait corriger."""
     if not ctx.settings.webflow_enabled:
         return None
-    if parent is None and any(p["created_at"][:10] == ctx.today.isoformat() or p["status"] == PENDING
+    if parent is None and not force and any(p["created_at"][:10] == ctx.today.isoformat() or p["status"] == PENDING
                               for p in ctx.db.list_proposals(kind=KIND, status=[PENDING, REVISION], limit=5)):
         return None
     att = _attempts(ctx)
@@ -194,3 +195,31 @@ def record_attempts(db, items: list[dict]) -> None:
             k = f"{code}|{it.get('url') or it.get('page')}"
             att[k] = att.get(k, 0) + 1
     db.set_kv(ATTEMPTS_KEY, json.dumps(att, ensure_ascii=False))
+
+
+def convert_now(ctx: Context) -> tuple[int | None, str]:
+    """Bouton « Corriger via l'API Webflow » : les cartes « à la main » que l'API sait faire sont remplacées
+    tout de suite par une carte groupée (sans attendre le passage de demain)."""
+    from ..db import SUPERSEDED
+    from .technical_seo import latest
+
+    if not ctx.settings.webflow_enabled:
+        return None, "Webflow n'est pas connecté : ajoute WEBFLOW_TOKEN dans Railway."
+    open_bundle = ctx.db.list_proposals(kind=KIND, status=PENDING, limit=1)
+    if open_bundle:
+        return open_bundle[0]["id"], "Une carte groupée attend déjà ta validation."
+    snap = latest(ctx.db)
+    if not snap:
+        return None, "Pas encore de contrôle technique : lance les agents une fois."
+    replaced = 0
+    for p in ctx.db.list_proposals(status=[PENDING, APPROVED], kind="tech_fix", limit=200):
+        code = p["payload"].get("code")
+        if code and all(handled_by_api(ctx, {"code": code, "url": pg["url"]}, snap) for pg in p["payload"].get("pages", [])):
+            ctx.db.set_status(p["id"], SUPERSEDED, apply_result="Remplacée par la carte « Corrections techniques "
+                                                               "automatiques » (faite par l'API Webflow).")
+            replaced += 1
+    pid = propose(ctx, snap, force=True)
+    if not pid:
+        return None, (f"{replaced} carte(s) remplacée(s), mais rien à corriger par l'API aujourd'hui."
+                      if replaced else "Rien que l'API sache corriger dans le dernier contrôle.")
+    return pid, f"{replaced} carte(s) « à la main » remplacée(s) par une seule carte à valider."

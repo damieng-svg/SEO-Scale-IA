@@ -1724,3 +1724,22 @@ def test_webflow_session_brief(env):
     assert "séance Webflow" in client.get("/", auth=("damien", "pw")).text
     text = client.get("/seance-webflow", auth=("damien", "pw")).text
     assert "Séance Webflow, site 67703de676cc0636f9d582ca" in text and "## Carte #" in text
+
+
+def test_tech_via_api_button(env):
+    settings, db, llm, factory = env
+    run_once(factory())
+    from seo_platform.agents import technical_seo
+    snap = technical_seo.latest(db)
+    ids = technical_seo.fix_cards(factory(), [i for i in snap["issues"] if i["code"] == "alt_manquant"])
+    client = TestClient(create_app(settings, db, context_factory=factory))
+    page = client.get(f"/p/{ids[0]}", auth=("damien", "pw")).text
+    assert "WEBFLOW_TOKEN" in page and "Corriger via l'API Webflow</button>" not in page
+    assert "pas encore activées" in client.get("/technique", auth=("damien", "pw")).text
+    settings.webflow_token = "t"
+    assert "Corriger via l'API Webflow</button>" in client.get(f"/p/{ids[0]}", auth=("damien", "pw")).text
+    r = client.post("/technique/corriger-api", auth=("damien", "pw"), follow_redirects=False)
+    bundle = db.list_proposals(status="pending", kind="tech_bundle")[0]
+    assert r.headers["location"] == f"/p/{bundle['id']}"
+    assert db.get_proposal(ids[0])["status"] == "superseded"
+    assert any(it["type"] == "alt" for it in bundle["payload"]["items"])

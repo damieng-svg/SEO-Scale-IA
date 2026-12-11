@@ -261,6 +261,13 @@
 </div>
 
 {% elif p.kind == "tech_fix" %}
+{% if d.code in api_codes and p.status in ("pending", "approved") %}
+<div class="card callout">
+  {% if webflow_ok %}<strong>L'API Webflow sait corriger ce problème.</strong> Plutôt que de le faire à la main :
+  <form method="post" action="/technique/corriger-api" style="margin-top:10px"><button class="btn ok">Corriger via l'API Webflow</button></form>
+  {% else %}<strong>L'API Webflow pourrait corriger ce problème à ta place</strong> dès que <code>WEBFLOW_TOKEN</code> est ajouté dans Railway. Le bouton apparaîtra ici.{% endif %}
+</div>
+{% endif %}
 <div class="card">
   {% if d.code %}
   <p><strong>Problème :</strong> {{ d.probleme }} · gravité <span class="badge">{{ d.gravite }}</span></p>

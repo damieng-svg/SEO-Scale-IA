@@ -5,6 +5,15 @@
 <p class="muted">Chaque matin, le Technical SEO explore tout le site comme Google (sans IA, donc gratuit) et le compare
 avec la veille. Les problèmes critiques et les régressions t'arrivent seuls en corrections à valider ; les autres
 passent par le SEO Director.</p>
+{% if msg %}<div class="card note-warn" style="margin:12px 0">{{ msg }}</div>{% endif %}
+<div class="card callout" style="margin:12px 0">
+  {% if webflow_ok %}
+  <strong>Corrections par l'API Webflow.</strong> Titles, metas, Open Graph et textes alternatifs : je les rédige et je les écris moi-même dans Webflow après ta validation. Une carte groupée arrive chaque matin, ou tout de suite avec ce bouton (les cartes « à la main » correspondantes sont remplacées).
+  <form method="post" action="/technique/corriger-api" style="margin-top:10px"><button class="btn ok">Corriger via l'API Webflow</button></form>
+  {% else %}
+  <strong>Corrections par l'API Webflow : pas encore activées.</strong> Ajoute la variable <code>WEBFLOW_TOKEN</code> dans Railway (Webflow › Site settings › Apps &amp; integrations › API access, jeton avec Pages, Assets, Sites et CMS en lecture et écriture). Ensuite, titles, metas, Open Graph et textes alternatifs seront corrigés par l'API après ta validation, et ce bouton apparaîtra ici.
+  {% endif %}
+</div>
 
 {% if t.disponible %}
 <div class="grid" style="margin:16px 0">
