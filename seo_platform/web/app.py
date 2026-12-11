@@ -304,7 +304,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
             "p": p, "parent": parent, "grille": {i: q for i, _, q in google_rules.GRILLE},
             "webflow_ok": settings.webflow_enabled, "api_codes": tech_api.API_CODES,
             "can_fix_legal": legal_reviewer_can_fix(p), "deonto": request.query_params.get("deonto"),
-            "mcp_ok": _mcp().connected})
+            "mcp_ok": _mcp().connected, "agent_running": webflow_agent._running})
 
     @app.post("/p/{pid}/relecteur")
     def reviewer_disagree(pid: int, regle_id: str = Form(...), commentaire: str = Form(...),
@@ -331,7 +331,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
             publisher.apply(db, settings, p)
             from ..agents import webflow_agent
             if p["kind"] in webflow_agent.KINDS and _mcp().connected:  # l'agent Webflow le fait à ta place
-                db.update_payload(pid, db.get_proposal(pid)["payload"] | {"application_en_cours": "demandée"})
+                db.update_payload(pid, db.get_proposal(pid)["payload"] | {"application_en_cours": _now()})
                 webflow_agent.apply_in_background(_agent_context, pid)
         nxt = db.list_proposals(status=PENDING, limit=1)
         return RedirectResponse(f"/p/{nxt[0]['id']}" if nxt else "/", status_code=303)
@@ -457,7 +457,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
             "webflow_ok": settings.webflow_enabled, "api_codes": tech_api.API_CODES,
             "msg": request.query_params.get("msg"), "mcp_ok": _mcp().connected,
             "agent_codes": webflow_agent.AGENT_CODES, "other_routes": webflow_agent.OTHER_ROUTES,
-            "tag_codes": tech_api.TAG_CODES,
+            "tag_codes": tech_api.TAG_CODES, "agent_running": webflow_agent._running,
             "open_by_code": {p["payload"].get("code"): p for p in
                              db.list_proposals(status=[PENDING, "approved", "needs_revision"], kind="tech_fix", limit=200)},
         })
@@ -468,7 +468,11 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
 
         if not _mcp().connected:
             return RedirectResponse("/technique?msg=" + quote("Connecte d'abord l'agent Webflow."), status_code=303)
-        pid, msg = webflow_agent.fix_with_agent(_agent_context(), code)
+        try:
+            pid, msg = webflow_agent.fix_with_agent(_agent_context(), code)
+        except Exception as exc:  # jamais une page d'erreur : on dit ce qui coince
+            return RedirectResponse("/technique?msg=" + quote(f"L'agent n'a pas pu démarrer : {str(exc)[:200]}"),
+                                    status_code=303)
         if pid is None:
             return RedirectResponse("/technique?msg=" + quote(msg), status_code=303)
         if msg != "L'agent est déjà dessus.":
@@ -558,9 +562,13 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
 
         p = db.get_proposal(pid)
         if p and p["kind"] in webflow_agent.KINDS and p["status"] == "approved" and _mcp().connected:
-            db.update_payload(pid, p["payload"] | {"application_en_cours": "demandée"})
+            db.update_payload(pid, p["payload"] | {"application_en_cours": _now()})
             webflow_agent.apply_in_background(_agent_context, pid)
         return RedirectResponse(f"/p/{pid}", status_code=303)
+
+    def _now():
+        from ..db import now_iso
+        return now_iso()
 
     def _agent_context():
         ctx = context_factory()

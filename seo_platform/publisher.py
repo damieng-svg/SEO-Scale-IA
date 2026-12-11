@@ -248,6 +248,14 @@ def session_brief(db: Database, site_id: str) -> str:
     return "\n".join(lines).strip()
 
 
+def asset_id_from_url(url: str) -> str | None:
+    """Les images Webflow sont servies sous …/<site>/<assetId>_<nom> : l'id de l'asset est dans l'adresse."""
+    import re
+
+    m = re.search(r"/([0-9a-f]{24})_[^/]*$", url or "")
+    return m.group(1) if m else None
+
+
 def card_brief(p: dict) -> list[str]:
     """Le changement validé d'une carte, décrit pour la personne (ou l'agent) qui le fait dans Webflow."""
     d = p["payload"]
@@ -257,7 +265,11 @@ def card_brief(p: dict) -> list[str]:
         for pg in d.get("pages", [])[:15]:
             lines.append(f"- {pg['url']} {('(' + pg['detail'] + ')') if pg.get('detail') else ''}".rstrip())
         if d.get("alts"):
-            lines += [f"- alt de {a['src']} : « {a['alt']} »" for a in d["alts"] if a.get("alt")]
+            lines += [f"- alt de {a['src']} (asset {asset_id_from_url(a['src']) or '?'}) : « {a['alt']} »"
+                      + (" [décorative]" if a.get("decorative") else "") for a in d["alts"]]
+        elif d.get("code") == "alt_manquant":
+            lines += [f"- image sans alt sur {pg['url']} : {s} (asset {asset_id_from_url(s) or '?'})"
+                      for pg in d.get("pages", []) for s in pg.get("srcs", [])[:12]]
         lines.append(f"Méthode suggérée : {d.get('etapes', '')}")
     elif p["kind"] == "internal_links":
         for sg in d.get("suggestions", []):

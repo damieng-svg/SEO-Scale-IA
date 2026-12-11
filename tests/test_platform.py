@@ -1927,3 +1927,51 @@ def test_fix_any_detected_problem_with_webflow_agent(env):
     assert p["feedback"] and "page Technique" in p["feedback"]
     assert any(i["id"] == pid for i in publisher.pending_publish(db))
     assert webflow_agent.fix_with_agent(factory(), "h1_absent")[0] is None  # plus de problème de ce type
+
+
+def test_agent_fixes_missing_alt_texts_in_background(env):
+    import json as _json
+    import time as _time
+    from urllib.parse import parse_qs, urlparse
+
+    from seo_platform import tech_crawl as _tc
+    from seo_platform.agents import technical_seo, webflow_agent
+
+    settings, db, llm, factory = env
+    run_once(factory())
+    client = TestClient(create_app(settings, db, context_factory=factory))
+    client.app.state.mcp_http = _fake_webflow_mcp([])
+    r = client.get("/webflow/mcp/connecter", auth=("damien", "pw"), follow_redirects=False)
+    state = parse_qs(urlparse(r.headers["location"]).query)["state"][0]
+    client.get(f"/webflow/mcp/retour?code=abc&state={state}", auth=("damien", "pw"), follow_redirects=False)
+    src = "https://cdn.prod.website-files.com/67703de676cc0636f9d582ca/677c590cda246e22705b5cd7_damien.webp"
+    snap = technical_seo.latest(db)
+    snap["issues"] = [i for i in snap["issues"] if i["code"] != "alt_manquant"] + [
+        {"code": "alt_manquant", "url": SITE, "gravite": "mineur", "detail": "1 image(s) sur 13", "srcs": [src]}]
+    db.set_kv(_tc.SNAPSHOT_KEY, _json.dumps(snap))
+    calls = []
+    orig = llm.structured
+
+    def flaky(**kw):  # l'IA n'arrive pas à lire l'image : on retombe sur les noms de fichier
+        calls.append(bool(kw.get("images")))
+        if kw.get("images"):
+            raise RuntimeError("image illisible")
+        return orig(**kw)
+    llm.structured = flaky
+    r = client.post("/technique/agent/alt_manquant", auth=("damien", "pw"), follow_redirects=False)
+    assert "/p/" in r.headers["location"]
+    pid = int(r.headers["location"].split("/p/")[1].split("#")[0])
+    for _ in range(60):
+        if db.get_proposal(pid)["status"] == "applied":
+            break
+        _time.sleep(0.05)
+    llm.structured = orig
+    p = db.get_proposal(pid)
+    assert p["payload"].get("alts") and calls == [True, False]  # rédigés en arrière-plan, pas pendant le clic
+    from seo_platform.publisher import asset_id_from_url, card_brief
+    assert asset_id_from_url(src) == "677c590cda246e22705b5cd7"
+    assert "677c590cda246e22705b5cd7" in "\n".join(card_brief(p))
+    assert p["status"] == "applied"
+    # Un agent resté « en cours » après un redémarrage peut être relancé
+    db.update_payload(pid, p["payload"] | {"application_en_cours": "2026-01-01T00:00:00+00:00"})
+    assert not webflow_agent._running(db.get_proposal(pid))

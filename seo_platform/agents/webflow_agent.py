@@ -69,6 +69,18 @@ OTHER_ROUTES = {
 }
 
 
+ALT_METHOD = (
+    "\n\nTextes alternatifs : pour chaque page, data_element_tool > query_elements avec element_filter "
+    "{type: \"Image\"} (puis, pour chaque instance de composant trouvée avec component_filter {}, la même requête "
+    "avec scope_component_id = l'id de l'instance). Repère l'image par son assetId (donné ci-dessus, il est aussi "
+    "dans l'adresse de l'image). Écris l'alt avec data_element_settings_tool > set_settings, clé \"altText\", "
+    "static_text {value: ...} (même texte que proposé ; si aucun n'est proposé, rédige-le : ce que montre l'image, "
+    "sans bourrage de mots-clés). Si l'image est dans un composant, ajoute scope_component_id. Si l'image a déjà un "
+    "alt dans le Designer, ne la touche pas et note-le (la version en ligne date peut-être d'avant : il suffira de "
+    "publier). Si aucune image de la page n'a cet assetId, l'image vient sans doute du CMS ou d'un code "
+    "personnalisé : dis-le dans a_faire_a_la_main.")
+
+
 def fix_with_agent(ctx: Context, code: str) -> tuple[int | None, str]:
     """Bouton « Corriger avec l'agent Webflow » de la page Technique : le clic vaut validation.
     Crée (ou reprend) la carte du problème avec toutes ses pages et la passe en validée.
@@ -88,12 +100,28 @@ def fix_with_agent(ctx: Context, code: str) -> tuple[int | None, str]:
     if card is None:
         return None, "Impossible de créer la carte de correction."
     pid = card["id"]
-    if card["status"] == APPROVED and card["payload"].get("application_en_cours"):
+    if card["status"] == APPROVED and _running(card):
         return pid, "L'agent est déjà dessus."
     if card["status"] != APPROVED:
         ctx.db.decide(pid, "approve", "Validé depuis la page Technique (agent Webflow)")
-    ctx.db.update_payload(pid, ctx.db.get_proposal(pid)["payload"] | {"application_en_cours": "demandée"})
+    ctx.db.update_payload(pid, ctx.db.get_proposal(pid)["payload"] | {"application_en_cours": now_iso()})
     return pid, "L'agent Webflow applique la correction."
+
+
+def _running(card: dict) -> bool:
+    """En cours depuis moins de 10 minutes (au-delà : le serveur a redémarré, on peut relancer)."""
+    from datetime import datetime, timedelta, timezone
+
+    v = card["payload"].get("application_en_cours")
+    if not v:
+        return False
+    try:
+        t = datetime.fromisoformat(v)
+    except ValueError:
+        return False
+    if t.tzinfo is None:
+        t = t.replace(tzinfo=timezone.utc)
+    return datetime.now(timezone.utc) - t < timedelta(minutes=10)
 
 
 def _finish_tool() -> dict:
@@ -178,6 +206,15 @@ def apply_card(ctx: Context, pid: int) -> str:
             return ctx.webflow_mcp.call(name, args)[:20000]
         return handler
 
+    if p["kind"] == "tech_fix" and p["payload"].get("code") == "alt_manquant" and not p["payload"].get("alts"):
+        from . import technical_seo
+        try:  # rédigés ici (en arrière-plan) plutôt que pendant le clic de Damien
+            alts = technical_seo.alt_suggestions(ctx, p["payload"].get("pages", []))
+            if alts:
+                ctx.db.update_payload(pid, ctx.db.get_proposal(pid)["payload"] | {"alts": alts})
+        except Exception as exc:
+            ctx.log(f"Agent Webflow : alt non rédigés d'avance ({str(exc)[:120]}), l'agent les écrit lui-même")
+        p = ctx.db.get_proposal(pid)
     try:
         tools = _tools_for_claude(ctx.webflow_mcp)
         handlers = {t["name"]: make_handler(t["name"]) for t in tools}
@@ -190,7 +227,8 @@ def apply_card(ctx: Context, pid: int) -> str:
             "Ne touche à rien d'autre : pas de style, pas de suppression, pas de nouvelle page, pas de publication. "
             "Si un texte à remplacer n'existe pas mot pour mot, ne devine pas : explique-le dans a_faire_a_la_main. "
             "Pour une page entière (ex. pas de bouton de réservation), propose ce qu'il faudrait faire sans le faire "
-            f"si cela demande de créer des éléments. Termine en appelant {FINISH}.")
+            f"si cela demande de créer des éléments. Termine en appelant {FINISH}."
+            + (ALT_METHOD if p["payload"].get("code") == "alt_manquant" else ""))
         out = ctx.llm.run_agent(system=ctx.system_prompt(AGENT), prompt=prompt, tools=tools + [_finish_tool()],
                                 handlers=handlers, finish_tool=FINISH, max_turns=16, effort="medium",
                                 web_search=False)

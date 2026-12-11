@@ -226,8 +226,16 @@ def alt_suggestions(ctx: Context, pages: list[dict], max_images: int = 12, feedb
         "de fichier et de la page).\n\n"
         + "\n".join(f"- {u} (page {seen[u]})" for u in srcs)
         + (f"\n\nRetour de Damien sur ta proposition précédente, à appliquer : {feedback}" if feedback else ""))
-    out = ctx.llm.structured(system=ctx.system_prompt(AGENT), prompt=prompt, schema=AltTexts, effort="low",
-                             max_tokens=3000, images=images or None)
+    try:
+        out = ctx.llm.structured(system=ctx.system_prompt(AGENT), prompt=prompt, schema=AltTexts, effort="low",
+                                 max_tokens=3000, images=images or None)
+    except Exception as exc:  # une image illisible pour l'IA (format, CDN) ne doit pas tout bloquer
+        if not images:
+            raise
+        ctx.log(f"Technical SEO : images non lues ({str(exc)[:120]}), alt déduits des noms de fichier")
+        out = ctx.llm.structured(system=ctx.system_prompt(AGENT), prompt=prompt.replace(
+            "Les images jointes sont dans le même ordre que la liste", "Les images ne sont pas jointes"),
+            schema=AltTexts, effort="low", max_tokens=3000)
     by_src = {a.src: a for a in out.images}
     return [{"src": u, "page": seen[u], "alt": (by_src[u].alt.strip() if u in by_src else ""),
              "decorative": bool(by_src[u].decorative) if u in by_src else False} for u in srcs]
@@ -260,7 +268,9 @@ def fix_cards(ctx: Context, issues: list[dict], mission: dict | None = None, for
         if not force and _recently_rejected(ctx, key):
             continue
         n = len(g["pages"])
-        alts = alt_suggestions(ctx, g["pages"]) if g["code"] == "alt_manquant" and ctx.settings.webflow_enabled else []
+        # force (bouton de l'agent) : les alt sont rédigés ensuite par l'agent, en arrière-plan, pas pendant le clic
+        alts = (alt_suggestions(ctx, g["pages"]) if g["code"] == "alt_manquant" and ctx.settings.webflow_enabled
+                and not force else [])
         pid = ctx.db.add_proposal(
             agent=AGENT, kind="tech_fix", run_id=ctx.run_id, dedup_key=key,
             title=f"[{g['gravite']}] {g['probleme']}" + (f" ({n} pages)" if n > 1 else ""),

@@ -67,7 +67,7 @@ passent par le SEO Director.</p>
   {% if g.code in tag_codes and webflow_ok %}
     <span>🤖 <strong>Corrigé par l'API</strong> : il fait partie de la carte « Corrections auto » (bouton « Corriger via l'API Webflow » en haut).</span>
   {% elif g.code in agent_codes %}
-    {% if c and c.status == 'approved' and c.payload.application_en_cours %}
+    {% if c and c.status == 'approved' and agent_running(c) %}
       <span>⏳ L'agent Webflow est dessus. <a href="/p/{{ c.id }}#agent-webflow">Suivre</a></span>
     {% elif mcp_ok %}
       <form method="post" action="/technique/agent/{{ g.code }}" style="margin:0">
