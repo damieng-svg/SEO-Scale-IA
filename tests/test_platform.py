@@ -2021,7 +2021,7 @@ def test_compress_heavy_images_with_confirmation(env):
     assert [c["asset_id"] for c in cands] == ["6ae4d642644d1ebf6350c986", "677c590cda246e22705b5cd7"]
     assert cands[0]["pages"] == [SITE, SITE + "contact"]
     page = client.get("/technique", auth=("damien", "pw")).text
-    assert "Compresser en WebP" in page and "ne garde pas l'original" in page and "Déjà en WebP" in page
+    assert "Compresser en WebP" in page and "ne garde pas l'original" in page and "Redimensionner et remplacer" in page
     # Sans la case cochée : rien ne part chez Webflow
     r = client.post("/technique/compresser-images", auth=("damien", "pw"), follow_redirects=False)
     assert "Coche" in unquote(r.headers["location"])
@@ -2249,3 +2249,59 @@ def test_page_additions_booking_button_and_section(env, monkeypatch):
     assert '<h2 class="heading-style-h2">Combien de temps ?</h2>' in h and h.count('<p class="text-body">') == 2
     assert db.get_proposal(sec)["status"] == "applied"
     assert client.post("/technique/ajout/sans_cta", auth=("damien", "pw"), follow_redirects=False).status_code == 303
+
+
+def test_resize_heavy_webp_and_replace_on_pages(env, monkeypatch):
+    import io
+    import json as _json
+    import os
+
+    import httpx
+    from PIL import Image
+
+    from seo_platform.agents import image_compress
+    from seo_platform.sources import webflow_mcp
+
+    settings, db, llm, factory = env
+    big = io.BytesIO()
+    Image.frombytes("RGB", (3000, 2000), os.urandom(3000 * 2000 * 3)).save(big, "WEBP", quality=95)
+    src = "https://cdn.prod.website-files.com/67703de676cc0636f9d582ca/677c590cda246e22705b5cd7_profil.webp"
+    snap = {"issues": [{"code": "image_lourde", "url": SITE, "gravite": "important", "detail": "x",
+                        "images": [{"src": src, "ko": len(big.getvalue()) // 1000, "type": "image/webp"}]}]}
+    uploads, calls = [], []
+
+    def handler(req: httpx.Request):
+        if req.method == "GET" and str(req.url) == src:
+            return httpx.Response(200, content=big.getvalue())
+        if req.method == "POST" and "s3" in str(req.url):
+            uploads.append(req.content)
+            return httpx.Response(201)
+        return httpx.Response(404)
+    http = httpx.Client(transport=httpx.MockTransport(handler))
+
+    class FakeMCP:
+        def call(self, name, args):
+            a = args["actions"][0]
+            calls.append(a)
+            if "get_asset" in a:
+                return _json.dumps({"result": {"id": "677c590cda246e22705b5cd7", "altText": "Damien Gendron"}})
+            if "create_asset" in a:
+                return _json.dumps({"result": {"id": "newasset000000000000000a", "uploadUrl": "https://s3.example/up",
+                                               "uploadDetails": {"key": "k", "policy": "p"}}})
+            if "list_pages" in a:
+                return _json.dumps({"pages": [{"id": "home", "publishedPath": "/"}]})
+            if "query_elements" in a:
+                return _json.dumps({"matches": [
+                    {"id": {"component": "home", "element": "i1"}, "type": "Image",
+                     "settings": {"assetId": "677c590cda246e22705b5cd7"}},
+                    {"id": {"component": "home", "element": "i2"}, "type": "Image", "settings": {"assetId": "autre"}}]})
+            return "{}"
+    rep = image_compress.resize_and_replace(db, FakeMCP(), http, "67703de676cc0636f9d582ca", snap)
+    line = rep["images"][0]
+    assert line["remplacees"] == 1 and line["largeur"] == 1600 and line["apres_ko"] < line["avant_ko"], line
+    assert uploads and b"policy" in uploads[0]
+    sets = [a["set_image_asset"] for a in calls if "set_image_asset" in a]
+    assert sets == [{"id": {"component": "home", "element": "i1"}, "image_asset_id": "newasset000000000000000a"}]
+    assert any(a.get("update_asset", {}).get("alt_text") == "Damien Gendron" for a in calls)
+    assert not any("delete_asset" in a for a in calls)  # l'original reste dans la médiathèque
+    assert any(i["id"] == "redimension" for i in publisher.pending_publish(db))

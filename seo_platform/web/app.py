@@ -488,9 +488,26 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
             "agent_codes": webflow_agent.AGENT_CODES, "other_routes": webflow_agent.OTHER_ROUTES,
             "tag_codes": tech_api.TAG_CODES, "agent_running": webflow_agent._running,
             "compression": image_compress.state(db), "a_compresser": image_compress.candidates(snap),
+            "redimension": json.loads(db.get_kv(image_compress.RESIZE_KEY) or "{}"),
             "open_by_code": {p["payload"].get("code"): p for p in
                              db.list_proposals(status=[PENDING, "approved", "needs_revision"], kind="tech_fix", limit=200)},
         })
+
+    @app.post("/technique/redimensionner-images")
+    def resize_images(je_comprends: str = Form(""), user: str = Depends(auth)):
+        from urllib.parse import quote
+
+        import httpx
+
+        if not _mcp().connected:
+            return RedirectResponse("/technique?msg=" + quote("Connecte d'abord l'agent Webflow."), status_code=303)
+        if je_comprends != "oui":
+            return RedirectResponse("/technique?msg=" + quote("Coche d'abord la case pour confirmer."), status_code=303)
+        http = getattr(app.state, "image_http", None) or httpx.Client()
+        image_compress.resize_in_background(db, _mcp(), http, settings.webflow_site_id, technical_seo.latest(db))
+        return RedirectResponse("/technique?msg=" + quote(
+            "Redimensionnement lancé : recharge la page dans une minute pour voir le résultat image par image.")
+            + "#images", status_code=303)
 
     @app.post("/technique/compresser-images")
     def compress_images(je_comprends: str = Form(""), user: str = Depends(auth)):

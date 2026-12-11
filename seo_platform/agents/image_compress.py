@@ -11,6 +11,7 @@ import json
 import re
 import threading
 import time
+from urllib.parse import urlparse
 
 from ..db import now_iso
 
@@ -152,4 +153,127 @@ def poll_in_background(db, mcp, site_id: str) -> None:
     def run():
         with _lock:
             poll(db, mcp, site_id)
+    threading.Thread(target=run, daemon=True).start()
+
+
+# ---- Images déjà en WebP mais trop lourdes : redimensionnées puis remplacées sur les pages ------------------
+
+RESIZE_KEY = "redimension_images"
+MAX_WIDTH = 1600
+
+
+def _shrink(data: bytes) -> tuple[bytes, tuple[int, int]] | None:
+    """Ramène l'image à 1600 px de large au plus, en WebP qualité 80. None si le gain est trop faible."""
+    import io
+
+    from PIL import Image
+
+    im = Image.open(io.BytesIO(data))
+    im.load()
+    if im.width > MAX_WIDTH:
+        im = im.resize((MAX_WIDTH, round(im.height * MAX_WIDTH / im.width)), Image.LANCZOS)
+    if im.mode not in ("RGB", "RGBA"):
+        im = im.convert("RGBA" if "A" in im.getbands() else "RGB")
+    out = io.BytesIO()
+    im.save(out, "WEBP", quality=80, method=6)
+    new = out.getvalue()
+    return (new, im.size) if len(new) < len(data) * 0.7 else None
+
+
+def _find(nodes: list[dict], *keys: str):
+    for n in nodes:
+        for k in keys:
+            if n.get(k):
+                return n[k], n
+    return None, None
+
+
+def resize_and_replace(db, mcp, http, site_id: str, snap: dict | None) -> dict:
+    """Pour chaque WebP trop lourd : version redimensionnée envoyée dans Webflow (nouvel asset, l'ancien est
+    gardé), même texte alternatif, puis remplacement sur les images des pages concernées. Sans IA, sans publier."""
+    import hashlib
+
+    from ..publisher import PUBLISH_KEY, pending_publish
+    from .link_inserter import _call, _json_objects, _page_id, _walk
+
+    def nodes(text: str) -> list[dict]:
+        return [n for o in _json_objects(text) for n in _walk(o)]
+
+    todo = [c for c in candidates(snap) if c["webp"]]
+    report = {"statut": "en cours", "le": now_iso()[:16], "images": []}
+    db.set_kv(RESIZE_KEY, json.dumps(report, ensure_ascii=False))
+    page_ids: dict[str, str | None] = {}
+    for c in todo:
+        line = {"nom": c["nom"], "avant_ko": c["ko"], "pages": c["pages"]}
+        report["images"].append(line)
+        try:
+            src = next(img["src"] for i in snap["issues"] if i["code"] in CODES for img in i.get("images", [])
+                       if f"/{c['asset_id']}_" in img["src"])
+            r = http.get(src, timeout=60, follow_redirects=True)
+            r.raise_for_status()
+            shrunk = _shrink(r.content)
+            if not shrunk:
+                line["resultat"] = "déjà au plus léger possible sans perte visible : rien changé"
+                continue
+            data, (w, h) = shrunk
+            name = re.sub(r"\.\w+$", "", c["nom"])[:80] + f"-{w}.webp"
+            old = nodes(mcp.call("data_assets_tool", {"actions": [{"label": "ancien", "get_asset": {
+                "asset_id": c["asset_id"]}}]}))
+            alt, _ = _find(old, "altText")
+            created = nodes(mcp.call("data_assets_tool", {"actions": [{"label": "nouveau", "create_asset": {
+                "site_id": site_id, "file_name": name, "file_hash": hashlib.md5(data).hexdigest()}}]}))
+            upload_url, _ = _find(created, "uploadUrl")
+            details, _ = _find(created, "uploadDetails")
+            new_id = next((n.get("id") or n.get("_id") for n in created
+                           if (n.get("id") or n.get("_id")) and (n.get("uploadUrl") or n.get("hostedUrl"))), None)
+            if not upload_url or not new_id:
+                raise ValueError("Webflow n'a pas donné d'adresse d'envoi")
+            up = http.post(upload_url, data=details or {}, files={"file": (name, data, "image/webp")}, timeout=120)
+            if up.status_code >= 300:
+                raise ValueError(f"envoi refusé ({up.status_code})")
+            if alt:
+                mcp.call("data_assets_tool", {"actions": [{"label": "alt", "update_asset": {
+                    "asset_id": new_id, "alt_text": alt}}]})
+            replaced, missing = 0, []
+            for url in c["pages"]:
+                path = urlparse(url).path or "/"
+                if path not in page_ids:
+                    page_ids[path] = _page_id(mcp, site_id, path)
+                pid = page_ids[path]
+                imgs = [n for n in _call(mcp, "data_element_tool", site_id, pid, [{"label": "images", "query_elements": {
+                    "queries": [{"label": "i", "element_filter": {"type": "Image"}, "limit": 200}]}}])
+                        if n.get("type") == "Image" and (n.get("settings") or {}).get("assetId") == c["asset_id"]] if pid else []
+                for n in imgs:
+                    _call(mcp, "data_element_tool", site_id, pid, [{"label": "remplacer", "set_image_asset": {
+                        "id": n["id"], "image_asset_id": new_id}}])
+                    replaced += 1
+                if not imgs:
+                    missing.append(path)
+            line |= {"apres_ko": len(data) // 1000, "largeur": w, "nouvel_asset": new_id, "remplacees": replaced,
+                     "resultat": f"{c['ko']} Ko → {len(data) // 1000} Ko ({w} px), remplacée {replaced} fois"
+                     + (f" ; pas trouvée sur {', '.join(missing)} (composant ou CMS : à remplacer à la main)"
+                        if missing else "")}
+        except Exception as exc:
+            line["resultat"] = f"échec : {str(exc)[:200]}"
+        db.set_kv(RESIZE_KEY, json.dumps(report, ensure_ascii=False))
+    report["statut"] = "terminé"
+    report["fin"] = now_iso()[:16]
+    db.set_kv(RESIZE_KEY, json.dumps(report, ensure_ascii=False))
+    done = [x for x in report["images"] if x.get("remplacees")]
+    if done:
+        items = [i for i in pending_publish(db) if i["id"] != "redimension"]
+        items.append({"id": "redimension", "titre": f"{len(done)} image(s) redimensionnée(s)",
+                      "pages": sorted({u for x in done for u in x["pages"]}), "le": now_iso()[:16],
+                      "lien": "/technique#images"})
+        db.set_kv(PUBLISH_KEY, json.dumps(items, ensure_ascii=False))
+    return report
+
+
+def resize_in_background(db, mcp, http, site_id: str, snap: dict | None) -> None:
+    def run():
+        with _lock:
+            try:
+                resize_and_replace(db, mcp, http, site_id, snap)
+            except Exception as exc:
+                db.set_kv(RESIZE_KEY, json.dumps({"statut": "échec", "erreur": str(exc)[:300], "le": now_iso()[:16]}))
     threading.Thread(target=run, daemon=True).start()

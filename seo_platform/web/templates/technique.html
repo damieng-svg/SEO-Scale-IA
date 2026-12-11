@@ -99,7 +99,17 @@ passent par le SEO Director.</p>
     {% elif cs.statut == 'terminé' %}<span>✓ Compression terminée le {{ (cs.fin or cs.le)|paris }} : {{ cs.compressees }} image(s) en WebP{% if cs.avant_ko %}, {{ cs.avant_ko }} Ko → {{ cs.apres_ko }} Ko{% endif %}{% if cs.echecs %}, {{ cs.echecs }} échec(s){% endif %}. À publier depuis le tableau de bord ; le contrôle de la semaine prochaine remesure.</span>
     {% elif cs.statut == 'échec' %}<span class="delta down">Dernière tentative : {{ cs.erreur }}</span>{% endif %}
     {% if g.code == 'image_lourde' %}{% set webp_lourdes = a_compresser|selectattr('webp')|list %}
-    {% if webp_lourdes %}<span class="muted">Déjà en WebP mais trop lourdes (à renvoyer en 1600 px de large au plus, Webflow ne peut pas les recompresser) : {% for c in webp_lourdes %}{{ c.nom }} ({{ c.ko }} Ko){{ ', ' if not loop.last }}{% endfor %}.</span>{% endif %}{% endif %}
+    {% set rz = redimension %}
+    {% if rz.statut == 'en cours' %}<span>⏳ Redimensionnement en cours (lancé le {{ rz.le|paris }}). Recharge dans une minute.</span>{% endif %}
+    {% if rz.images %}<span class="muted">Dernier redimensionnement{% if rz.fin %} ({{ rz.fin|paris }}){% endif %} : {% for x in rz.images %}{{ x.nom }} : {{ x.resultat or 'en attente' }}{{ ' · ' if not loop.last }}{% endfor %}.</span>{% endif %}
+    {% if rz.statut == 'échec' %}<span class="delta down">{{ rz.erreur }}</span>{% endif %}
+    {% if webp_lourdes and mcp_ok and rz.statut != 'en cours' %}
+      <form method="post" action="/technique/redimensionner-images" style="margin:0">
+        <label style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" name="je_comprends" value="oui" required>
+          <span>Redimensionner ces {{ webp_lourdes|length }} image(s) déjà en WebP mais trop lourdes ({% for c in webp_lourdes[:6] %}{{ c.nom }} ({{ c.ko }} Ko){{ ', ' if not loop.last }}{% endfor %}) : 1600 px de large au plus, envoyées dans Webflow comme nouvelles images (les originales restent dans la médiathèque, même texte alternatif), puis remplacées sur les pages. Rien n'est publié sans toi.</span></label>
+        <button class="btn ok">Redimensionner et remplacer</button>
+      </form>
+    {% elif webp_lourdes %}<span class="muted">Déjà en WebP mais trop lourdes : {% for c in webp_lourdes %}{{ c.nom }} ({{ c.ko }} Ko){{ ', ' if not loop.last }}{% endfor %}. Connecte l'agent Webflow pour que je les redimensionne et les remplace.</span>{% endif %}{% endif %}
     {% set conv = a_compresser|rejectattr('webp')|list %}
     {% set has_heavy = t.problemes|selectattr('code', 'equalto', 'image_lourde')|list %}
     {% if conv and mcp_ok and cs.statut != 'en cours' and (g.code == 'image_lourde' or not has_heavy) %}
