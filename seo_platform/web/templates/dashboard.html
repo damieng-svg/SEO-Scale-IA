@@ -79,7 +79,7 @@
   {% endif %}
 
   {% if my_actions %}
-  <div class="section-title" id="actions"><h2>Tes actions en cours</h2><span class="muted">validées, à faire de ton côté</span></div>
+  <div class="section-title" id="actions"><h2>Tes actions en cours</h2><span class="muted">validées, à faire de ton côté{% if my_actions|selectattr('kind', 'in', ['tech_fix', 'internal_links', 'conversion_test'])|list %} · <a href="/seance-webflow" target="_blank" rel="noopener">séance Webflow : texte à donner à Claude</a>{% endif %}</span></div>
   <div class="stack">
   {% for p in my_actions %}
   <div class="card item" style="padding:14px 18px">

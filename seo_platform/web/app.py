@@ -451,6 +451,13 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
             publisher.apply(db, settings, p)
         return RedirectResponse(f"/p/{pid}", status_code=303)
 
+    @app.get("/seance-webflow", response_class=HTMLResponse)
+    def webflow_session(request: Request, user: str = Depends(auth)):
+        from fastapi.responses import PlainTextResponse
+
+        text = publisher.session_brief(db, settings.webflow_site_id) or "Aucune action Webflow en attente."
+        return PlainTextResponse(text)
+
     @app.post("/webflow/publier")
     def webflow_publish(user: str = Depends(auth)):
         from urllib.parse import quote

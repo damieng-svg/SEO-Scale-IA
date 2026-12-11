@@ -1711,3 +1711,16 @@ def test_webflow_auto_apply_schema_alts_and_publish(env):
     assert not tech_api.handled_by_api(factory(), issue)
     settings.webflow_token = ""
     assert not tech_api.handled_by_api(factory(), issue)  # sans Webflow : comme avant
+
+
+def test_webflow_session_brief(env):
+    settings, db, llm, factory = env
+    run_once(factory())
+    links = db.list_proposals(status="pending", kind="internal_links")
+    fixes = db.list_proposals(status="pending", kind="tech_fix")
+    for p in (links + fixes)[:2]:
+        db.decide(p["id"], "approve")
+    client = TestClient(create_app(settings, db, context_factory=factory))
+    assert "séance Webflow" in client.get("/", auth=("damien", "pw")).text
+    text = client.get("/seance-webflow", auth=("damien", "pw")).text
+    assert "Séance Webflow, site 67703de676cc0636f9d582ca" in text and "## Carte #" in text
