@@ -372,6 +372,22 @@
 </div>
 {% endif %}
 
+{% if p.kind in ("tech_fix", "internal_links", "conversion_test") and (d.application_webflow or d.application_en_cours or (mcp_ok and p.status == "approved")) %}
+<div class="card" id="agent-webflow">
+  <h3 style="margin-top:0">Agent Webflow</h3>
+  {% if d.application_en_cours %}
+  <p>L'agent applique ce changement dans Webflow (une à deux minutes). Recharge la page pour voir le résultat.</p>
+  {% elif d.application_webflow %}{% set a = d.application_webflow %}
+  <p style="margin-top:0">{% if a.fait %}✓ Appliqué le {{ a.le|paris }}, pas encore publié.{% else %}Pas tout fait{% if a.erreur %} : {{ a.erreur }}{% endif %}.{% endif %}</p>
+  {% if a.changements %}<table><tr><th>Page · élément</th><th>Avant</th><th>Après</th></tr>{% for c in a.changements %}<tr><td>{{ c.page }}<br><span class="muted">{{ c.element }}</span></td><td class="muted">{{ c.avant }}</td><td>{{ c.apres }}</td></tr>{% endfor %}</table>{% endif %}
+  {% if a.a_faire_a_la_main %}<p><strong>Reste à faire à la main :</strong> {{ a.a_faire_a_la_main }}</p>{% endif %}
+  {% endif %}
+  {% if mcp_ok and p.status == "approved" and not d.application_en_cours %}
+  <form method="post" action="/p/{{ p.id }}/appliquer-webflow" style="margin-top:8px"><button class="btn ok">{{ "Réessayer avec l'agent Webflow" if d.application_webflow else "Faire appliquer par l'agent Webflow" }}</button></form>
+  {% endif %}
+</div>
+{% endif %}
+
 {% if d.controle_google %}{% set cg = d.controle_google %}
 <h2>Contrôle des règles de Google <span class="badge {{ 'conforme' if not (d.alertes or cg.alertes) else 'a_corriger' }}">{{ cg.regles_verifiees }} règles</span></h2>
 <div class="card">

@@ -26,6 +26,7 @@ def _load_dotenv(path: Path) -> None:
 @dataclass
 class Settings:
     site_url: str = "https://www.seo-avocat.fr/"
+    public_url: str = "https://seo-scale-ia-production.up.railway.app"  # adresse du tableau de bord (retour OAuth)
     gsc_property: str = "https://www.seo-avocat.fr/"
     database_path: str = "data/seo_platform.db"
 
@@ -90,6 +91,7 @@ def load_settings(env_file: str | Path = ".env") -> Settings:
     s = Settings()
     env = os.environ
     s.site_url = env.get("SITE_URL", s.site_url)
+    s.public_url = env.get("PUBLIC_URL", s.public_url).rstrip("/")
     s.gsc_property = env.get("GSC_PROPERTY", s.gsc_property)
     s.database_path = env.get("DATABASE_PATH", s.database_path)
     s.anthropic_model = env.get("ANTHROPIC_MODEL", s.anthropic_model)

@@ -79,24 +79,72 @@ def now_iso() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
 
+class _Result:
+    """Résultat déjà lu : la connexion est partagée entre le site et les agents (fils différents)."""
+
+    def __init__(self, cur):
+        self._rows = cur.fetchall() if cur.description else []
+        self.lastrowid, self.rowcount, self.description = cur.lastrowid, cur.rowcount, cur.description
+
+    def fetchone(self):
+        return self._rows[0] if self._rows else None
+
+    def fetchall(self):
+        return list(self._rows)
+
+    def __iter__(self):
+        return iter(self._rows)
+
+
+class _LockedConn:
+    """Connexion SQLite partagée, utilisée par un seul fil à la fois."""
+
+    def __init__(self, conn: sqlite3.Connection):
+        import threading
+
+        self.raw, self.lock = conn, threading.RLock()
+
+    def execute(self, *args):
+        with self.lock:
+            return _Result(self.raw.execute(*args))
+
+    def executemany(self, *args):
+        with self.lock:
+            return _Result(self.raw.executemany(*args))
+
+    def executescript(self, script: str):
+        with self.lock:
+            return self.raw.executescript(script)
+
+    def commit(self):
+        with self.lock:
+            self.raw.commit()
+
+    def rollback(self):
+        with self.lock:
+            self.raw.rollback()
+
+
 class Database:
     def __init__(self, path: str | Path):
         self.path = str(path)
         if self.path != ":memory:":
             Path(self.path).parent.mkdir(parents=True, exist_ok=True)
-        self._conn = sqlite3.connect(self.path, check_same_thread=False)
-        self._conn.row_factory = sqlite3.Row
-        self._conn.executescript(SCHEMA)
-        self._conn.commit()
+        raw = sqlite3.connect(self.path, check_same_thread=False)
+        raw.row_factory = sqlite3.Row
+        raw.executescript(SCHEMA)
+        raw.commit()
+        self._conn = _LockedConn(raw)
 
     @contextmanager
     def tx(self) -> Iterator[sqlite3.Connection]:
-        try:
-            yield self._conn
-            self._conn.commit()
-        except Exception:
-            self._conn.rollback()
-            raise
+        with self._conn.lock:  # toute la transaction dans le même fil
+            try:
+                yield self._conn
+                self._conn.commit()
+            except Exception:
+                self._conn.rollback()
+                raise
 
     # ---- runs -----------------------------------------------------------
     def start_run(self) -> int:

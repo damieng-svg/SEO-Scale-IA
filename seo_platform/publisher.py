@@ -244,21 +244,26 @@ def session_brief(db: Database, site_id: str) -> str:
     lines = [f"Séance Webflow, site {site_id}. Fais ces changements avec le connecteur Webflow (sans publier), "
              "montre-moi ce que tu as changé, puis je publie et je clique « C'est fait » sur chaque carte.", ""]
     for p in sorted(items, key=lambda p: p["id"]):
-        d = p["payload"]
-        lines.append(f"## Carte #{p['id']} : {p['title']}")
-        if p["kind"] == "tech_fix":
-            lines.append(f"Problème : {d.get('probleme') or d.get('correction', '')}")
-            for pg in d.get("pages", [])[:15]:
-                lines.append(f"- {pg['url']} {('(' + pg['detail'] + ')') if pg.get('detail') else ''}".rstrip())
-            if d.get("alts"):
-                lines += [f"- alt de {a['src']} : « {a['alt']} »" for a in d["alts"] if a.get("alt")]
-            lines.append(f"Méthode suggérée : {d.get('etapes', '')}")
-        elif p["kind"] == "internal_links":
-            for sg in d.get("suggestions", []):
-                lines.append(f"- Dans {sg['page_source']} : remplacer « {sg['phrase_existante']} » par "
-                             f"« {sg['nouvelle_phrase']} », lien sur « {sg['ancre']} » vers {d['cible']}")
-        else:
-            lines.append(f"- Page {d.get('url')} ({d.get('emplacement', '')}) : remplacer « {d.get('texte_actuel', '')} » "
-                         f"par « {d.get('texte_nouveau', '')} »")
-        lines.append("")
+        lines += card_brief(p) + [""]
     return "\n".join(lines).strip()
+
+
+def card_brief(p: dict) -> list[str]:
+    """Le changement validé d'une carte, décrit pour la personne (ou l'agent) qui le fait dans Webflow."""
+    d = p["payload"]
+    lines = [f"## Carte #{p['id']} : {p['title']}"]
+    if p["kind"] == "tech_fix":
+        lines.append(f"Problème : {d.get('probleme') or d.get('correction', '')}")
+        for pg in d.get("pages", [])[:15]:
+            lines.append(f"- {pg['url']} {('(' + pg['detail'] + ')') if pg.get('detail') else ''}".rstrip())
+        if d.get("alts"):
+            lines += [f"- alt de {a['src']} : « {a['alt']} »" for a in d["alts"] if a.get("alt")]
+        lines.append(f"Méthode suggérée : {d.get('etapes', '')}")
+    elif p["kind"] == "internal_links":
+        for sg in d.get("suggestions", []):
+            lines.append(f"- Dans {sg['page_source']} : remplacer « {sg['phrase_existante']} » par "
+                         f"« {sg['nouvelle_phrase']} », lien sur « {sg['ancre']} » vers {d['cible']}")
+    else:
+        lines.append(f"- Page {d.get('url')} ({d.get('emplacement', '')}) : remplacer « {d.get('texte_actuel', '')} » "
+                     f"par « {d.get('texte_nouveau', '')} »")
+    return lines

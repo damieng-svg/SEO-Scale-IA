@@ -44,6 +44,7 @@ class Context:
     calcom: object | None = None    # réservations cal.com
     ga4: object | None = None       # Google Analytics 4
     clarity: object | None = None   # Microsoft Clarity (comportement sur les pages)
+    webflow_mcp: object | None = None  # serveur MCP Webflow (modifie le contenu des pages, après autorisation)
     pagespeed: object | None = None  # PageSpeed Insights (Core Web Vitals)
     second_reviewer: object | None = None  # deuxième avis sur les articles (Gemini)
     dataforseo: object | None = None  # volumes de recherche (budget plafonné)

@@ -243,6 +243,16 @@ class FakeLLM:
         costs.track("anthropic", "claude-opus-5-5", 60000, 6000, 3 if web_search else 0,
                     {"terminer_journee": "SEO Director (enquête)", "proposer_balises": "Technical SEO",
                      "rendre_brief": "Content Strategist", "rendre_plan_autorite": "Autorité"}.get(finish_tool, "SEO Analyst"))
+        if finish_tool == "rendre_application":  # agent Webflow : lit, modifie, puis rend l'avant / après
+            handlers["data_pages_tool"]({"actions": [{"label": "p", "list_pages": {"site_id": "67703de676cc0636f9d582ca"}}]})
+            try:
+                handlers["data_element_tool"]({"pageId": "pc", "actions": [{"label": "x", "remove_element": {"id": {}}}]})
+            except ValueError:
+                pass  # refusé par les garde-fous
+            handlers["data_element_tool"]({"pageId": "pc", "actions": [{"label": "h", "set_heading_level": {
+                "id": {"component": "pc", "element": "e1"}, "heading_level": 2}}]})
+            return {"fait": True, "changements": [{"page": "/contact", "element": "Heading « Réservez »",
+                                                   "avant": "H1 (2e)", "apres": "H2"}], "a_faire_a_la_main": ""}
         if finish_tool == "rendre_plan_autorite":
             return _authority_plan()
         if finish_tool == "proposer_balises":

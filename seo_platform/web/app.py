@@ -303,7 +303,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
         return TEMPLATES.TemplateResponse(request, "proposal.html", {
             "p": p, "parent": parent, "grille": {i: q for i, _, q in google_rules.GRILLE},
             "webflow_ok": settings.webflow_enabled, "api_codes": tech_api.API_CODES,
-            "can_fix_legal": legal_reviewer_can_fix(p), "deonto": request.query_params.get("deonto")})
+            "can_fix_legal": legal_reviewer_can_fix(p), "deonto": request.query_params.get("deonto"),
+            "mcp_ok": _mcp().connected})
 
     @app.post("/p/{pid}/relecteur")
     def reviewer_disagree(pid: int, regle_id: str = Form(...), commentaire: str = Form(...),
@@ -328,6 +329,10 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
         p = db.decide(pid, verdict, comment.strip())
         if verdict == "approve":
             publisher.apply(db, settings, p)
+            from ..agents import webflow_agent
+            if p["kind"] in webflow_agent.KINDS and _mcp().connected:  # l'agent Webflow le fait à ta place
+                db.update_payload(pid, db.get_proposal(pid)["payload"] | {"application_en_cours": "demandée"})
+                webflow_agent.apply_in_background(_agent_context, pid)
         nxt = db.list_proposals(status=PENDING, limit=1)
         return RedirectResponse(f"/p/{nxt[0]['id']}" if nxt else "/", status_code=303)
 
@@ -450,7 +455,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
             "pages": sorted((snap or {}).get("pages", {}).items()),
             "open_fixes": db.list_proposals(status=[PENDING, "approved"], kind="tech_fix", limit=50),
             "webflow_ok": settings.webflow_enabled, "api_codes": tech_api.API_CODES,
-            "msg": request.query_params.get("msg"),
+            "msg": request.query_params.get("msg"), "mcp_ok": _mcp().connected,
         })
 
     @app.post("/technique/corriger-api")
@@ -490,6 +495,61 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
 
         text = publisher.session_brief(db, settings.webflow_site_id) or "Aucune action Webflow en attente."
         return PlainTextResponse(text)
+
+    # ---- Connexion au MCP Webflow (modifie le contenu des pages) ----
+    app.state.mcp_http = None  # les tests y mettent un faux serveur Webflow
+
+    def _mcp():
+        from ..sources.webflow_mcp import WebflowMCP
+        return WebflowMCP(db, http=app.state.mcp_http)
+
+    @app.get("/webflow/mcp/connecter")
+    def mcp_connect(user: str = Depends(auth)):
+        from urllib.parse import quote
+
+        from ..sources.webflow_mcp import WebflowMCPError
+        try:
+            return RedirectResponse(_mcp().authorize_url(settings.public_url + "/webflow/mcp/retour"), status_code=303)
+        except (WebflowMCPError, Exception) as exc:
+            return RedirectResponse("/technique?msg=" + quote(f"Connexion Webflow impossible : {exc}"), status_code=303)
+
+    @app.get("/webflow/mcp/retour")
+    def mcp_callback(code: str = "", state: str = "", error: str = "", user: str = Depends(auth)):
+        from urllib.parse import quote
+
+        from ..sources.webflow_mcp import WebflowMCPError
+        if error or not code:
+            return RedirectResponse("/technique?msg=" + quote(f"Autorisation Webflow refusée ({error or 'pas de code'})."),
+                                    status_code=303)
+        try:
+            _mcp().finish_authorization(code, state)
+            mcp = _mcp()
+            n = len(mcp.list_tools())
+            msg = f"Webflow connecté : l'agent peut maintenant appliquer tes cartes validées ({n} outils disponibles)."
+        except (WebflowMCPError, Exception) as exc:
+            msg = f"Connexion Webflow impossible : {exc}"
+        return RedirectResponse("/technique?msg=" + quote(msg), status_code=303)
+
+    @app.post("/webflow/mcp/deconnecter")
+    def mcp_disconnect(user: str = Depends(auth)):
+        _mcp().disconnect()
+        return RedirectResponse("/technique?msg=Webflow+d%C3%A9connect%C3%A9.", status_code=303)
+
+    @app.post("/p/{pid}/appliquer-webflow")
+    def apply_with_agent(pid: int, user: str = Depends(auth)):
+        from ..agents import webflow_agent
+
+        p = db.get_proposal(pid)
+        if p and p["kind"] in webflow_agent.KINDS and p["status"] == "approved" and _mcp().connected:
+            db.update_payload(pid, p["payload"] | {"application_en_cours": "demandée"})
+            webflow_agent.apply_in_background(_agent_context, pid)
+        return RedirectResponse(f"/p/{pid}", status_code=303)
+
+    def _agent_context():
+        ctx = context_factory()
+        if ctx.webflow_mcp is None:
+            ctx.webflow_mcp = _mcp()
+        return ctx
 
     @app.post("/webflow/publier")
     def webflow_publish(user: str = Depends(auth)):

@@ -28,7 +28,15 @@ def build_context(settings: Settings, db: Database, llm: LLM | None = None, gsc:
         gsc=gsc,
         ai_engines=ai_engines if ai_engines is not None else (engines_from_env() if llm is None else []),
         **(_extra_sources(settings) if llm is None else {}),
+        webflow_mcp=_webflow_mcp(db) if llm is None else None,
     )
+
+
+def _webflow_mcp(db: Database):
+    from .sources.webflow_mcp import WebflowMCP
+
+    mcp = WebflowMCP(db)
+    return mcp if mcp.connected else None
 
 
 def _extra_sources(settings: Settings) -> dict:

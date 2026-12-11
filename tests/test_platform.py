@@ -1,4 +1,5 @@
 from datetime import date
+import json
 
 import httpx
 import pytest
@@ -1793,3 +1794,93 @@ def test_apply_legal_reviewer_fixes(env):
     assert legal_reviewer.disagreements(db)[-1]["raison"] == "Ce n'est pas comparatif, c'est un fait."
     legal_reviewer.review(factory(), "test", {"x": "y"})
     assert "Ce n'est pas comparatif" in llm.calls[-1][1]
+
+
+def _fake_webflow_mcp(log):
+    def handler(request: httpx.Request):
+        url, path = str(request.url), request.url.path
+        log.append((request.method, url, request.content))
+        if path == "/.well-known/oauth-protected-resource":
+            return httpx.Response(200, json={"authorization_servers": ["https://mcp.webflow.com"]})
+        if path == "/.well-known/oauth-authorization-server":
+            return httpx.Response(200, json={"authorization_endpoint": "https://webflow.com/oauth/authorize",
+                                             "token_endpoint": "https://mcp.webflow.com/token",
+                                             "registration_endpoint": "https://mcp.webflow.com/register"})
+        if path == "/register":
+            return httpx.Response(201, json={"client_id": "cli1"})
+        if path == "/token":
+            return httpx.Response(200, json={"access_token": "at1", "refresh_token": "rt1", "expires_in": 3600})
+        if path == "/mcp":
+            assert request.headers["authorization"] == "Bearer at1"
+            body = json.loads(request.content)
+            if body["method"] == "initialize":
+                return httpx.Response(200, json={"jsonrpc": "2.0", "id": body["id"], "result": {}},
+                                      headers={"mcp-session-id": "s1"})
+            if body["method"] == "notifications/initialized":
+                return httpx.Response(202)
+            if body["method"] == "tools/list":
+                tools = [{"name": n, "description": n, "inputSchema": {"type": "object", "properties": {
+                    "actions": {"type": "array"}, "agent_id": {"type": "string"}, "session_id": {"type": "string"},
+                    "context": {"type": "string"}}, "required": ["actions", "agent_id", "session_id", "context"]}}
+                         for n in ("data_pages_tool", "data_element_tool", "data_sites_tool")]
+                return httpx.Response(200, json={"jsonrpc": "2.0", "id": body["id"], "result": {"tools": tools}})
+            if body["method"] == "tools/call":
+                txt = "[session_id issued]\nsession_id: ses_ABCDEFGHIJKLMNOPQRSTUVWXYZa\nok"
+                sse = "event: message\ndata: " + json.dumps({"jsonrpc": "2.0", "id": body["id"], "result": {
+                    "content": [{"type": "text", "text": txt}]}}) + "\n\n"
+                return httpx.Response(200, text=sse, headers={"content-type": "text/event-stream"})
+        return httpx.Response(404)
+    return httpx.Client(transport=httpx.MockTransport(handler))
+
+
+def test_webflow_agent_via_mcp(env):
+    import json as _json
+    import time as _time
+    from urllib.parse import parse_qs, urlparse
+
+    from seo_platform.agents import webflow_agent
+
+    settings, db, llm, factory = env
+    log = []
+    run_once(factory())
+    client = TestClient(create_app(settings, db, context_factory=factory))
+    client.app.state.mcp_http = _fake_webflow_mcp(log)
+    assert "Connecter Webflow" in client.get("/technique", auth=("damien", "pw")).text
+    # Autorisation OAuth (une fois) : enregistrement, PKCE, retour, échange du code
+    r = client.get("/webflow/mcp/connecter", auth=("damien", "pw"), follow_redirects=False)
+    q = parse_qs(urlparse(r.headers["location"]).query)
+    assert r.headers["location"].startswith("https://webflow.com/oauth/authorize")
+    assert q["client_id"] == ["cli1"] and q["code_challenge_method"] == ["S256"]
+    assert q["redirect_uri"] == [settings.public_url + "/webflow/mcp/retour"]
+    r = client.get(f"/webflow/mcp/retour?code=abc&state=mauvais", auth=("damien", "pw"), follow_redirects=False)
+    assert "impossible" in r.headers["location"]
+    r = client.get("/webflow/mcp/connecter", auth=("damien", "pw"), follow_redirects=False)
+    state = parse_qs(urlparse(r.headers["location"]).query)["state"][0]
+    r = client.get(f"/webflow/mcp/retour?code=abc&state={state}", auth=("damien", "pw"), follow_redirects=False)
+    assert "connect" in r.headers["location"] and "outils" in r.headers["location"]
+    assert "Agent Webflow connecté" in client.get("/technique", auth=("damien", "pw")).text
+    assert "at1" not in _json.dumps(db.list_proposals(limit=500))  # jeton seulement dans le kv privé
+
+    # Une carte technique validée est appliquée par l'agent, dans les garde-fous, sans publier
+    from seo_platform.agents import technical_seo
+    snap = technical_seo.latest(db)
+    issue = {"code": "h1_multiple", "url": SITE + "contact", "gravite": "mineur", "detail": "2 H1"}
+    pid = technical_seo.fix_cards(factory(), [issue])[0]
+    client.post(f"/p/{pid}/decision", data={"verdict": "approve"}, auth=("damien", "pw"))
+    for _ in range(50):
+        if db.get_proposal(pid)["status"] == "applied":
+            break
+        _time.sleep(0.05)
+    p = db.get_proposal(pid)
+    assert p["status"] == "applied" and p["payload"]["application_webflow"]["fait"]
+    assert p["payload"]["application_webflow"]["modifications"] == [{"outil": "data_element_tool",
+                                                                       "actions": ["set_heading_level"]}]
+    calls = [_json.loads(c) for m, u, c in log if u.endswith("/mcp") and b"tools/call" in c]
+    assert not any("remove_element" in _json.dumps(c) for c in calls)  # refusé avant d'atteindre Webflow
+    assert calls[-1]["params"]["arguments"]["session_id"] == "ses_ABCDEFGHIJKLMNOPQRSTUVWXYZa"
+    assert "agent_id" not in _json.dumps([t for t in webflow_agent._tools_for_claude(client.app.state and
+                                          __import__("seo_platform.sources.webflow_mcp", fromlist=["x"]).WebflowMCP(
+                                              db, http=client.app.state.mcp_http))])
+    assert any(i["id"] == pid for i in publisher.pending_publish(db))
+    page = client.get(f"/p/{pid}", auth=("damien", "pw")).text
+    assert "Agent Webflow" in page and "H2" in page

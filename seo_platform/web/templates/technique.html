@@ -6,6 +6,15 @@
 avec la veille. Les problèmes critiques et les régressions t'arrivent seuls en corrections à valider ; les autres
 passent par le SEO Director.</p>
 {% if msg %}<div class="card note-warn" style="margin:12px 0">{{ msg }}</div>{% endif %}
+<div class="card" style="margin:12px 0">
+  {% if mcp_ok %}
+  <strong>Agent Webflow connecté.</strong> Les cartes que l'API ne sait pas faire (H1, textes, liens, boutons, textes alternatifs posés sur un élément) sont appliquées par l'agent dès que tu les valides, sans publier : la carte te montre l'avant / après, puis tu publies d'un clic.
+  <form method="post" action="/webflow/mcp/deconnecter" style="margin-top:10px"><button class="btn ghost">Déconnecter</button></form>
+  {% else %}
+  <strong>Agent Webflow : pour le reste des corrections.</strong> H1, textes, liens dans le texte, boutons : l'API Webflow ne sait pas les modifier, mais le serveur MCP officiel de Webflow si. Autorise une fois la plateforme et l'agent appliquera ces cartes après ta validation (jamais de publication sans toi).
+  <form method="get" action="/webflow/mcp/connecter" style="margin-top:10px"><button class="btn ok">Connecter Webflow</button></form>
+  {% endif %}
+</div>
 <div class="card callout" style="margin:12px 0">
   {% if webflow_ok %}
   <strong>Corrections par l'API Webflow.</strong> Titles, metas, Open Graph et textes alternatifs : je les rédige et je les écris moi-même dans Webflow après ta validation. Une carte groupée arrive chaque matin, ou tout de suite avec ce bouton (les cartes « à la main » correspondantes sont remplacées).
