@@ -183,7 +183,7 @@ def _track(model: str, message, usage: str) -> None:
 
 def _usage_label(raw: str) -> str:
     return {"agent:terminer_journee": "SEO Director (enquête)", "agent:rendre_analyse": "SEO Analyst",
-            "DirectorDaily": "SEO Director (rapport)", "ComplianceReport": "Legal Reviewer",
+            "DirectorDaily": "SEO Director (rapport)", "ComplianceReport": "Legal Reviewer", "LegalFixes": "Legal Reviewer",
             "MetaProposal": "Technical SEO", "TechAudit": "Technical SEO", "SchemaProposal": "Technical SEO", "LinkPlan": "Technical SEO",
             "agent:proposer_balises": "Technical SEO", "ContentPlan": "Content Strategist",
             "ArticleDraft": "Content Writer", "Corrections": "Content Writer", "DiagramSet": "Content Writer", "GoogleReview": "Relecteur Google", "GoogleRecheck": "Contre-vérification Google", "VisualReview": "Relecture de la page publiée", "CompetitorReport": "Veille concurrents", "AltTexts": "Technical SEO", "AuthorityPlan": "Autorité",

@@ -1743,3 +1743,22 @@ def test_tech_via_api_button(env):
     assert r.headers["location"] == f"/p/{bundle['id']}"
     assert db.get_proposal(ids[0])["status"] == "superseded"
     assert any(it["type"] == "alt" for it in bundle["payload"]["items"])
+
+
+def test_apply_legal_reviewer_fixes(env):
+    settings, db, llm, factory = env
+    run_once(factory())
+    meta = db.list_proposals(status="pending", kind="meta_update")[0]
+    client = TestClient(create_app(settings, db, context_factory=factory))
+    assert "Appliquer les corrections du Legal Reviewer" in client.get(f"/p/{meta['id']}", auth=("damien", "pw")).text
+    r = client.post(f"/p/{meta['id']}/deontologie", auth=("damien", "pw"), follow_redirects=False)
+    assert r.status_code == 303 and "deonto=" in r.headers["location"]
+    after = db.get_proposal(meta["id"])
+    fixed = after["payload"]["corrections_deontologie"]
+    assert len(fixed) == 1 and "(corrigé)" in fixed[0]["apres"]
+    import json as _json
+    body = _json.dumps({k: v for k, v in after["payload"].items() if k != "corrections_deontologie"}, ensure_ascii=False)
+    assert "(corrigé)" in body and after["payload"]["url"] == meta["payload"]["url"]
+    page = client.get(r.headers["location"], auth=("damien", "pw")).text
+    assert "1 correction(s) appliquée(s)" in page and "1 non appliquée(s)" in page
+    assert ("ComplianceReport" in [c[0] for c in llm.calls[-1:]])  # nouvelle relecture

@@ -218,6 +218,12 @@ class FakeLLM:
                     _usage_label(schema.__name__))
         if schema.__name__ == "DirectorDaily":
             return _director_daily(schema, prompt)
+        if schema.__name__ == "LegalFixes":
+            import json as _j
+            texts = _j.loads(prompt.split("Textes du contenu :\n", 1)[1])
+            first = next(t for t in texts if len(t) > 20)
+            return schema(corrections=[{"avant": first, "apres": first + " (corrigé)"},
+                                       {"avant": "passage absent du contenu", "apres": "x"}])
         if schema.__name__ == "TagFixes":
             import json as _j
             import re as _re

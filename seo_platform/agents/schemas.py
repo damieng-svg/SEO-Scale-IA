@@ -377,6 +377,15 @@ class ComplianceIssue(BaseModel):
     gravite: Literal["bloquant", "a_corriger", "suggestion"]
 
 
+class Replacement(BaseModel):
+    avant: str = Field(description="Passage exact à remplacer, copié mot pour mot du contenu")
+    apres: str = Field(description="Version corrigée de ce passage, prête à publier")
+
+
+class LegalFixes(BaseModel):
+    corrections: list[Replacement]
+
+
 class ComplianceReport(BaseModel):
     verdict: Literal["conforme", "a_corriger", "bloquant"]
     synthese: str

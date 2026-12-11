@@ -185,6 +185,12 @@ STATUS_LABELS = {
 }
 
 
+def legal_reviewer_can_fix(p: dict) -> bool:
+    from ..agents import legal_reviewer
+
+    return legal_reviewer.can_fix(p)
+
+
 def create_app(settings: Settings | None = None, db: Database | None = None, context_factory=None) -> FastAPI:
     settings = settings or load_settings()
     db = db or Database(settings.database_path)
@@ -296,7 +302,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
         parent = db.get_proposal(p["parent_id"]) if p["parent_id"] else None
         return TEMPLATES.TemplateResponse(request, "proposal.html", {
             "p": p, "parent": parent, "grille": {i: q for i, _, q in google_rules.GRILLE},
-            "webflow_ok": settings.webflow_enabled, "api_codes": tech_api.API_CODES})
+            "webflow_ok": settings.webflow_enabled, "api_codes": tech_api.API_CODES,
+            "can_fix_legal": legal_reviewer_can_fix(p), "deonto": request.query_params.get("deonto")})
 
     @app.post("/p/{pid}/relecteur")
     def reviewer_disagree(pid: int, regle_id: str = Form(...), commentaire: str = Form(...),
@@ -452,6 +459,18 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
 
         pid, msg = tech_api.convert_now(context_factory())
         return RedirectResponse(f"/p/{pid}" if pid else "/technique?msg=" + quote(msg), status_code=303)
+
+    @app.post("/p/{pid}/deontologie")
+    def legal_fix(pid: int, user: str = Depends(auth)):
+        from urllib.parse import quote
+
+        from ..agents import legal_reviewer
+
+        p = db.get_proposal(pid)
+        if not p or not legal_reviewer.can_fix(p):
+            raise HTTPException(400, "Rien à corriger sur cette carte.")
+        msg = legal_reviewer.apply_fixes(context_factory(), p)
+        return RedirectResponse(f"/p/{pid}?deonto=" + quote(msg) + "#deontologie", status_code=303)
 
     @app.post("/p/{pid}/retry")
     def retry(pid: int, user: str = Depends(auth)):

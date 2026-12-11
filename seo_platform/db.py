@@ -186,6 +186,11 @@ class Database:
         ).fetchone()
         return row is not None
 
+    def update_compliance(self, pid: int, compliance: dict | None) -> None:
+        with self.tx() as c:
+            c.execute("UPDATE proposals SET compliance_json = ? WHERE id = ?",
+                      (json.dumps(compliance, ensure_ascii=False) if compliance else None, pid))
+
     def update_payload(self, pid: int, payload: dict) -> None:
         with self.tx() as c:
             c.execute("UPDATE proposals SET payload_json = ? WHERE id = ?",

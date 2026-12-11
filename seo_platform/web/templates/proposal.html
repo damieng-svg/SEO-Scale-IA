@@ -403,9 +403,11 @@
 {% endif %}
 
 {% if p.compliance %}
-<h2>Contrôle du Legal Reviewer <span class="badge {{ p.compliance.verdict }}">{{ p.compliance.verdict.replace('_', ' ') }}</span></h2>
+<h2 id="deontologie">Contrôle du Legal Reviewer <span class="badge {{ p.compliance.verdict }}">{{ p.compliance.verdict.replace('_', ' ') }}</span></h2>
 <div class="card">
+  {% if deonto %}<p class="callout" style="margin-top:0;padding:10px 14px;border-radius:10px"><strong>Corrections :</strong> {{ deonto }}</p>{% endif %}
   <p style="margin-top:0">{{ p.compliance.synthese }}</p>
+  {% if d.corrections_deontologie %}<details><summary class="muted">{{ d.corrections_deontologie|length }} passage(s) déjà corrigé(s)</summary><ul class="tight">{% for c in d.corrections_deontologie %}<li><s class="muted">{{ c.avant }}</s> → {{ c.apres }}</li>{% endfor %}</ul></details>{% endif %}
   {% if p.compliance.problemes %}
   <table>
     <tr><th>Extrait</th><th>Règle</th><th>Correction proposée</th></tr>
@@ -413,6 +415,10 @@
     <tr><td><span class="badge {{ 'bloquant' if i.gravite == 'bloquant' else 'a_corriger' if i.gravite == 'a_corriger' else '' }}">{{ i.gravite.replace('_', ' ') }}</span><br>« {{ i.extrait }} »</td><td>{{ i.regle }}<br><span class="muted">{{ i.explication }}</span></td><td>{{ i.correction_proposee }}</td></tr>
     {% endfor %}
   </table>
+  {% endif %}
+  {% if can_fix_legal %}
+  <form method="post" action="/p/{{ p.id }}/deontologie" style="margin-top:12px"><button class="btn ok">Appliquer les corrections du Legal Reviewer</button></form>
+  <p class="muted" style="margin:6px 0 0;font-size:13px">Les passages signalés sont remplacés tels quels (le reste ne bouge pas), puis le Legal Reviewer relit à nouveau. Tu valides ensuite comme d'habitude.</p>
   {% endif %}
 </div>
 {% endif %}
