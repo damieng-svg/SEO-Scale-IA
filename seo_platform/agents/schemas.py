@@ -68,6 +68,17 @@ class MetaChoices(BaseModel):
     justification: str
 
 
+class TagFix(BaseModel):
+    url: str = Field(description="Adresse de la page, recopiée telle quelle")
+    title: str = Field(description="Nouvelle balise title, 60 caractères maximum, unique sur le site")
+    meta_description: str = Field(description="Nouvelle meta description, 155 caractères maximum, unique sur le site")
+    pourquoi: str = Field(description="Une phrase pour Damien : ce qui change et pourquoi")
+
+
+class TagFixes(BaseModel):
+    pages: list[TagFix]
+
+
 class AltText(BaseModel):
     src: str = Field(description="Adresse de l'image, recopiée telle quelle")
     alt: str = Field(description="Texte alternatif en français, une phrase de 5 à 15 mots qui décrit l'image utile "

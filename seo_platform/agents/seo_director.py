@@ -7,6 +7,7 @@ from datetime import date, timedelta
 
 from pydantic import BaseModel, Field
 
+from . import tech_api
 from .. import ai_visibility, content_inventory, extras, google_rules, google_watch, impact, leads, tech_crawl
 from ..db import REVISION, now_iso
 from ..analysis import normalize
@@ -312,7 +313,8 @@ def run_day(ctx: Context) -> dict:
 
     # 1. Corrections demandées par Damien
     revisers = {"meta_update": technical_seo.revise_meta, "content_brief": content_strategist.revise_brief,
-                "article_draft": content_writer.revise_article, "tech_fix": technical_seo.revise_alts}
+                "article_draft": content_writer.revise_article, "tech_fix": technical_seo.revise_alts,
+                "tech_bundle": tech_api.revise}
     for old in reversed(ctx.db.list_proposals(status=REVISION)):
         reviser = revisers.get(old["kind"])
         if reviser and step(f"correction #{old['id']}", reviser, ctx, old):

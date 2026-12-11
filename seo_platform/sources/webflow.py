@@ -57,8 +57,12 @@ class Webflow:
                 return p["id"]
         return None
 
-    def update_page_seo(self, page_id: str, title: str, description: str) -> dict:
-        return self._req("PUT", f"/pages/{page_id}", json={"seo": {"title": title, "description": description}})
+    def update_page_seo(self, page_id: str, title: str, description: str, open_graph: bool = False) -> dict:
+        body: dict = {"seo": {"title": title, "description": description}}
+        if open_graph:  # titre et description de partage (LinkedIn) = ceux de Google
+            body["openGraph"] = {"title": title, "description": description, "titleCopied": True,
+                                 "descriptionCopied": True}
+        return self._req("PUT", f"/pages/{page_id}", json=body)
 
     def find_cms_item(self, collection_id: str, slug: str) -> dict | None:
         offset = 0

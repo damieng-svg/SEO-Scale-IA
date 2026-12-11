@@ -301,6 +301,36 @@
   {% if p.status == "approved" %}<form method="post" action="/p/{{ p.id }}/fait"><button class="btn ok">C'est fait</button></form>{% endif %}
 </div>
 
+{% elif p.kind == "tech_bundle" %}
+<div class="card">
+  <p class="muted" style="margin-top:0">Tout ce qui suit, l'API Webflow sait le faire seule. Décoche une ligne pour l'écarter. Si tu valides, j'écris le reste dans Webflow, puis tu publies d'un clic depuis le tableau de bord. Le contrôle technique de demain vérifie chaque page.</p>
+  {% if p.status == "pending" %}<input type="hidden" name="groupe" value="1" form="decision-form">{% endif %}
+  {% set tags = d['items']|selectattr('type', 'equalto', 'balises')|list %}
+  {% if tags %}<h3 style="margin-bottom:6px">Balises ({{ tags|length }} page{{ 's' if tags|length > 1 }})</h3>{% endif %}
+  {% for it in d['items'] %}{% set i = loop.index0 %}{% if it.type == 'balises' %}
+  <div style="border-top:1px solid var(--line);padding:10px 0;display:flex;gap:12px">
+    <input type="checkbox" name="garder" value="{{ i }}" form="decision-form" {{ 'checked' if i not in (d.exclus or []) }} {{ 'disabled' if p.status != 'pending' }} style="margin-top:4px">
+    <div style="min-width:0">
+      <div><a href="{{ it.url }}" target="_blank" rel="noopener"><strong>{{ it.path }}</strong></a> <span class="muted">· {{ it.problemes|join(' · ') }}</span></div>
+      <div class="muted" style="font-size:13px;margin-top:4px">Avant : {{ it.avant.title or '(pas de title)' }} — {{ it.avant.meta or '(pas de meta)' }}</div>
+      <div style="margin-top:4px"><strong>{{ it.title }}</strong> <span class="muted">({{ it.title|length }})</span></div>
+      <div>{{ it.meta_description }} <span class="muted">({{ it.meta_description|length }})</span></div>
+      <div class="muted" style="font-size:13px;margin-top:4px">{{ it.pourquoi }}{% if it.og %} Le partage LinkedIn reprend ce title et cette meta.{% endif %}</div>
+    </div>
+  </div>
+  {% endif %}{% endfor %}
+  {% set alts = d['items']|selectattr('type', 'equalto', 'alt')|list %}
+  {% if alts %}<h3 style="margin-bottom:6px">Textes alternatifs ({{ alts|length }} image{{ 's' if alts|length > 1 }})</h3>{% endif %}
+  {% for it in d['items'] %}{% set i = loop.index0 %}{% if it.type == 'alt' %}
+  <div style="border-top:1px solid var(--line);padding:10px 0;display:flex;gap:12px;align-items:center">
+    <input type="checkbox" name="garder" value="{{ i }}" form="decision-form" {{ 'checked' if i not in (d.exclus or []) and not it.decorative }} {{ 'disabled' if p.status != 'pending' or it.decorative }}>
+    <img src="{{ it.src }}" alt="" style="width:88px;max-height:60px;object-fit:cover;border-radius:6px">
+    <div style="min-width:0">{% if it.decorative %}<span class="muted">Image décorative : rien à écrire, coche « Decorative » dans le Designer (séance Designer).</span>{% else %}{{ it.alt }}{% endif %}<div class="muted" style="font-size:12px">{{ it.page }}</div></div>
+  </div>
+  {% endif %}{% endfor %}
+  {% if p.apply_result %}<p><strong>Résultat :</strong> {{ p.apply_result }}</p>{% endif %}
+</div>
+
 {% elif p.kind == "schema_markup" %}
 <div class="card">
   <p><strong>Page :</strong> <a href="{{ d.url }}" target="_blank" rel="noopener">{{ d.url }}</a> · types : {% for t in d.types %}<span class="badge">{{ t }}</span> {% endfor %}</p>
@@ -387,7 +417,7 @@
 {% if p.status == "pending" %}
 <a href="#decision" class="btn" style="position:fixed;right:28px;bottom:24px;box-shadow:0 6px 20px rgba(30,32,33,.18);z-index:5">Ma décision ↓</a>
 <h2 id="decision">Ta décision</h2>
-<form class="card" method="post" action="/p/{{ p.id }}/decision">
+<form class="card" method="post" action="/p/{{ p.id }}/decision" id="decision-form">
   {% if p.kind == "content_brief" and d.questions_pour_damien %}
   <strong>Questions pour toi</strong> <span class="muted">(facultatif : réponds en deux lignes, le rédacteur s'en sert tel quel)</span>
   {% for q in d.questions_pour_damien %}<p style="margin:10px 0 4px">{{ q }}</p><textarea name="reponses" style="min-height:56px"></textarea>{% endfor %}

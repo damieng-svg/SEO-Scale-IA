@@ -175,6 +175,10 @@ def daily_check(ctx: Context) -> list[str]:
     cards = fix_cards(ctx, urgent)
     if cards:
         done.append(f"{len(cards)} correction(s) urgente(s) proposée(s)")
+    from . import tech_api
+
+    if tech_api.propose(ctx, snap):
+        done.append("Corrections techniques automatiques proposées (balises, textes alternatifs)")
     sent = _submit_to_bing(ctx, snap)
     if sent:
         done.append(f"{sent} page(s) soumise(s) à Bing")
@@ -231,7 +235,11 @@ def alt_suggestions(ctx: Context, pages: list[dict], max_images: int = 12, feedb
 
 def fix_cards(ctx: Context, issues: list[dict], mission: dict | None = None) -> list[int]:
     """Une carte par type de problème (toutes les pages concernées), avec la marche à suivre dans Webflow."""
+    from . import tech_api
+
     created = []
+    snap = latest(ctx.db) if ctx.settings.webflow_enabled else None
+    issues = [i for i in issues if not tech_api.handled_by_api(ctx, i, snap)]
     for g in tech_crawl.grouped([i for i in issues if i["code"] not in NO_FIX_CARD]):
         key = f"tech:{g['code']}"
         existing = _open_card(ctx, key)

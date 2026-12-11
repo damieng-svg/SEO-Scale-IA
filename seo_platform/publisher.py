@@ -51,7 +51,7 @@ def apply(db: Database, settings: Settings, proposal: dict, webflow: Webflow | N
     if kind in ("tech_fix", "schema_markup", "internal_links") and not auto:
         return ("Ajouté à « Tes actions en cours » : fais-le dans Webflow, publie le site, puis clique « C'est fait ». "
                 "Le contrôle technique du lendemain vérifie que c'est bien corrigé.")
-    if kind not in ("meta_update", "article_draft", "schema_markup", "tech_fix"):
+    if kind not in ("meta_update", "article_draft", "schema_markup", "tech_fix", "tech_bundle"):
         return "Aucune action automatique pour ce type."
 
     if kind == "article_draft" and not settings.webflow_blog_collection_id:
@@ -67,8 +67,14 @@ def apply(db: Database, settings: Settings, proposal: dict, webflow: Webflow | N
         return msg
 
     try:
-        msg = {"meta_update": _apply_meta, "schema_markup": _apply_schema, "tech_fix": _apply_alts}.get(
+        msg = {"meta_update": _apply_meta, "schema_markup": _apply_schema, "tech_fix": _apply_alts,
+               "tech_bundle": _apply_bundle}.get(
             kind, _apply_article)(settings, webflow, proposal)
+        if kind == "tech_bundle":
+            from .agents import tech_api
+
+            d = proposal["payload"]
+            tech_api.record_attempts(db, [it for i, it in enumerate(d["items"]) if i not in set(d.get("exclus", []))])
         if kind != "article_draft":
             _queue_publish(db, proposal, msg)
             msg += " En attente de publication : bouton « Publier dans Webflow » sur le tableau de bord."
@@ -155,6 +161,28 @@ def _apply_alts(settings: Settings, wf: Webflow, p: dict) -> str:
     return msg
 
 
+def _apply_bundle(settings: Settings, wf: Webflow, p: dict) -> str:
+    items = [it for i, it in enumerate(p["payload"]["items"]) if i not in set(p["payload"].get("exclus", []))]
+    tags = [it for it in items if it["type"] == "balises"]
+    alts = [it for it in items if it["type"] == "alt"]
+    done_tags, missing = 0, []
+    pages = wf.list_pages() if tags else []
+    for it in tags:
+        page_id = next((pg["id"] for pg in pages if ((pg.get("publishedPath") or "/" + (pg.get("slug") or ""))
+                                                     .rstrip("/") or "/") == (it["path"].rstrip("/") or "/")), None)
+        if not page_id:
+            missing.append(it["path"])
+            continue
+        wf.update_page_seo(page_id, it["title"], it["meta_description"], open_graph=it.get("og", False))
+        done_tags += 1
+    msg = f"Balises corrigées sur {done_tags} page(s)." if tags else ""
+    if missing:
+        msg += " Page(s) introuvable(s) dans Webflow : " + ", ".join(missing) + "."
+    if alts:
+        msg += " " + _apply_alts(settings, wf, {"payload": {"alts": alts}})
+    return msg.strip()
+
+
 # ---- Publication ---------------------------------------------------------------------------
 
 PUBLISH_KEY = "webflow_a_publier"
@@ -166,7 +194,9 @@ def pending_publish(db: Database) -> list[dict]:
 
 def _queue_publish(db: Database, p: dict, msg: str) -> None:
     d = p["payload"]
-    pages = ([d.get("url")] if d.get("url") else [pg["url"] for pg in d.get("pages", [])])
+    pages = ([d.get("url")] if d.get("url") else [pg["url"] for pg in d.get("pages", [])]
+             or list(dict.fromkeys(it.get("url") or it.get("page") for i, it in enumerate(d.get("items", []))
+                                   if i not in set(d.get("exclus", [])))))
     items = [i for i in pending_publish(db) if i["id"] != p["id"]]
     items.append({"id": p["id"], "titre": p["title"], "pages": [u for u in pages if u], "le": now_iso()[:16]})
     db.set_kv(PUBLISH_KEY, json.dumps(items, ensure_ascii=False))

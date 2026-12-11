@@ -335,6 +335,7 @@ def crawl(site, site_url: str, max_pages: int = MAX_PAGES) -> Crawl:
             info.update(title=p.title, meta=p.meta, h1=p.h1, canonical=p.canonical, noindex=noindex, lang=p.lang,
                         jsonld=types, jsonld_invalide=invalid, mots=p.words, images=p.imgs,
                         images_sans_alt=p.imgs_no_alt, og=p.og_title and p.og_image,
+                        og_titre=bool(p.og_title), og_image=bool(p.og_image),
                         cta=sorted({c["type"] for c in p.ctas}),
                         cta_contenu=sorted({c["type"] for c in p.ctas if c["zone"] == "contenu"}),
                         images_src=list(dict.fromkeys(urljoin(url, i) for i in p.images))[:40],

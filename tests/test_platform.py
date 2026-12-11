@@ -1641,8 +1641,10 @@ def test_webflow_auto_apply_schema_alts_and_publish(env):
         path = request.url.path
         if path == "/v2/sites/site/pages":
             return httpx.Response(200, json={"pages": [{"id": "home", "slug": "", "publishedPath": "/"},
-                                                       {"id": "pc", "slug": "contact", "publishedPath": "/contact"}],
-                                             "pagination": {"total": 2}})
+                                                       {"id": "pc", "slug": "contact", "publishedPath": "/contact"},
+                                                       {"id": "pb", "slug": "referencement-avocat",
+                                                        "publishedPath": "/blog/referencement-avocat"}],
+                                             "pagination": {"total": 3}})
         if path == "/v2/sites/site/assets":
             return httpx.Response(200, json={"assets": [{"id": "as1", "hostedUrl":
                                   "https://cdn.prod.website-files.com/site/abc_b.webp"}], "pagination": {"total": 1}})
@@ -1653,21 +1655,36 @@ def test_webflow_auto_apply_schema_alts_and_publish(env):
     wf = Webflow("t", "site", http=httpx.Client(base_url="https://api.webflow.com/v2",
                                                  transport=httpx.MockTransport(handler)))
     run_once(factory())
-    # Textes alternatifs proposés (l'IA voit les images) puis écrits dans la médiathèque après validation
-    snap = technical_seo.latest(db)
-    technical_seo.fix_cards(factory(), [i for i in snap["issues"] if i["code"] == "alt_manquant"])
-    alt = next(p for p in db.list_proposals(status="pending", kind="tech_fix") if p["payload"]["code"] == "alt_manquant")
-    db.decide(alt["id"], "revise", "Ne mets pas mon nom dans l'alt")
-    new = technical_seo.revise_alts(factory(), db.get_proposal(alt["id"]))
-    assert "Ne mets pas mon nom" in llm.calls[-1][1] and db.get_proposal(alt["id"])["status"] == "superseded"
-    alt = db.get_proposal(new)
-    assert alt["payload"]["alts"][0]["alt"].startswith("Damien Gendron")
-    alt["payload"]["alts"][0]["src"] = "https://cdn.prod.website-files.com/site/abc_b-p-500.webp"  # variante responsive : même image
-    db.update_payload(alt["id"], alt["payload"])
-    msg = publisher.apply(db, settings, db.decide(alt["id"], "approve"), webflow=wf)
-    assert "1 texte(s) alternatif(s)" in msg and "En attente de publication" in msg
+    # Carte groupée du jour : balises + textes alternatifs, rien en carte « à la main » pour ces problèmes
+    from seo_platform.agents import tech_api
+    bundle = db.list_proposals(status="pending", kind="tech_bundle")[0]
+    items = bundle["payload"]["items"]
+    tags = [it for it in items if it["type"] == "balises"]
+    alts = [it for it in items if it["type"] == "alt"]
+    assert tags and alts and all(len(t["title"]) <= 60 for t in tags)
+    assert not any(p["payload"].get("code") in tech_api.API_CODES for p in db.list_proposals(kind="tech_fix"))
+    # Correction demandée : nouvelle carte, retour de Damien transmis
+    db.decide(bundle["id"], "revise", "Garde la marque SEO Scale à la fin")
+    bundle = db.get_proposal(tech_api.revise(factory(), db.get_proposal(bundle["id"])))
+    assert "Garde la marque" in [c for c in llm.calls if c[0] == "TagFixes"][-1][1]
+    items = bundle["payload"]["items"]
+    ai = next(i for i, it in enumerate(items) if it["type"] == "alt")
+    items[ai]["src"] = "https://cdn.prod.website-files.com/site/abc_b-p-500.webp"  # variante responsive
+    db.update_payload(bundle["id"], bundle["payload"] | {"items": items})
+    client = TestClient(create_app(settings, db, context_factory=factory))
+    html = client.get(f"/p/{bundle['id']}", auth=("damien", "pw")).text
+    assert 'form="decision-form"' in html and "Balises" in html
+    # Damien décoche l'image puis la recoche : ici on garde tout sauf une éventuelle 2e image
+    extra_alts = [i for i, it in enumerate(items) if it["type"] == "alt" and i != ai]
+    db.update_payload(bundle["id"], bundle["payload"] | {"items": items, "exclus": extra_alts})
+    msg = publisher.apply(db, settings, db.decide(bundle["id"], "approve"), webflow=wf)
+    puts = [c for c in calls if c[0] == "PUT" and "/v2/pages/" in c[1]]
+    assert ("PUT", "https://api.webflow.com/v2/pages/pb") in [(m, u) for m, u, _ in puts]
+    assert b"openGraph" in puts[0][2] and "Balises corrigées sur 1 page(s)" in msg
     assert ("PATCH", "https://api.webflow.com/v2/assets/as1") in [(m, u) for m, u, _ in calls]
-    assert db.get_proposal(alt["id"])["status"] == "applied"
+    assert "En attente de publication" in msg
+    att = tech_api._attempts(factory())
+    assert att[f"title_trop_long|{tags[0]['url']}"] == 1  # deux essais sans effet : repasse à la main
 
     # JSON-LD écrit dans le champ de balisage de la page (API bêta)
     pid = technical_seo.propose_schema(factory(), SITE + "contact")
@@ -1687,3 +1704,10 @@ def test_webflow_auto_apply_schema_alts_and_publish(env):
     pub = [c for c in calls if c[1].endswith("/sites/site/publish")][-1]
     assert b"dom1" in pub[2] and b"pageId" not in pub[2] and "Site publié" in msg
     assert publisher.pending_publish(db) == [] and "Publié le" in db.get_proposal(pid)["apply_result"]
+    # Après deux corrections par l'API sans effet, le problème repasse en carte « à faire à la main »
+    issue = {"code": "title_trop_long", "url": tags[0]["url"], "gravite": "mineur"}
+    assert tech_api.handled_by_api(factory(), issue)
+    db.set_kv(tech_api.ATTEMPTS_KEY, '{"title_trop_long|%s": 2}' % tags[0]["url"])
+    assert not tech_api.handled_by_api(factory(), issue)
+    settings.webflow_token = ""
+    assert not tech_api.handled_by_api(factory(), issue)  # sans Webflow : comme avant

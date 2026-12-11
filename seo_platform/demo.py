@@ -218,6 +218,15 @@ class FakeLLM:
                     _usage_label(schema.__name__))
         if schema.__name__ == "DirectorDaily":
             return _director_daily(schema, prompt)
+        if schema.__name__ == "TagFixes":
+            import json as _j
+            import re as _re
+            urls = [_j.loads(line)["url"] for line in prompt.splitlines() if line.startswith('{"url"')]
+            return schema(pages=[{"url": u, "title": f"Référencement avocat : page {i + 1} | SEO Scale"[:60],
+                                  "meta_description": f"Agence SEO réservée aux avocats : méthode, résultats et "
+                                                      f"exclusivité par matière (page {i + 1}).",
+                                  "pourquoi": "Title raccourci pour ne plus être coupé dans Google."}
+                                 for i, u in enumerate(urls)])
         return CANNED[schema]()
 
     def run_agent(self, *, system, prompt, tools, handlers, finish_tool, max_turns=25, effort="high",

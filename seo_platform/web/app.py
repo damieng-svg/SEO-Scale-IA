@@ -171,6 +171,7 @@ KIND_LABELS = {
     "authority_outreach": "Autorité",
     "conversion_test": "Test conversion",
     "google_rules": "Règles Google",
+    "tech_bundle": "Corrections auto",
 }
 STATUS_LABELS = {
     "pending": "À valider",
@@ -306,13 +307,17 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
 
     @app.post("/p/{pid}/decision")
     def decide(pid: int, verdict: str = Form(...), comment: str = Form(""), reponses: list[str] = Form([]),
-               user: str = Depends(auth)):
+               garder: list[int] = Form([]), groupe: int = Form(0), user: str = Depends(auth)):
         if verdict not in ("approve", "revise", "reject"):
             raise HTTPException(400)
         if verdict == "revise" and not comment.strip():
             raise HTTPException(400, "Indique ce qu'il faut corriger.")
         if verdict != "reject" and reponses:
             content_strategist.save_answers(db, pid, reponses)
+        if groupe:  # carte groupée : les lignes décochées ne sont pas appliquées
+            cur = db.get_proposal(pid)
+            n = len(cur["payload"].get("items", []))
+            db.update_payload(pid, cur["payload"] | {"exclus": [i for i in range(n) if i not in set(garder)]})
         p = db.decide(pid, verdict, comment.strip())
         if verdict == "approve":
             publisher.apply(db, settings, p)
