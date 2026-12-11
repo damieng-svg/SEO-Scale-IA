@@ -68,6 +68,17 @@ class MetaChoices(BaseModel):
     justification: str
 
 
+class AltText(BaseModel):
+    src: str = Field(description="Adresse de l'image, recopiée telle quelle")
+    alt: str = Field(description="Texte alternatif en français, une phrase de 5 à 15 mots qui décrit l'image utile "
+                                 "à la page ; vide si l'image est purement décorative")
+    decorative: bool = Field(description="True si l'image n'apporte rien au contenu (fond, motif, séparateur)")
+
+
+class AltTexts(BaseModel):
+    images: list[AltText]
+
+
 class SchemaProposal(BaseModel):
     types: list[str] = Field(description="Types schema.org utilisés, ex. ProfessionalService, WebSite, BlogPosting")
     jsonld: str = Field(description="Le JSON-LD complet (objet JSON, éventuellement avec @graph), sans balise <script>")

@@ -168,6 +168,7 @@ class _Parser(HTMLParser):
         self.title, self.meta, self.robots, self.canonical, self.lang = "", None, "", "", ""
         self.og_title = self.og_image = False
         self.h1, self.links, self.imgs_no_alt, self.imgs = 0, [], 0, 0
+        self.no_alt_src: list[str] = []
         self.anchors: list[dict] = []      # {"href", "ancre", "zone"}
         self.ctas: list[dict] = []         # {"type", "zone"}
         self.images: list[str] = []
@@ -224,6 +225,8 @@ class _Parser(HTMLParser):
             if "alt" not in a or (not a["alt"].strip() and a.get("role") != "presentation"
                                   and a.get("aria-hidden") != "true"):
                 self.imgs_no_alt += 1
+                if a.get("src") and not a["src"].startswith("data:"):
+                    self.no_alt_src.append(a["src"])
             if self._a is not None and a.get("alt"):
                 self._a["_txt"].append(a["alt"])
         elif tag == "script":
@@ -334,7 +337,8 @@ def crawl(site, site_url: str, max_pages: int = MAX_PAGES) -> Crawl:
                         images_sans_alt=p.imgs_no_alt, og=p.og_title and p.og_image,
                         cta=sorted({c["type"] for c in p.ctas}),
                         cta_contenu=sorted({c["type"] for c in p.ctas if c["zone"] == "contenu"}),
-                        images_src=list(dict.fromkeys(urljoin(url, i) for i in p.images))[:40])
+                        images_src=list(dict.fromkeys(urljoin(url, i) for i in p.images))[:40],
+                        images_sans_alt_src=list(dict.fromkeys(urljoin(url, i) for i in p.no_alt_src))[:20])
             ancres = []
             for anc in p.anchors:
                 t = urljoin(url, anc["href"])
@@ -451,7 +455,8 @@ def _issues(pages: dict[str, dict], home: str) -> list[dict]:
         elif p["h1"] > 1:
             out.append(_issue("h1_multiple", url, f"{p['h1']} H1"))
         if p["images_sans_alt"]:
-            out.append(_issue("alt_manquant", url, f"{p['images_sans_alt']} image(s) sur {p['images']}"))
+            out.append(_issue("alt_manquant", url, f"{p['images_sans_alt']} image(s) sur {p['images']}")
+                       | {"srcs": p.get("images_sans_alt_src", [])})
         if not p["lang"].lower().startswith("fr"):
             out.append(_issue("lang_absent", url, p["lang"] or "absent"))
         if url != home and p["liens_entrants"] == 0:
@@ -512,7 +517,7 @@ def grouped(issues: list[dict]) -> list[dict]:
     for i in issues:
         g = groups.setdefault(i["code"], {"code": i["code"], "gravite": i["gravite"], "probleme": ISSUES[i["code"]][1],
                                           "etapes_webflow": ISSUES[i["code"]][2], "pages": []})
-        g["pages"].append({"url": i["url"], "detail": i.get("detail", "")})
+        g["pages"].append({"url": i["url"], "detail": i.get("detail", "")} | ({"srcs": i["srcs"]} if i.get("srcs") else {}))
     order = {"critique": 0, "important": 1, "mineur": 2}
     return sorted(groups.values(), key=lambda g: (order[g["gravite"]], -len(g["pages"])))
 

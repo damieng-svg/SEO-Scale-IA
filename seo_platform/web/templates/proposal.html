@@ -266,8 +266,16 @@
   <p><strong>Problème :</strong> {{ d.probleme }} · gravité <span class="badge">{{ d.gravite }}</span></p>
   <strong>Pages concernées ({{ d.pages|length }})</strong>
   <table>{% for pg in d.pages %}<tr><td><a href="{{ pg.url }}" target="_blank" rel="noopener">{{ pg.url }}</a></td><td class="muted">{{ pg.detail }}</td></tr>{% endfor %}</table>
+  {% if d.alts %}
+  <strong>Textes alternatifs proposés</strong>
+  <table>{% for a in d.alts %}<tr><td style="width:96px"><img src="{{ a.src }}" alt="" style="max-width:88px;max-height:60px;border-radius:6px"></td><td>{% if a.decorative %}<span class="muted">Image décorative : pas de texte, coche « Decorative » dans le Designer.</span>{% else %}{{ a.alt }}{% endif %}<div class="muted" style="font-size:12px">{{ a.page }}</div></td></tr>{% endfor %}</table>
+  {% endif %}
+  {% if d.alts and webflow_ok %}
+  <p class="muted">Si tu valides, j'écris ces textes dans la médiathèque Webflow, puis tu publies d'un clic depuis le tableau de bord. Si un texte ne te va pas, demande une correction en disant quoi changer : la nouvelle version arrive au prochain passage.</p>
+  {% else %}
   <p><strong>Dans Webflow :</strong> {{ d.etapes }}</p>
   <p class="muted">Valide pour l'ajouter à tes actions. Une fois corrigé et le site publié, clique « C'est fait » : le contrôle technique du lendemain vérifie chaque page et te rend la carte si le problème est toujours là.</p>
+  {% endif %}
   {% else %}
   <p><strong>Page :</strong> <a href="{{ d.url }}" target="_blank" rel="noopener">{{ d.url }}</a> · gravité {{ d.gravite }}</p>
   <p><strong>Problème :</strong> {{ d.probleme }}</p>
@@ -296,8 +304,9 @@
 {% elif p.kind == "schema_markup" %}
 <div class="card">
   <p><strong>Page :</strong> <a href="{{ d.url }}" target="_blank" rel="noopener">{{ d.url }}</a> · types : {% for t in d.types %}<span class="badge">{{ t }}</span> {% endfor %}</p>
-  {% if d.a_verifier %}<p><strong>À vérifier avant de coller :</strong></p><ul class="tight">{% for x in d.a_verifier %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
-  <p><strong>Dans Webflow :</strong> {{ d.etapes }}</p>
+  {% if d.a_verifier %}<p><strong>À vérifier avant de valider :</strong></p><ul class="tight">{% for x in d.a_verifier %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+  {% if webflow_ok %}<p class="muted">Si tu valides, je l'ajoute moi-même dans Webflow (réglages SEO de la page), puis tu publies d'un clic depuis le tableau de bord.</p>
+  {% else %}<p><strong>Dans Webflow :</strong> {{ d.etapes }}</p>{% endif %}
   <textarea readonly onclick="this.select()" style="min-height:260px;font-family:ui-monospace,Menlo,monospace;font-size:12px">&lt;script type="application/ld+json"&gt;
 {{ d.jsonld }}
 &lt;/script&gt;</textarea>

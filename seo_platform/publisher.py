@@ -3,10 +3,15 @@
 - meta_update   -> title/meta modifiés dans Webflow (site de travail, publication manuelle)
 - article_draft -> article créé (ou mis à jour) en brouillon dans la collection Blog
 - content_brief -> rien ici : le Content Writer le rédige au prochain passage
-- tech_fix / schema_markup -> à faire dans Webflow par Damien, revérifié par le contrôle technique
+- schema_markup -> JSON-LD écrit dans Webflow (champ de balisage de la page) si Webflow est connecté
+- tech_fix « images sans alt » -> textes alternatifs écrits dans la médiathèque Webflow si connecté
+- autres tech_fix, liens internes, tests de conversion -> à faire dans Webflow par Damien (l'API ne modifie
+  pas le texte des pages), revérifiés par le contrôle technique
+Tout ce qui est écrit dans Webflow attend ensuite le bouton « Publier dans Webflow » du tableau de bord.
 """
 from __future__ import annotations
 
+import json
 from urllib.parse import urlparse
 
 from .config import Settings
@@ -40,10 +45,13 @@ def apply(db: Database, settings: Settings, proposal: dict, webflow: Webflow | N
     if kind == "conversion_test":
         return ("Test ajouté à « Tes actions en cours » : fais le changement dans Webflow, publie, puis clique "
                 "« C'est fait ». La mesure avant / après part de ce jour-là (résultat à J+28).")
-    if kind in ("tech_fix", "schema_markup", "internal_links"):
+    auto = settings.webflow_enabled and (
+        kind == "schema_markup" or (kind == "tech_fix" and proposal["payload"].get("code") == "alt_manquant"
+                                    and proposal["payload"].get("alts")))
+    if kind in ("tech_fix", "schema_markup", "internal_links") and not auto:
         return ("Ajouté à « Tes actions en cours » : fais-le dans Webflow, publie le site, puis clique « C'est fait ». "
                 "Le contrôle technique du lendemain vérifie que c'est bien corrigé.")
-    if kind not in ("meta_update", "article_draft"):
+    if kind not in ("meta_update", "article_draft", "schema_markup", "tech_fix"):
         return "Aucune action automatique pour ce type."
 
     if kind == "article_draft" and not settings.webflow_blog_collection_id:
@@ -59,8 +67,11 @@ def apply(db: Database, settings: Settings, proposal: dict, webflow: Webflow | N
         return msg
 
     try:
-        msg = _apply_meta(settings, webflow, proposal) if kind == "meta_update" else _apply_article(
-            settings, webflow, proposal)
+        msg = {"meta_update": _apply_meta, "schema_markup": _apply_schema, "tech_fix": _apply_alts}.get(
+            kind, _apply_article)(settings, webflow, proposal)
+        if kind != "article_draft":
+            _queue_publish(db, proposal, msg)
+            msg += " En attente de publication : bouton « Publier dans Webflow » sur le tableau de bord."
     except WebflowError as exc:
         db.set_status(proposal["id"], APPLY_FAILED, apply_result=str(exc))
         return f"Échec Webflow : {exc}"
@@ -80,12 +91,12 @@ def _apply_meta(settings: Settings, wf: Webflow, p: dict) -> str:
         wf.update_cms_item_fields(settings.webflow_blog_collection_id, item["id"], {
             fields["meta_title"]: data["title"], fields["meta_description"]: data["meta_description"],
         })
-        return f"Meta de l'article {slug} mise à jour dans Webflow. Pense à publier le site."
+        return f"Meta de l'article {slug} mise à jour dans Webflow."
     page_id = wf.find_page_id(path)
     if not page_id:
         raise WebflowError(f"Page {path} introuvable dans Webflow")
     wf.update_page_seo(page_id, data["title"], data["meta_description"])
-    return f"Title et meta de {path} mis à jour dans Webflow. Pense à publier le site."
+    return f"Title et meta de {path} mis à jour dans Webflow."
 
 
 def _apply_article(settings: Settings, wf: Webflow, p: dict) -> str:
@@ -110,3 +121,80 @@ def _apply_article(settings: Settings, wf: Webflow, p: dict) -> str:
             field_data[f["name"]] += " (mise à jour)"
     item = wf.create_draft_item(settings.webflow_blog_collection_id, field_data)
     return f"Article créé en brouillon dans Webflow (id {item.get('id', '?')}). Relis-le puis publie-le."
+
+
+def _apply_schema(settings: Settings, wf: Webflow, p: dict) -> str:
+    d = p["payload"]
+    path = urlparse(d["url"]).path or "/"
+    page_id = wf.find_page_id(path)
+    if not page_id:
+        raise WebflowError(f"Page {path} introuvable dans Webflow")
+    wf.set_schema_markup(page_id, json.loads(d["jsonld"]))
+    return (f"Données structurées ajoutées à {path} dans Webflow (réglages SEO de la page). Si tu avais déjà collé "
+            "un JSON-LD dans le custom code de cette page, retire-le pour éviter un doublon.")
+
+
+def _apply_alts(settings: Settings, wf: Webflow, p: dict) -> str:
+    assets = wf.list_assets()
+    done, decorative, missing = 0, 0, []
+    for a in p["payload"]["alts"]:
+        if a.get("decorative") or not a.get("alt"):
+            decorative += 1
+            continue
+        asset = wf.find_asset(a["src"], assets)
+        if not asset:
+            missing.append(a["src"].rsplit("/", 1)[-1])
+            continue
+        wf.update_asset_alt(asset["id"], a["alt"])
+        done += 1
+    msg = f"{done} texte(s) alternatif(s) écrit(s) dans la médiathèque Webflow."
+    if decorative:
+        msg += f" {decorative} image(s) décorative(s) : coche « Decorative » dans le Designer si ce n'est pas fait."
+    if missing:
+        msg += " Introuvable(s) dans la médiathèque, à faire à la main : " + ", ".join(missing[:5]) + "."
+    return msg
+
+
+# ---- Publication ---------------------------------------------------------------------------
+
+PUBLISH_KEY = "webflow_a_publier"
+
+
+def pending_publish(db: Database) -> list[dict]:
+    return json.loads(db.get_kv(PUBLISH_KEY) or "[]")
+
+
+def _queue_publish(db: Database, p: dict, msg: str) -> None:
+    d = p["payload"]
+    pages = ([d.get("url")] if d.get("url") else [pg["url"] for pg in d.get("pages", [])])
+    items = [i for i in pending_publish(db) if i["id"] != p["id"]]
+    items.append({"id": p["id"], "titre": p["title"], "pages": [u for u in pages if u], "le": now_iso()[:16]})
+    db.set_kv(PUBLISH_KEY, json.dumps(items, ensure_ascii=False))
+
+
+def publish(db: Database, settings: Settings, webflow: Webflow | None = None) -> str:
+    """Met en ligne ce qui a été écrit dans Webflow. Une seule page concernée : on ne publie qu'elle."""
+    items = pending_publish(db)
+    if not items:
+        return "Rien à publier."
+    if webflow is None:
+        if not settings.webflow_enabled:
+            return "Webflow non connecté."
+        webflow = Webflow(settings.webflow_token, settings.webflow_site_id)
+    paths = {urlparse(u).path or "/" for i in items for u in i["pages"]}
+    try:
+        page_id = webflow.find_page_id(next(iter(paths))) if len(paths) == 1 else None
+        webflow.publish(page_id)
+    except WebflowError as exc:
+        return f"Échec de la publication : {exc}"
+    day = now_iso()[:10]
+    for i in items:
+        p = db.get_proposal(i["id"])
+        if p:
+            db.set_status(p["id"], APPLIED, applied_at=p.get("applied_at") or now_iso(),
+                          apply_result=(p.get("apply_result") or "").split(" En attente de publication")[0]
+                          + f" Publié le {day}. Le contrôle technique de demain vérifie la page en ligne.")
+    db.set_kv(PUBLISH_KEY, "[]")
+    db.set_kv("webflow_derniere_publication", json.dumps({"le": now_iso()[:16], "pages": sorted(paths),
+                                                          "page_seule": bool(page_id)}))
+    return (f"Page {next(iter(paths))} publiée." if page_id else f"Site publié ({len(items)} changement(s)).")

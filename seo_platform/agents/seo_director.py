@@ -312,7 +312,7 @@ def run_day(ctx: Context) -> dict:
 
     # 1. Corrections demandées par Damien
     revisers = {"meta_update": technical_seo.revise_meta, "content_brief": content_strategist.revise_brief,
-                "article_draft": content_writer.revise_article}
+                "article_draft": content_writer.revise_article, "tech_fix": technical_seo.revise_alts}
     for old in reversed(ctx.db.list_proposals(status=REVISION)):
         reviser = revisers.get(old["kind"])
         if reviser and step(f"correction #{old['id']}", reviser, ctx, old):

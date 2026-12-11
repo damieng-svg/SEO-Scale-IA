@@ -792,4 +792,7 @@ CANNED = {
                                                "vécue et des images originales pour ses réponses IA.", nouvelles_regles=[
         s.NewRule(regle="Privilégier des images originales (captures, schémas maison) aux images de banque.",
                   famille="Images et vidéo", source="")]), s.TechAudit: _audit, s.SchemaProposal: _schema, s.LinkPlan: _links,
+    s.AltTexts: lambda: s.AltTexts(images=[s.AltText(
+        src=SITE + "images/b.webp", alt="Damien Gendron en rendez-vous avec une avocate dans son cabinet",
+        decorative=False)]),
 }

@@ -40,7 +40,7 @@ class Settings:
 
     # Webflow
     webflow_token: str = ""
-    webflow_site_id: str = ""
+    webflow_site_id: str = "67703de676cc0636f9d582ca"  # seo-avocat.fr (identifiant public, pas un secret)
     webflow_blog_collection_id: str = ""
     # Correspondance champs internes -> slugs des champs de la collection Blog
     webflow_blog_fields: dict[str, str] = field(
@@ -98,7 +98,7 @@ def load_settings(env_file: str | Path = ".env") -> Settings:
     s.gsc_credentials_json = env.get("GSC_CREDENTIALS_JSON", "")
     s.gsc_credentials_file = env.get("GSC_CREDENTIALS_FILE", "")
     s.webflow_token = env.get("WEBFLOW_TOKEN", "")
-    s.webflow_site_id = env.get("WEBFLOW_SITE_ID", "")
+    s.webflow_site_id = env.get("WEBFLOW_SITE_ID", s.webflow_site_id)
     s.webflow_blog_collection_id = env.get("WEBFLOW_BLOG_COLLECTION_ID", "")
     if env.get("WEBFLOW_BLOG_FIELDS"):
         s.webflow_blog_fields.update(json.loads(env["WEBFLOW_BLOG_FIELDS"]))

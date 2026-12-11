@@ -1627,3 +1627,63 @@ def test_budget_caps_light_model_and_staggered_weekly_tasks(env, monkeypatch):
     from seo_platform.agents import authority, competitor_watch
     assert not competitor_watch.is_due(db, date.today())
     assert authority.is_due(db, date.today())
+
+
+def test_webflow_auto_apply_schema_alts_and_publish(env):
+    from seo_platform.agents import technical_seo
+
+    settings, db, llm, factory = env
+    settings.webflow_token = "t"
+    calls = []
+
+    def handler(request: httpx.Request):
+        calls.append((request.method, str(request.url), request.content))
+        path = request.url.path
+        if path == "/v2/sites/site/pages":
+            return httpx.Response(200, json={"pages": [{"id": "home", "slug": "", "publishedPath": "/"},
+                                                       {"id": "pc", "slug": "contact", "publishedPath": "/contact"}],
+                                             "pagination": {"total": 2}})
+        if path == "/v2/sites/site/assets":
+            return httpx.Response(200, json={"assets": [{"id": "as1", "hostedUrl":
+                                  "https://cdn.prod.website-files.com/site/abc_b.webp"}], "pagination": {"total": 1}})
+        if path == "/v2/sites/site/custom_domains":
+            return httpx.Response(200, json={"customDomains": [{"id": "dom1", "url": "www.seo-avocat.fr"}]})
+        return httpx.Response(200, json={"ok": True})
+
+    wf = Webflow("t", "site", http=httpx.Client(base_url="https://api.webflow.com/v2",
+                                                 transport=httpx.MockTransport(handler)))
+    run_once(factory())
+    # Textes alternatifs proposés (l'IA voit les images) puis écrits dans la médiathèque après validation
+    snap = technical_seo.latest(db)
+    technical_seo.fix_cards(factory(), [i for i in snap["issues"] if i["code"] == "alt_manquant"])
+    alt = next(p for p in db.list_proposals(status="pending", kind="tech_fix") if p["payload"]["code"] == "alt_manquant")
+    db.decide(alt["id"], "revise", "Ne mets pas mon nom dans l'alt")
+    new = technical_seo.revise_alts(factory(), db.get_proposal(alt["id"]))
+    assert "Ne mets pas mon nom" in llm.calls[-1][1] and db.get_proposal(alt["id"])["status"] == "superseded"
+    alt = db.get_proposal(new)
+    assert alt["payload"]["alts"][0]["alt"].startswith("Damien Gendron")
+    alt["payload"]["alts"][0]["src"] = "https://cdn.prod.website-files.com/site/abc_b-p-500.webp"  # variante responsive : même image
+    db.update_payload(alt["id"], alt["payload"])
+    msg = publisher.apply(db, settings, db.decide(alt["id"], "approve"), webflow=wf)
+    assert "1 texte(s) alternatif(s)" in msg and "En attente de publication" in msg
+    assert ("PATCH", "https://api.webflow.com/v2/assets/as1") in [(m, u) for m, u, _ in calls]
+    assert db.get_proposal(alt["id"])["status"] == "applied"
+
+    # JSON-LD écrit dans le champ de balisage de la page (API bêta)
+    pid = technical_seo.propose_schema(factory(), SITE + "contact")
+    msg = publisher.apply(db, settings, db.decide(pid, "approve"), webflow=wf)
+    put = [c for c in calls if c[1] == "https://api.webflow.com/beta/pages/pc/schema-markup"]
+    assert put and b"jsonLdSchema" in put[0][2] and "Données structurées ajoutées" in msg
+    assert len(publisher.pending_publish(db)) == 2
+    # Pas de vérification « encore présent » tant que ce n'est pas publié
+    run_once(factory())
+    assert db.get_proposal(pid)["status"] == "applied"
+
+    # Bouton « Publier dans Webflow » : tout le site (deux pages concernées), file vidée
+    client = TestClient(create_app(settings, db, context_factory=factory))
+    page = client.get("/", auth=("damien", "pw")).text
+    assert "Publier dans Webflow" in page and "Tout le site sera publié" in page
+    msg = publisher.publish(db, settings, webflow=wf)
+    pub = [c for c in calls if c[1].endswith("/sites/site/publish")][-1]
+    assert b"dom1" in pub[2] and b"pageId" not in pub[2] and "Site publié" in msg
+    assert publisher.pending_publish(db) == [] and "Publié le" in db.get_proposal(pid)["apply_result"]

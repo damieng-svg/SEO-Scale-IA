@@ -14,7 +14,7 @@ class LLMError(RuntimeError):
 
 # Tâches simples confiées à un modèle moins cher (ANTHROPIC_MODEL_LIGHT, Sonnet par défaut).
 LIGHT_SCHEMAS = {"GuidelineWatch", "CompetitorReport", "DiagramSet", "VisualReview", "GoogleRecheck",
-                 "ComplianceReport"}
+                 "ComplianceReport", "AltTexts"}
 LIGHT_AGENTS = {"proposer_balises"}
 
 
@@ -51,7 +51,8 @@ class ClaudeLLM:
         model = self.model_for(schema.__name__)
         content: str | list = prompt
         if images:  # captures d'écran (type MIME, base64) avant la consigne
-            content = [{"type": "image", "source": {"type": "base64", "media_type": m, "data": b}} for m, b in images]
+            content = [{"type": "image", "source": {"type": "url", "url": b} if m == "url" else
+                        {"type": "base64", "media_type": m, "data": b}} for m, b in images]
             content.append({"type": "text", "text": prompt})
         try:
             with self.client.beta.messages.stream(
@@ -185,5 +186,5 @@ def _usage_label(raw: str) -> str:
             "DirectorDaily": "SEO Director (rapport)", "ComplianceReport": "Legal Reviewer",
             "MetaProposal": "Technical SEO", "TechAudit": "Technical SEO", "SchemaProposal": "Technical SEO", "LinkPlan": "Technical SEO",
             "agent:proposer_balises": "Technical SEO", "ContentPlan": "Content Strategist",
-            "ArticleDraft": "Content Writer", "Corrections": "Content Writer", "DiagramSet": "Content Writer", "GoogleReview": "Relecteur Google", "GoogleRecheck": "Contre-vérification Google", "VisualReview": "Relecture de la page publiée", "CompetitorReport": "Veille concurrents", "AuthorityPlan": "Autorité",
+            "ArticleDraft": "Content Writer", "Corrections": "Content Writer", "DiagramSet": "Content Writer", "GoogleReview": "Relecteur Google", "GoogleRecheck": "Contre-vérification Google", "VisualReview": "Relecture de la page publiée", "CompetitorReport": "Veille concurrents", "AltTexts": "Technical SEO", "AuthorityPlan": "Autorité",
             "GuidelineWatch": "Veille Google", "ContentBrief": "Content Strategist", "AnalystReport": "SEO Analyst"}.get(raw, raw if not raw.startswith("agent:") else "Agents")

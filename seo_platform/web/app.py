@@ -274,6 +274,9 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
             "running": is_running(),
             "metrics": db.latest_metrics(),
             "costs": costs.summary(db, date.today()),
+            "a_publier": publisher.pending_publish(db),
+            "webflow_ok": settings.webflow_enabled,
+            "publie": request.query_params.get("publie"),
             "noted": request.query_params.get("note"),
             "rated_today": {a: bool(report_feedback(db, a)) and report_feedback(db, a)[0]["date"] == date.today().isoformat()
                             for a in ("seo_analyst", "seo_director")},
@@ -291,7 +294,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
             raise HTTPException(404)
         parent = db.get_proposal(p["parent_id"]) if p["parent_id"] else None
         return TEMPLATES.TemplateResponse(request, "proposal.html", {
-            "p": p, "parent": parent, "grille": {i: q for i, _, q in google_rules.GRILLE}})
+            "p": p, "parent": parent, "grille": {i: q for i, _, q in google_rules.GRILLE},
+            "webflow_ok": settings.webflow_enabled})
 
     @app.post("/p/{pid}/relecteur")
     def reviewer_disagree(pid: int, regle_id: str = Form(...), commentaire: str = Form(...),
@@ -441,6 +445,13 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
         if p and p["status"] == "apply_failed":
             publisher.apply(db, settings, p)
         return RedirectResponse(f"/p/{pid}", status_code=303)
+
+    @app.post("/webflow/publier")
+    def webflow_publish(user: str = Depends(auth)):
+        from urllib.parse import quote
+
+        msg = publisher.publish(db, settings)
+        return RedirectResponse("/?publie=" + quote(msg), status_code=303)
 
     @app.post("/lancer")
     def launch(user: str = Depends(auth)):

@@ -13,7 +13,7 @@ from ..profile import get_profile, profile_block
 from ..sources.gsc import inspect_urls, period
 from .base import Context
 from .legal_reviewer import review
-from .schemas import LinkPlan, MetaChoices, SchemaProposal
+from .schemas import AltTexts, LinkPlan, MetaChoices, SchemaProposal
 from .tools import strict_schema, tool
 
 AGENT = "technical_seo"
@@ -201,6 +201,34 @@ def _recently_rejected(ctx: Context, key: str) -> bool:
                for p in ctx.db.list_proposals(status="rejected", kind="tech_fix", limit=100))
 
 
+VISION_EXT = (".jpg", ".jpeg", ".png", ".gif", ".webp")
+
+
+def alt_suggestions(ctx: Context, pages: list[dict], max_images: int = 12, feedback: str = "") -> list[dict]:
+    """Propose un texte alternatif pour chaque image qui n'en a pas (un appel léger, l'IA voit les images)."""
+    seen: dict[str, str] = {}
+    for pg in pages:
+        for src in pg.get("srcs", []):
+            seen.setdefault(src, pg["url"])
+    srcs = list(seen)[:max_images]
+    if not srcs:
+        return []
+    images = [("url", u) for u in srcs if urlparse(u).path.lower().endswith(VISION_EXT)]
+    prompt = (
+        "Rédige le texte alternatif (attribut alt) de chaque image ci-dessous, pour le site d'une agence SEO "
+        "réservée aux avocats. Décris ce que montre l'image et pourquoi elle est là, sans bourrage de mots-clés, "
+        "sans « image de ». Marque decorative=true pour les fonds, motifs, icônes de décoration.\n"
+        "Les images jointes sont dans le même ordre que la liste (les SVG ne sont pas joints : déduis-les du nom "
+        "de fichier et de la page).\n\n"
+        + "\n".join(f"- {u} (page {seen[u]})" for u in srcs)
+        + (f"\n\nRetour de Damien sur ta proposition précédente, à appliquer : {feedback}" if feedback else ""))
+    out = ctx.llm.structured(system=ctx.system_prompt(AGENT), prompt=prompt, schema=AltTexts, effort="low",
+                             max_tokens=3000, images=images or None)
+    by_src = {a.src: a for a in out.images}
+    return [{"src": u, "page": seen[u], "alt": (by_src[u].alt.strip() if u in by_src else ""),
+             "decorative": bool(by_src[u].decorative) if u in by_src else False} for u in srcs]
+
+
 def fix_cards(ctx: Context, issues: list[dict], mission: dict | None = None) -> list[int]:
     """Une carte par type de problème (toutes les pages concernées), avec la marche à suivre dans Webflow."""
     created = []
@@ -214,16 +242,22 @@ def fix_cards(ctx: Context, issues: list[dict], mission: dict | None = None) -> 
                 if extra:
                     ctx.db.update_payload(existing["id"], existing["payload"] | {
                         "pages": existing["payload"].get("pages", []) + extra})
+                if g["code"] == "alt_manquant" and ctx.settings.webflow_enabled and not existing["payload"].get("alts"):
+                    alts = alt_suggestions(ctx, g["pages"])
+                    if alts:
+                        ctx.db.update_payload(existing["id"], ctx.db.get_proposal(existing["id"])["payload"] | {"alts": alts})
             continue
         if _recently_rejected(ctx, key):
             continue
         n = len(g["pages"])
+        alts = alt_suggestions(ctx, g["pages"]) if g["code"] == "alt_manquant" and ctx.settings.webflow_enabled else []
         pid = ctx.db.add_proposal(
             agent=AGENT, kind="tech_fix", run_id=ctx.run_id, dedup_key=key,
             title=f"[{g['gravite']}] {g['probleme']}" + (f" ({n} pages)" if n > 1 else ""),
             summary=", ".join(urlparse(pg["url"]).path or "/" for pg in g["pages"][:4]) + (" …" if n > 4 else ""),
             payload={"code": g["code"], "gravite": g["gravite"], "probleme": g["probleme"],
-                     "etapes": g["etapes_webflow"], "pages": g["pages"]} | ({"mission": mission} if mission else {}),
+                     "etapes": g["etapes_webflow"], "pages": g["pages"]} | ({"mission": mission} if mission else {})
+                    | ({"alts": alts} if alts else {}),
         )
         ctx.log(f"Technical SEO : correction #{pid} ({g['code']}, {n} page(s))")
         created.append(pid)
@@ -237,7 +271,12 @@ def _verify_fixes(ctx: Context, snap: dict) -> int:
     day = ctx.today.strftime("%d/%m")
     n = 0
     since = (ctx.today - timedelta(days=45)).isoformat()
+    from ..publisher import pending_publish
+
+    unpublished = {i["id"] for i in pending_publish(ctx.db)}  # écrit dans Webflow mais pas encore en ligne
     for p in ctx.db.list_proposals(status=[PENDING, APPROVED, APPLIED], limit=300):
+        if p["id"] in unpublished:
+            continue
         d = p["payload"]
         if p["kind"] == "tech_fix" and d.get("code"):
             if p["status"] == APPLIED and (d.get("verifie") or p["created_at"] < since):
@@ -548,6 +587,21 @@ def propose_meta_updates(ctx: Context, analysis, limit: int) -> list[int]:
         ctx.log(f"Technical SEO : proposition meta #{pid} pour {page['path']}")
         created.append(pid)
     return created
+
+
+def revise_alts(ctx: Context, old: dict) -> int | None:
+    """Textes alternatifs repris selon le retour de Damien (les autres cartes techniques n'ont rien à réécrire)."""
+    d = old["payload"]
+    if d.get("code") != "alt_manquant":
+        return None
+    extra = "Ta proposition précédente : " + "; ".join(f"{a['src'].rsplit('/', 1)[-1]} = « {a['alt']} »"
+                                                       for a in d.get("alts", []))
+    alts = alt_suggestions(ctx, d.get("pages", []), feedback=f"{old['feedback']}\n{extra}")
+    pid = ctx.db.add_proposal(agent=AGENT, kind="tech_fix", run_id=ctx.run_id, dedup_key=old.get("dedup_key"),
+                              title=old["title"] + " (v. corrigée)", summary=old["summary"],
+                              payload=d | {"alts": alts}, parent_id=old["id"])
+    ctx.db.set_status(old["id"], SUPERSEDED)
+    return pid
 
 
 def revise_meta(ctx: Context, old: dict) -> int:
