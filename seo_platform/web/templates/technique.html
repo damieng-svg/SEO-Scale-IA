@@ -61,7 +61,7 @@ passent par le SEO Director.</p>
   <summary><span class="badge {{ 'bloquant' if g.gravite == 'critique' else 'a_corriger' if g.gravite == 'important' else '' }}">{{ g.gravite }}</span>
     <strong>{{ g.probleme }}</strong> <span class="muted">· {{ g.pages|length }} page(s)</span></summary>
   <table style="margin-top:8px">{% for pg in g.pages %}<tr><td>{{ pg.url }}</td><td class="muted">{{ pg.detail }}</td></tr>{% endfor %}</table>
-  <p><strong>Dans Webflow :</strong> {{ g.etapes_webflow }}</p>
+  <details><summary class="muted">Le faire à la main dans Webflow</summary><p>{{ g.etapes_webflow }}</p></details>
   {% set c = open_by_code.get(g.code) %}
   <div class="fixroute">
   {% if g.code in tag_codes and webflow_ok %}
