@@ -1,4 +1,6 @@
 from datetime import date
+import html
+from urllib.parse import urlparse
 import json
 
 import httpx
@@ -2041,3 +2043,77 @@ def test_compress_heavy_images_with_confirmation(env):
     # L'agent Webflow, lui, ne peut jamais compresser
     from seo_platform.agents import webflow_agent
     assert any(f in "compress_assets" for f in webflow_agent.FORBIDDEN)
+
+
+def test_orphan_page_links_reviewed_then_placed_without_ai(env, monkeypatch):
+    import json as _json
+    import time as _time
+
+    from seo_platform.agents import link_inserter, technical_seo
+    from seo_platform.sources import webflow_mcp
+
+    settings, db, llm, factory = env
+    run_once(factory())
+    snap = technical_seo.latest(db)
+    orphans = [i["url"] for i in snap["issues"] if i["code"] == "orpheline"]
+    assert orphans
+    target = orphans[0]
+
+    # Faux Webflow : une page, un paragraphe simple qui contient la phrase validée
+    phrase = "Un cabinet de droit de la famille a doublé ses demandes de rendez-vous en neuf mois grâce au SEO local."
+    state = {"inserted": None, "removed": [], "calls": []}
+    orig_p = {"id": {"component": "pg1", "element": "p-old"}, "type": "Paragraph", "styleNames": ["text-body"],
+              "children": [{"type": "String", "textContent": "Intro. " + phrase + " Suite du texte."}]}
+
+    def fake_call(self, name, args):
+        state["calls"].append((name, args))
+        a = args["actions"][0]
+        if "list_pages" in a:
+            return _json.dumps({"result": {"pages": [{"id": "pg1", "publishedPath": "/blog/referencement-avocat"}]}})
+        if "query_elements" in a:
+            items = [] if "p-old" in state["removed"] else [orig_p]
+            if state["inserted"]:
+                items.append({"id": {"component": "pg1", "element": "p-new"}, "type": "Paragraph",
+                              "styleNames": ["text-body"], "children": [
+                                  {"type": "String", "textContent": "x"}, {"type": "Link", "children": []}]})
+            return _json.dumps({"result": [{"data": [{"matches": items}]}]})
+        if "build_label" in a:
+            state["inserted"] = a["html"]
+            return _json.dumps({"result": "ok"})
+        if "remove_element" in a:
+            state["removed"].append(a["remove_element"]["id"]["element"])
+            return "{}"
+        return "{}"
+    monkeypatch.setattr(webflow_mcp.WebflowMCP, "call", fake_call)
+    monkeypatch.setattr(webflow_mcp.WebflowMCP, "connected", property(lambda self: True))
+
+    client = TestClient(create_app(settings, db, context_factory=factory))
+    page = client.get("/technique", auth=("damien", "pw")).text
+    assert "/technique/liens-orphelines" in page
+    pid = technical_seo.propose_orphan_links(factory(), target)
+    assert pid
+    p = db.get_proposal(pid)
+    assert p["kind"] == "internal_links" and p["payload"]["orpheline"]
+    assert len(p["payload"]["suggestions"]) == 1  # la phrase inventée est écartée par le code
+    html_page = client.get(f"/p/{pid}", auth=("damien", "pw")).text
+    assert 'name="nouvelle_phrase_0"' in html_page and "orpheline" in html_page
+    # Damien corrige l'ancre et la phrase, puis valide
+    new = phrase[:-1] + ", comme le montre notre étude de cas."
+    client.post(f"/p/{pid}/decision", data={"verdict": "approve", "groupe": "1", "garder": "0",
+                                            "nouvelle_phrase_0": new, "ancre_0": "notre étude de cas"},
+                auth=("damien", "pw"))
+    for _ in range(60):
+        if db.get_proposal(pid)["status"] == "applied":
+            break
+        _time.sleep(0.05)
+    p = db.get_proposal(pid)
+    assert p["payload"]["suggestions"][0]["modifie_par_damien"]["ancre"]["damien"] == "notre étude de cas"
+    assert p["status"] == "applied", p["apply_result"]
+    target_path = urlparse(target).path
+    assert state["inserted"] == ('<p class="text-body">Intro. ' + html.escape(new[:new.index("notre étude")])
+                                 + f'<a href="{target_path}" class="link-underline">notre étude de cas</a>.'
+                                 + ' Suite du texte.</p>')
+    assert state["removed"] == ["p-old"]
+    assert not any(n == "data_sites_tool" for n, _ in state["calls"])  # jamais de publication
+    assert any(i["id"] == pid for i in publisher.pending_publish(db))
+    assert link_inserter.build_html("a b c", "zzz", "x", "x", "/", []) is None

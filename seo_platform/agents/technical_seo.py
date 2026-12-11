@@ -454,9 +454,32 @@ def _target_queries(ctx: Context, url: str) -> list[str]:
     return [r.keys[0] for r in sorted(rows, key=lambda r: -r.impressions)[:8]]
 
 
+def related_pages(snap: dict, target: str, n: int = 3) -> list[str]:
+    """Pages du site les plus proches du sujet de la cible (mots communs du title et de l'adresse) :
+    là où un lien vers elle est naturel pour le lecteur."""
+    def words(u: str) -> set[str]:
+        p = snap["pages"].get(u) or {}
+        txt = normalize(f"{urlparse(u).path.replace('-', ' ').replace('/', ' ')} {p.get('title', '')} {p.get('h1', '')}")
+        return {w for w in txt.split() if len(w) > 3 and w not in ("avocat", "cabinet", "scale", "blog")}
+    tw = words(target)
+    cands = [u for u, _ in tech_crawl.ok_pages(snap["pages"]) if tech_crawl._norm(u) != target]
+    scored = sorted(cands, key=lambda u: (-len(words(u) & tw), not tech_crawl.is_article(u), u))
+    return scored[:n]
+
+
+def propose_orphan_links(ctx: Context, url: str) -> int | None:
+    """Page orpheline : liens depuis les pages les plus proches de son sujet (Damien valide ou corrige)."""
+    snap = latest(ctx.db)
+    if not snap:
+        return None
+    target = tech_crawl._norm(url)
+    return propose_links(ctx, snap, target=target, sources=related_pages(snap, target), orpheline=True)
+
+
 def propose_links(ctx: Context, snap: dict | None = None, target: str | None = None,
-                  mission: dict | None = None) -> int | None:
-    """Phrases exactes à modifier dans des articles pour faire un lien vers une page qui vend."""
+                  mission: dict | None = None, sources: list[str] | None = None,
+                  orpheline: bool = False) -> int | None:
+    """Phrases exactes à modifier dans des articles pour faire un lien vers une page qui vend (ou orpheline)."""
     snap = snap or latest(ctx.db)
     m = (snap or {}).get("maillage") or {}
     stats = m.get("par_page") or {}
@@ -471,7 +494,7 @@ def propose_links(ctx: Context, snap: dict | None = None, target: str | None = N
     key = f"liens:{urlparse(target).path or '/'}"
     if ctx.db.has_open_dedup(key):
         return None
-    sources = (stats.get(target) or {}).get("articles_sans_lien") or [
+    sources = sources or (stats.get(target) or {}).get("articles_sans_lien") or [
         u for u in snap["pages"] if tech_crawl.is_article(u) and snap["pages"][u].get("status") == 200
         and tech_crawl._norm(u) != target]
     articles = []
@@ -483,12 +506,14 @@ def propose_links(ctx: Context, snap: dict | None = None, target: str | None = N
         return None
     tinfo = ctx.site.page(target)
     prompt = (
-        f"Page qui vend : {target}\nTitle : {tinfo.title if tinfo else ''}\nH1 : {tinfo.h1 if tinfo else ''}\n"
+        ("Page orpheline (aucun lien interne n'y mène : Google et les lecteurs ne la trouvent pas). "
+         if orpheline else "")
+        + f"Page {'cible' if orpheline else 'qui vend'} : {target}\nTitle : {tinfo.title if tinfo else ''}\nH1 : {tinfo.h1 if tinfo else ''}\n"
         f"Requêtes Google de cette page : {', '.join(_target_queries(ctx, target)) or 'inconnues'}\n"
         f"Ancres déjà utilisées vers elle : {json.dumps((stats.get(target) or {}).get('ancres', {}), ensure_ascii=False)}\n\n"
         + "\n\n".join(f"### Article {u}\n{i.text[:5000]}" for u, i in articles)
         + "\n\nPour chaque article (une suggestion par article au plus), choisis UNE phrase existante où un lien "
-        "vers la page qui vend est naturel et utile au lecteur. Copie cette phrase mot pour mot, puis réécris-la "
+        f"vers la page {'cible' if orpheline else 'qui vend'} est naturel et utile au lecteur. Copie cette phrase mot pour mot, puis réécris-la "
         "avec le moins de changements possible pour y placer une ancre descriptive et variée (pas « cliquez ici », "
         "pas toujours la même ancre). Si aucun passage ne s'y prête, n'en propose pas."
         + (f"\n\nMission du SEO Director : {mission.get('consigne', '')}" if mission else "")
@@ -506,10 +531,12 @@ def propose_links(ctx: Context, snap: dict | None = None, target: str | None = N
         ctx.log("Technical SEO : aucune suggestion de lien vérifiable (phrases introuvables), rien proposé.")
         return None
     label = "l'accueil" if target == tech_crawl._norm(ctx.settings.site_url) else urlparse(target).path
+    if orpheline:
+        label += " (page orpheline)"
     pid = ctx.db.add_proposal(
         agent=AGENT, kind="internal_links", run_id=ctx.run_id, dedup_key=key,
         title=f"{len(kept)} lien(s) interne(s) vers {label}", summary=plan.resume,
-        payload={"cible": target, "suggestions": kept,
+        payload={"cible": target, "suggestions": kept, "orpheline": orpheline,
                  "etapes": ("Pour chaque article : ouvre la page dans le Designer, double-clique sur le texte, "
                             "remplace la phrase, sélectionne l'ancre, clique sur l'icône lien et colle l'URL cible. "
                             "Publish, puis « C'est fait » : je vérifie que les liens sont bien en place.")}

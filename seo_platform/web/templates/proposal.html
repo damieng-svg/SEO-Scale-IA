@@ -294,16 +294,30 @@
 
 {% elif p.kind == "internal_links" %}
 <div class="card">
-  <p><strong>Page qui doit recevoir les liens :</strong> <a href="{{ d.cible }}" target="_blank" rel="noopener">{{ d.cible }}</a></p>
-  {% for sg in d.suggestions %}
-  <div style="border-top:1px solid var(--line);padding-top:10px;margin-top:10px">
-    <p style="margin:0"><strong>Dans</strong> <a href="{{ sg.page_source }}" target="_blank" rel="noopener">{{ sg.page_source }}</a></p>
-    <p class="muted" style="margin:6px 0">Avant : « {{ sg.phrase_existante }} »</p>
-    <p style="margin:6px 0">Après : « {{ sg.nouvelle_phrase }} » · lien sur <strong>{{ sg.ancre }}</strong></p>
-    <p class="muted" style="margin:0">{{ sg.pourquoi }}</p>
+  {% set editable = p.status == "pending" %}
+  <p><strong>Page qui doit recevoir les liens :</strong> <a href="{{ d.cible }}" target="_blank" rel="noopener">{{ d.cible }}</a>{% if d.orpheline %} <span class="badge a_corriger">orpheline</span>{% endif %}</p>
+  {% if editable %}<p class="muted">Chaque ligne : <strong>coche</strong> pour la poser, <strong>modifie la phrase ou l'ancre</strong> si tu veux autre chose, ou <strong>décoche et dis pourquoi</strong>. Puis « Valider » : {{ "l'agent Webflow remplace la phrase dans la page, sans publier." if mcp_ok else "tu les poses dans Webflow." }}</p>
+  <input type="hidden" name="groupe" value="1" form="decision-form">{% endif %}
+  {% for sg in d.suggestions %}{% set i = loop.index0 %}
+  <div class="revline">
+    <input type="checkbox" name="garder" value="{{ i }}" form="decision-form" {{ 'checked' if i not in (d.exclus or []) }} {{ 'disabled' if not editable }}>
+    <div style="min-width:0;flex:1">
+      <div><strong>Dans</strong> <a href="{{ sg.page_source }}" target="_blank" rel="noopener">{{ sg.page_source }}</a></div>
+      <div class="muted" style="font-size:13px;margin:4px 0 8px">Avant : « {{ sg.phrase_existante }} »</div>
+      {% if editable %}
+      <label class="muted" style="font-size:12px">Nouvelle phrase</label>
+      <textarea name="nouvelle_phrase_{{ i }}" form="decision-form" style="min-height:52px">{{ sg.nouvelle_phrase }}</textarea>
+      <label class="muted" style="font-size:12px">Texte du lien (doit être dans la phrase)</label>
+      <input name="ancre_{{ i }}" form="decision-form" value="{{ sg.ancre }}">
+      {% else %}
+      <div>Après : « {{ sg.nouvelle_phrase }} » · lien sur <strong>{{ sg.ancre }}</strong></div>
+      {% endif %}
+      <div class="muted" style="font-size:13px;margin-top:4px">{{ sg.pourquoi }}{% if sg.modifie_par_damien %} · modifié par toi{% endif %}{% if sg.refus %} · écarté : {{ sg.refus }}{% endif %}</div>
+      {% if editable %}<details class="disagree"><summary class="muted">Pas d'accord ?</summary><input name="raison_{{ i }}" form="decision-form" placeholder="Pourquoi (décoche la ligne)"></details>{% endif %}
+    </div>
   </div>
   {% endfor %}
-  <p><strong>Dans Webflow :</strong> {{ d.etapes }}</p>
+  {% if not mcp_ok %}<p><strong>Dans Webflow :</strong> {{ d.etapes }}</p>{% endif %}
   {% if p.apply_result %}<p><strong>Vérification :</strong> {{ p.apply_result }}</p>{% endif %}
   {% if p.status == "approved" %}<form method="post" action="/p/{{ p.id }}/fait"><button class="btn ok">C'est fait</button></form>{% endif %}
 </div>

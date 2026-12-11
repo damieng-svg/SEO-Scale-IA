@@ -46,7 +46,6 @@ AGENT_CODES = {
 OTHER_ROUTES = {
     "jsonld_absent": "Données structurées : une proposition de balisage arrive chaque semaine, appliquée par l'API.",
     "jsonld_invalide": "À corriger dans le code personnalisé de la page (Page settings › Custom code).",
-    "orpheline": "Demande des liens depuis d'autres pages : proposé par le Technical SEO (liens internes) puis appliqué par l'agent.",
     "sans_lien_offre": "Demande d'ajouter une phrase avec lien : proposé chaque semaine (liens internes) puis appliqué par l'agent.",
     "contenu_pauvre": "Demande du contenu nouveau : c'est le travail du Content Strategist et du Content Writer.",
     "sans_cta": "Il faut créer un bouton : l'agent ne crée pas d'éléments (garde-fou). À faire dans le Designer.",
@@ -213,6 +212,14 @@ def apply_card(ctx: Context, pid: int) -> str:
         except Exception as exc:
             ctx.log(f"Agent Webflow : alt non rédigés d'avance ({str(exc)[:120]}), l'agent les écrit lui-même")
         p = ctx.db.get_proposal(pid)
+    if p["kind"] == "internal_links":  # sans IA : remplacement exact du paragraphe validé
+        from . import link_inserter
+        try:
+            res = link_inserter.apply(ctx, p)
+        except Exception as exc:
+            res = {"fait": False, "changements": [], "a_faire_a_la_main": "", "modifications": [],
+                   "erreur": str(exc)[:300]}
+        return _finish(ctx, pid, res, res.get("modifications", []))
     try:
         tools = _tools_for_claude(ctx.webflow_mcp)
         handlers = {t["name"]: make_handler(t["name"]) for t in tools}
@@ -238,10 +245,19 @@ def apply_card(ctx: Context, pid: int) -> str:
         ctx.db.set_status(pid, APPROVED, apply_result=f"L'agent Webflow n'a pas pu l'appliquer : {str(exc)[:200]}. "
                                                       "Fais-le à la main ou via la séance Webflow.")
         return "erreur"
+    return _finish(ctx, pid, {"fait": bool(out.get("fait")) and bool(writes), "changements": out.get("changements", []),
+                              "a_faire_a_la_main": out.get("a_faire_a_la_main", "")}, writes)
+
+
+def _finish(ctx: Context, pid: int, out: dict, writes: list[dict]) -> str:
+    from ..publisher import _queue_publish
+
     p = ctx.db.get_proposal(pid)
     payload = {k: v for k, v in p["payload"].items() if k != "application_en_cours"}
     result = {"fait": bool(out.get("fait")) and bool(writes), "changements": out.get("changements", []),
               "a_faire_a_la_main": out.get("a_faire_a_la_main", ""), "modifications": writes, "le": now_iso()[:16]}
+    if out.get("erreur"):
+        result["erreur"] = out["erreur"]
     ctx.db.update_payload(pid, payload | {"application_webflow": result})
     if result["fait"]:
         msg = (f"Appliqué dans Webflow par l'agent ({len(result['changements'])} changement(s), voir avant / après). "
@@ -252,7 +268,7 @@ def apply_card(ctx: Context, pid: int) -> str:
     else:
         part = " (une partie est faite, voir avant / après)" if writes else ""
         ctx.db.set_status(pid, APPROVED, apply_result=f"L'agent Webflow n'a pas tout fait{part} : "
-                                                      f"{result['a_faire_a_la_main'] or 'raison non précisée'}")
+                                                      f"{result['a_faire_a_la_main'] or result.get('erreur') or 'raison non précisée'}")
     ctx.log(f"Agent Webflow : carte #{pid} {'appliquée' if result['fait'] else 'non appliquée'}")
     return "ok" if result["fait"] else "partiel"
 

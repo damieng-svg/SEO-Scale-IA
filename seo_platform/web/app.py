@@ -5,6 +5,7 @@ import secrets
 from datetime import date, datetime, timedelta, timezone
 import threading
 from pathlib import Path
+from urllib.parse import urlparse
 
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile, status
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -325,7 +326,12 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
             content_strategist.save_answers(db, pid, reponses)
         if groupe:  # carte groupée : textes modifiés par Damien, lignes décochées écartées (avec sa raison)
             form = await request.form()
-            tech_api.apply_review(db, pid, set(garder), {k: str(v) for k, v in form.items()}, date.today().isoformat())
+            fields = {k: str(v) for k, v in form.items()}
+            if (db.get_proposal(pid) or {}).get("kind") == "internal_links":
+                from ..agents import link_inserter
+                link_inserter.apply_review(db, pid, set(garder), fields)
+            else:
+                tech_api.apply_review(db, pid, set(garder), fields, date.today().isoformat())
         p = db.decide(pid, verdict, comment.strip())
         if verdict == "approve":
             publisher.apply(db, settings, p)
@@ -481,6 +487,30 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
         if ok:
             image_compress.poll_in_background(db, mcp, settings.webflow_site_id)
         return RedirectResponse("/technique?msg=" + quote(msg) + "#images", status_code=303)
+
+    @app.post("/technique/liens-orphelines")
+    def orphan_links(user: str = Depends(auth)):
+        from urllib.parse import quote
+
+        snap = technical_seo.latest(db) or {}
+        urls = [i["url"] for i in snap.get("issues", []) if i["code"] == "orpheline"][:5]
+        todo = [u for u in urls if not db.has_open_dedup("liens:" + (urlparse(u).path or "/"))]
+        if not todo:
+            return RedirectResponse("/technique?msg=" + quote(
+                "Les propositions de liens sont déjà dans ta file de validation (ou plus de page orpheline)."),
+                status_code=303)
+
+        def run():
+            ctx = context_factory()
+            for u in todo:
+                try:
+                    technical_seo.propose_orphan_links(ctx, u)
+                except Exception as exc:
+                    ctx.log(f"Liens vers page orpheline {u} : {str(exc)[:150]}")
+        threading.Thread(target=run, daemon=True).start()
+        return RedirectResponse("/technique?msg=" + quote(
+            f"Je prépare les liens vers {len(todo)} page(s) orpheline(s) : la proposition arrive dans ta file de "
+            "validation d'ici une minute. Tu pourras modifier chaque phrase avant de valider."), status_code=303)
 
     @app.post("/technique/agent/{code}")
     def tech_fix_with_agent(code: str, user: str = Depends(auth)):

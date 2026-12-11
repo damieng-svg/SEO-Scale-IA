@@ -195,6 +195,7 @@ def pending_publish(db: Database) -> list[dict]:
 def _queue_publish(db: Database, p: dict, msg: str) -> None:
     d = p["payload"]
     pages = ([d.get("url")] if d.get("url") else [pg["url"] for pg in d.get("pages", [])]
+             or list(dict.fromkeys(sg["page_source"] for sg in d.get("suggestions", [])))
              or list(dict.fromkeys(it.get("url") or it.get("page") for i, it in enumerate(d.get("items", []))
                                    if i not in set(d.get("exclus", [])))))
     items = [i for i in pending_publish(db) if i["id"] != p["id"]]

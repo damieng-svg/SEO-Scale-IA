@@ -78,6 +78,11 @@ passent par le SEO Director.</p>
     {% else %}
       <span class="muted">L'agent Webflow peut le corriger : connecte-le en haut de la page.</span>
     {% endif %}
+  {% elif g.code == 'orpheline' %}
+    <form method="post" action="/technique/liens-orphelines" style="margin:0">
+      <button class="btn ok">Proposer des liens vers {{ 'cette page' if g.pages|length == 1 else 'ces pages' }}</button>
+      <span class="muted">Je choisis les pages du site les plus proches du sujet et une phrase existante dans chacune. Tu valides, corriges ou refuses chaque phrase ; ensuite {{ "l'agent Webflow les pose lui-même" if mcp_ok else "tu les poses dans Webflow (ou connecte l'agent Webflow pour qu'il le fasse)" }}.</span>
+    </form>
   {% elif g.code in ('image_lourde', 'image_format') %}
     {% set cs = compression %}
     {% if cs.statut == 'en cours' %}<span>⏳ Compression en cours chez Webflow (lancée le {{ cs.le|paris }}). Recharge dans une minute.</span>
