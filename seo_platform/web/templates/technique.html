@@ -120,6 +120,9 @@ passent par le SEO Director.</p>
       </form>
     {% elif conv and not mcp_ok and (g.code == 'image_lourde' or not has_heavy) %}<span class="muted">Webflow peut les compresser en WebP : connecte l'agent Webflow en haut de la page.</span>
     {% elif not conv and g.code == 'image_format' %}<span class="muted">{{ g.etapes_webflow }}</span>{% endif %}
+  {% elif manual_steps(g) %}{% set ms = manual_steps(g) %}
+    <span><strong>À faire toi-même (1 minute, Webflow ne l'ouvre pas à l'API hors plan Enterprise) :</strong> <a href="{{ ms.lien }}" target="_blank" rel="noopener">ouvrir {{ ms.onglet }}</a>. {{ ms.explication }}</span>
+    {% if ms.lignes %}<table>{% for a, b in ms.lignes %}<tr><td><code>{{ a }}</code></td><td>→ <code>{{ b }}</code></td></tr>{% endfor %}</table>{% endif %}
   {% elif g.code in other_routes %}
     <span class="muted">{{ other_routes[g.code] }}</span>
   {% endif %}

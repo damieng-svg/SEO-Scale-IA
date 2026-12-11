@@ -489,6 +489,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
             "tag_codes": tech_api.TAG_CODES, "agent_running": webflow_agent._running,
             "compression": image_compress.state(db), "a_compresser": image_compress.candidates(snap),
             "redimension": json.loads(db.get_kv(image_compress.RESIZE_KEY) or "{}"),
+            "manual_steps": lambda g: webflow_agent.manual_steps(snap, g["code"], g["pages"]),
             "open_by_code": {p["payload"].get("code"): p for p in
                              db.list_proposals(status=[PENDING, "approved", "needs_revision"], kind="tech_fix", limit=200)},
         })

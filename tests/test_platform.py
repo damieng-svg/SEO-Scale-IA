@@ -2305,3 +2305,53 @@ def test_resize_heavy_webp_and_replace_on_pages(env, monkeypatch):
     assert any(a.get("update_asset", {}).get("alt_text") == "Damien Gendron" for a in calls)
     assert not any("delete_asset" in a for a in calls)  # l'original reste dans la médiathèque
     assert any(i["id"] == "redimension" for i in publisher.pending_publish(db))
+
+
+def test_conversion_text_replaced_without_ai():
+    import json as _json
+
+    from seo_platform.agents import link_inserter
+
+    calls = []
+
+    class M:
+        def call(self, name, args):
+            a = args["actions"][0]
+            calls.append(a)
+            if "list_pages" in a:
+                return _json.dumps({"pages": [{"id": "home", "publishedPath": "/"}]})
+            if "query_elements" in a:
+                return _json.dumps({"matches": [
+                    {"id": {"component": "home", "element": "wrap"}, "type": "Block",
+                     "children": [{"type": "Paragraph"}]},
+                    {"id": {"component": "home", "element": "btn"}, "type": "Link", "textContent": "Prendre rendez-vous",
+                     "children": [{"type": "String", "textContent": "Prendre rendez-vous"}]}]})
+            return "{}"
+
+    class Ctx:
+        webflow_mcp = M()
+
+        class settings:
+            webflow_site_id = "s"
+    p = {"payload": {"url": SITE, "texte_actuel": "Prendre rendez-vous", "texte_nouveau": "Réserver l'analyse offerte"}}
+    res = link_inserter.replace_text(Ctx, p)
+    assert res["fait"] and calls[-1]["set_text"] == {"id": {"component": "home", "element": "btn"},
+                                                     "text": "Réserver l'analyse offerte"}
+    p["payload"]["texte_actuel"] = "Absent de la page"
+    calls.clear()
+    M.call = lambda self, n, a: _json.dumps({"pages": [{"id": "home", "publishedPath": "/"}]}) \
+        if "list_pages" in a["actions"][0] else _json.dumps({"matches": []})
+    assert link_inserter.replace_text(Ctx, p) is None  # l'agent IA prend le relais
+
+
+def test_manual_settings_get_exact_values():
+    from seo_platform.agents import webflow_agent
+
+    snap = {"pages": {SITE: {"status": 200, "title": "Accueil SEO avocat", "noindex": False, "profondeur": 0},
+                      SITE + "blog/seo-local": {"status": 200, "title": "SEO local avocat", "noindex": False,
+                                                 "profondeur": 1}}, "issues": []}
+    ms = webflow_agent.manual_steps(snap, "erreur_http", [{"url": SITE + "blog/seo-local-ancien", "detail": "statut 404"}])
+    assert ms["lignes"] == [("/blog/seo-local-ancien", "/blog/seo-local")] and "publishing" in ms["lien"]
+    ms = webflow_agent.manual_steps(snap, "slash_duplique", [{"url": SITE + "contact/", "detail": ""}])
+    assert ms["lignes"] == [("/contact/", "/contact")]
+    assert webflow_agent.manual_steps(snap, "lente", []) is None

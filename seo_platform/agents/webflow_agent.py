@@ -206,6 +206,14 @@ def apply_card(ctx: Context, pid: int) -> str:
         except Exception as exc:
             ctx.log(f"Agent Webflow : alt non rédigés d'avance ({str(exc)[:120]}), l'agent les écrit lui-même")
         p = ctx.db.get_proposal(pid)
+    if p["kind"] == "conversion_test":  # texte simple : remplacé par le code ; sinon l'agent IA s'en charge
+        from . import link_inserter
+        try:
+            res = link_inserter.replace_text(ctx, p)
+        except Exception:
+            res = None
+        if res:
+            return _finish(ctx, pid, res, res["modifications"])
     if p["kind"] in ("internal_links", "page_insert"):  # sans IA : insertion exacte de ce qui est validé
         from . import link_inserter, page_insert
         try:
@@ -274,3 +282,52 @@ def apply_in_background(context_factory, pid: int) -> bool:
             apply_card(context_factory(), pid)
     threading.Thread(target=run, daemon=True).start()
     return True
+
+
+# ---- Ce que ni l'API ni le MCP ne permettent (hors plan Enterprise) : le réglage exact, avec le lien direct ------
+
+SETTINGS_URL = "https://webflow.com/dashboard/sites/seo-avocat/{tab}"
+
+
+def manual_steps(snap: dict | None, code: str, pages: list[dict]) -> dict | None:
+    """Pour un réglage à faire soi-même : l'onglet Webflow à ouvrir et les valeurs exactes à coller."""
+    import re
+    from urllib.parse import urlparse
+
+    from . import technical_seo
+
+    def path(u: str) -> str:
+        return urlparse(u).path or "/"
+    rows: list[tuple[str, str]] = []
+    if code == "erreur_http":
+        for pg in pages:
+            to = technical_seo.related_pages(snap, pg["url"], n=1) if snap else []
+            rows.append((path(pg["url"]), path(to[0]) if to else "/"))
+        return {"lien": SETTINGS_URL.format(tab="publishing"), "onglet": "Publishing › 301 redirects",
+                "explication": "Ajoute chaque ligne (ancienne adresse → nouvelle), puis publie. Nouvelle adresse = la "
+                               "page la plus proche du sujet : change-la si tu préfères.", "lignes": rows}
+    if code == "slash_duplique":
+        rows = [(path(pg["url"]), path(pg["url"]).rstrip("/") or "/") for pg in pages]
+        return {"lien": SETTINGS_URL.format(tab="publishing"), "onglet": "Publishing › 301 redirects",
+                "explication": "Redirige la version avec « / » final vers celle sans.", "lignes": rows}
+    if code == "redirection_en_chaine":
+        for pg in pages:
+            m = re.search(r"avant (\S+)", pg.get("detail", ""))
+            rows.append((path(pg["url"]), path(m.group(1)) if m else "?"))
+        return {"lien": SETTINGS_URL.format(tab="publishing"), "onglet": "Publishing › 301 redirects",
+                "explication": "Modifie la redirection existante pour qu'elle aille directement à l'adresse finale.",
+                "lignes": rows}
+    if code == "variante_non_redirigee":
+        return {"lien": SETTINGS_URL.format(tab="publishing"), "onglet": "Publishing › Production",
+                "explication": "Choisis www.seo-avocat.fr comme domaine par défaut (« Make default ») : les autres "
+                               "versions redirigeront dessus. Puis publie.", "lignes": []}
+    if code == "robot_bloque":
+        bots = [re.split(r"\s", pg.get("detail", ""))[0] for pg in pages]
+        return {"lien": SETTINGS_URL.format(tab="seo"), "onglet": "SEO › robots.txt",
+                "explication": "Supprime les lignes « Disallow » qui visent ces robots (ou leur bloc « User-agent ») : "
+                               + ", ".join(bots) + ". Puis publie.", "lignes": []}
+    if code == "soft_404":
+        return {"lien": SETTINGS_URL.format(tab="general"), "onglet": "Pages › 404",
+                "explication": "Vérifie que la page 404 existe et est publiée : une adresse inconnue doit répondre 404.",
+                "lignes": []}
+    return None

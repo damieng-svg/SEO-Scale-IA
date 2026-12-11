@@ -164,3 +164,38 @@ def apply_review(db, pid: int, keep: set[int], form: dict) -> None:
             sg["refus"] = reason
     db.update_payload(pid, p["payload"] | {"suggestions": sugs,
                                            "exclus": [i for i in range(len(sugs)) if i not in keep]})
+
+
+TEXT_TYPES = ("Heading", "Paragraph", "Link", "Button", "TextBlock", "Block", "ListItem")
+
+
+def replace_text(ctx, p: dict) -> dict | None:
+    """Test de conversion validé : remplace texte_actuel par texte_nouveau dans l'élément qui le porte, s'il est
+    en texte simple. None si l'élément n'est pas trouvé proprement (l'agent IA prend alors le relais)."""
+    mcp, site_id = ctx.webflow_mcp, ctx.settings.webflow_site_id
+    d = p["payload"]
+    old, new = (d.get("texte_actuel") or "").strip(), (d.get("texte_nouveau") or "").strip()
+    if not old or not new:
+        return None
+    path = urlparse(d.get("url", "")).path or "/"
+    pid = _page_id(mcp, site_id, path)
+    if not pid:
+        return None
+    nodes = _call(mcp, "data_element_tool", site_id, pid, [{"label": "texte", "query_elements": {"queries": [
+        {"label": "t", "element_filter": {"text": old[:60]}, "limit": 20, "children_depth": 2}]}}])
+
+    def own_text(n: dict) -> str:
+        return n.get("textContent") or _text(n)
+    cands = [n for n in nodes if n.get("type") in TEXT_TYPES and isinstance(n.get("id"), dict)
+             and _norm(old) in _norm(own_text(n))
+             and all(c.get("type") == "String" for c in n.get("children", []))]
+    if not cands:
+        return None
+    el = min(cands, key=lambda n: len(own_text(n)))
+    full = own_text(el)
+    i = _norm(full).find(_norm(old))
+    updated = full[:i] + new + full[i + len(old):]
+    _call(mcp, "data_element_tool", site_id, pid, [{"label": "texte", "set_text": {"id": el["id"], "text": updated}}])
+    return {"fait": True, "changements": [{"page": path, "element": el.get("type", "texte"), "avant": full,
+                                           "apres": updated}],
+            "a_faire_a_la_main": "", "modifications": [{"outil": "data_element_tool", "actions": ["set_text"]}]}
