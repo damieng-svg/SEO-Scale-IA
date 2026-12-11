@@ -1,6 +1,8 @@
 """Tableau de bord de validation (FastAPI + Jinja2)."""
 from __future__ import annotations
 
+import json
+import re
 import secrets
 from datetime import date, datetime, timedelta, timezone
 import threading
@@ -332,9 +334,25 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
                 link_inserter.apply_review(db, pid, set(garder), fields)
             else:
                 tech_api.apply_review(db, pid, set(garder), fields, date.today().isoformat())
+        cur = db.get_proposal(pid)
+        if cur and cur["kind"] == "schema_markup" and verdict == "approve" and cur["status"] == PENDING:
+            form = await request.form()
+            edited = str(form.get("jsonld_edit") or "").strip()
+            if edited:
+                edited = re.sub(r"^<script[^>]*>|</script>$", "", edited.strip(), flags=re.I).strip()
+                try:
+                    data = json.loads(edited)
+                except ValueError as exc:
+                    raise HTTPException(400, f"Ton JSON-LD modifié est illisible ({exc}). Corrige-le et revalide.")
+                data = technical_seo._strip_forbidden(data)
+                code = json.dumps(data, ensure_ascii=False, indent=2)
+                if code != cur["payload"]["jsonld"]:
+                    db.update_payload(pid, cur["payload"] | {"jsonld": code, "modifie_par_damien": True})
         p = db.decide(pid, verdict, comment.strip())
         if verdict == "approve":
             publisher.apply(db, settings, p)
+            if p["kind"] == "schema_markup" and p["payload"].get("remplace_invalide") and _mcp().connected:
+                _cleanup_in_background(pid)
             from ..agents import webflow_agent
             if p["kind"] in webflow_agent.KINDS and _mcp().connected:  # l'agent Webflow le fait à ta place
                 db.update_payload(pid, db.get_proposal(pid)["payload"] | {"application_en_cours": _now()})
@@ -488,29 +506,57 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
             image_compress.poll_in_background(db, mcp, settings.webflow_site_id)
         return RedirectResponse("/technique?msg=" + quote(msg) + "#images", status_code=303)
 
-    @app.post("/technique/liens-orphelines")
-    def orphan_links(user: str = Depends(auth)):
+    def _cleanup_in_background(pid: int):
+        from ..agents import embed_cleanup
+
+        def run():
+            ctx = _agent_context()
+            p = db.get_proposal(pid)
+            try:
+                msg = embed_cleanup.clean(ctx, p["payload"]["url"])
+            except Exception as exc:
+                msg = f"Nettoyage de l'ancien JSON-LD impossible : {str(exc)[:200]}"
+            p = db.get_proposal(pid)
+            db.update_payload(pid, p["payload"] | {"nettoyage": msg})
+        threading.Thread(target=run, daemon=True).start()
+
+    @app.post("/technique/jsonld-invalide")
+    def jsonld_fix(user: str = Depends(auth)):
         from urllib.parse import quote
 
         snap = technical_seo.latest(db) or {}
-        urls = [i["url"] for i in snap.get("issues", []) if i["code"] == "orpheline"][:5]
-        todo = [u for u in urls if not db.has_open_dedup("liens:" + (urlparse(u).path or "/"))]
-        if not todo:
-            return RedirectResponse("/technique?msg=" + quote(
-                "Les propositions de liens sont déjà dans ta file de validation (ou plus de page orpheline)."),
-                status_code=303)
+        urls = [i["url"] for i in snap.get("issues", []) if i["code"] == "jsonld_invalide"][:3]
 
         def run():
             ctx = context_factory()
-            for u in todo:
+            for u in urls:
                 try:
-                    technical_seo.propose_orphan_links(ctx, u)
+                    technical_seo.propose_schema(ctx, u, replace_invalid=True)
                 except Exception as exc:
-                    ctx.log(f"Liens vers page orpheline {u} : {str(exc)[:150]}")
+                    ctx.log(f"JSON-LD de remplacement {u} : {str(exc)[:150]}")
         threading.Thread(target=run, daemon=True).start()
         return RedirectResponse("/technique?msg=" + quote(
-            f"Je prépare les liens vers {len(todo)} page(s) orpheline(s) : la proposition arrive dans ta file de "
-            "validation d'ici une minute. Tu pourras modifier chaque phrase avant de valider."), status_code=303)
+            "Je rédige un JSON-LD valide pour remplacer le bloc illisible : la proposition arrive dans ta file de "
+            "validation d'ici une minute. Tu pourras le modifier avant de valider."), status_code=303)
+
+    @app.post("/technique/liens/{code}")
+    def links_for_problem(code: str, user: str = Depends(auth)):
+        from urllib.parse import quote
+
+        if code not in technical_seo.LINK_CODES:
+            raise HTTPException(404)
+
+        def run():
+            ctx = context_factory()
+            try:
+                n = technical_seo.propose_links_for(ctx, code)
+                ctx.log(f"Liens internes ({code}) : {n} proposition(s)")
+            except Exception as exc:
+                ctx.log(f"Liens internes ({code}) : {str(exc)[:150]}")
+        threading.Thread(target=run, daemon=True).start()
+        return RedirectResponse("/technique?msg=" + quote(
+            "Je prépare les propositions de liens : elles arrivent dans ta file de validation d'ici une minute "
+            "ou deux. Tu pourras modifier chaque phrase avant de valider."), status_code=303)
 
     @app.post("/technique/agent/{code}")
     def tech_fix_with_agent(code: str, user: str = Depends(auth)):

@@ -395,7 +395,7 @@ def _faq_questions(node) -> list[str]:
     return out
 
 
-def propose_schema(ctx: Context, url: str, mission: dict | None = None) -> int | None:
+def propose_schema(ctx: Context, url: str, mission: dict | None = None, replace_invalid: bool = False) -> int | None:
     path = urlparse(url).path or "/"
     key = f"schema:{path}"
     if ctx.db.has_open_dedup(key):
@@ -409,6 +409,8 @@ def propose_schema(ctx: Context, url: str, mission: dict | None = None) -> int |
         f"Fiche de l'agence :\n{profile_block(get_profile(ctx.db))}\n\n"
         "Rédige le balisage JSON-LD de cette page (schema.org) pour que Google et les IA comprennent qui est "
         "SEO Scale, ce que la page propose et qui l'a écrite."
+        + (" La page contient aujourd'hui un bloc JSON-LD illisible (JSON invalide) : le tien le remplacera."
+           if replace_invalid else "")
         + (f"\n\nMission du SEO Director : {mission.get('consigne', '')}" if mission else "")
     )
     proposal = ctx.llm.structured(system=ctx.system_prompt(AGENT), prompt=prompt, schema=SchemaProposal,
@@ -432,12 +434,13 @@ def propose_schema(ctx: Context, url: str, mission: dict | None = None) -> int |
         "etapes": ("Webflow > Pages > roue de la page > Custom code > « Inside <head> tag » : colle le bloc "
                    "ci-dessous (avec les balises <script>), Save, puis Publish. Je vérifie au contrôle suivant "
                    "que Google peut le lire."),
-    } | ({"mission": mission} if mission else {})
+    } | ({"mission": mission} if mission else {}) | ({"remplace_invalide": True} if replace_invalid else {})
     compliance = review(ctx, "données structurées JSON-LD (informations sur l'agence affichées par Google)", payload)
     label = "la page d'accueil" if path == "/" else path
     pid = ctx.db.add_proposal(
         agent=AGENT, kind="schema_markup", run_id=ctx.run_id, dedup_key=key,
-        title=f"Données structurées pour {label}", summary=proposal.explication, payload=payload,
+        title=(f"Données structurées illisibles à remplacer sur {label}" if replace_invalid
+               else f"Données structurées pour {label}"), summary=proposal.explication, payload=payload,
         compliance=compliance)
     ctx.log(f"Technical SEO : JSON-LD #{pid} pour {path}")
     return pid
@@ -454,7 +457,7 @@ def _target_queries(ctx: Context, url: str) -> list[str]:
     return [r.keys[0] for r in sorted(rows, key=lambda r: -r.impressions)[:8]]
 
 
-def related_pages(snap: dict, target: str, n: int = 3) -> list[str]:
+def related_pages(snap: dict, target: str, n: int = 3, shallow: bool = False) -> list[str]:
     """Pages du site les plus proches du sujet de la cible (mots communs du title et de l'adresse) :
     là où un lien vers elle est naturel pour le lecteur."""
     def words(u: str) -> set[str]:
@@ -463,22 +466,43 @@ def related_pages(snap: dict, target: str, n: int = 3) -> list[str]:
         return {w for w in txt.split() if len(w) > 3 and w not in ("avocat", "cabinet", "scale", "blog")}
     tw = words(target)
     cands = [u for u, _ in tech_crawl.ok_pages(snap["pages"]) if tech_crawl._norm(u) != target]
-    scored = sorted(cands, key=lambda u: (-len(words(u) & tw), not tech_crawl.is_article(u), u))
+    depth = lambda u: (snap["pages"].get(u) or {}).get("profondeur", 99)  # noqa: E731
+    if shallow:  # page trop profonde : le lien doit venir d'une page proche de l'accueil
+        cands = [u for u in cands if depth(u) <= 2] or cands
+    scored = sorted(cands, key=lambda u: (-len(words(u) & tw), depth(u) if shallow else 0,
+                                          not tech_crawl.is_article(u), u))
     return scored[:n]
 
 
-def propose_orphan_links(ctx: Context, url: str) -> int | None:
-    """Page orpheline : liens depuis les pages les plus proches de son sujet (Damien valide ou corrige)."""
+def propose_orphan_links(ctx: Context, url: str, motif: str = "orpheline") -> int | None:
+    """Page orpheline ou trop profonde : liens depuis les pages les plus proches de son sujet
+    (et proches de l'accueil pour une page profonde). Damien valide ou corrige chaque phrase."""
     snap = latest(ctx.db)
     if not snap:
         return None
     target = tech_crawl._norm(url)
-    return propose_links(ctx, snap, target=target, sources=related_pages(snap, target), orpheline=True)
+    return propose_links(ctx, snap, target=target, orpheline=motif,
+                         sources=related_pages(snap, target, shallow=motif == "profondeur"))
+
+
+LINK_CODES = ("orpheline", "profondeur", "sans_lien_offre")
+
+
+def propose_links_for(ctx: Context, code: str, max_targets: int = 5) -> int:
+    """Bouton de la page Technique : propositions de liens pour un type de problème. Renvoie le nombre de cartes."""
+    snap = latest(ctx.db) or {}
+    if code == "sans_lien_offre":
+        n = 0
+        while n < 3 and propose_links(ctx, snap):
+            n += 1
+        return n
+    urls = [i["url"] for i in snap.get("issues", []) if i["code"] == code][:max_targets]
+    return sum(1 for u in urls if propose_orphan_links(ctx, u, motif=code))
 
 
 def propose_links(ctx: Context, snap: dict | None = None, target: str | None = None,
                   mission: dict | None = None, sources: list[str] | None = None,
-                  orpheline: bool = False) -> int | None:
+                  orpheline: bool | str = False) -> int | None:
     """Phrases exactes à modifier dans des articles pour faire un lien vers une page qui vend (ou orpheline)."""
     snap = snap or latest(ctx.db)
     m = (snap or {}).get("maillage") or {}
@@ -506,7 +530,8 @@ def propose_links(ctx: Context, snap: dict | None = None, target: str | None = N
         return None
     tinfo = ctx.site.page(target)
     prompt = (
-        ("Page orpheline (aucun lien interne n'y mène : Google et les lecteurs ne la trouvent pas). "
+        ({"profondeur": "Page trop profonde (plus de 3 clics depuis l'accueil : Google la visite peu). "}.get(
+            orpheline, "Page orpheline (aucun lien interne n'y mène : Google et les lecteurs ne la trouvent pas). ")
          if orpheline else "")
         + f"Page {'cible' if orpheline else 'qui vend'} : {target}\nTitle : {tinfo.title if tinfo else ''}\nH1 : {tinfo.h1 if tinfo else ''}\n"
         f"Requêtes Google de cette page : {', '.join(_target_queries(ctx, target)) or 'inconnues'}\n"
@@ -532,11 +557,11 @@ def propose_links(ctx: Context, snap: dict | None = None, target: str | None = N
         return None
     label = "l'accueil" if target == tech_crawl._norm(ctx.settings.site_url) else urlparse(target).path
     if orpheline:
-        label += " (page orpheline)"
+        label += " (page trop profonde)" if orpheline == "profondeur" else " (page orpheline)"
     pid = ctx.db.add_proposal(
         agent=AGENT, kind="internal_links", run_id=ctx.run_id, dedup_key=key,
         title=f"{len(kept)} lien(s) interne(s) vers {label}", summary=plan.resume,
-        payload={"cible": target, "suggestions": kept, "orpheline": orpheline,
+        payload={"cible": target, "suggestions": kept, "orpheline": bool(orpheline), "motif": orpheline or "",
                  "etapes": ("Pour chaque article : ouvre la page dans le Designer, double-clique sur le texte, "
                             "remplace la phrase, sélectionne l'ancre, clique sur l'icône lien et colle l'URL cible. "
                             "Publish, puis « C'est fait » : je vérifie que les liens sont bien en place.")}

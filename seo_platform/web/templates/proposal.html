@@ -377,10 +377,19 @@
   {% if d.a_verifier %}<p><strong>À vérifier avant de valider :</strong></p><ul class="tight">{% for x in d.a_verifier %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
   {% if webflow_ok %}<p class="muted">Si tu valides, je l'ajoute moi-même dans Webflow (réglages SEO de la page), puis tu publies d'un clic depuis le tableau de bord.</p>
   {% else %}<p><strong>Dans Webflow :</strong> {{ d.etapes }}</p>{% endif %}
+  {% if d.remplace_invalide %}<p class="callout">La page contient un JSON-LD illisible. Celui-ci le remplace{% if mcp_ok %} ; à la validation, l'ancien bloc est aussi retiré des « HTML Embed » de la page{% endif %}.</p>{% endif %}
+  {% if p.status == "pending" %}
+  <textarea name="jsonld_edit" form="decision-form" style="min-height:260px;font-family:ui-monospace,Menlo,monospace;font-size:12px">&lt;script type="application/ld+json"&gt;
+{{ d.jsonld }}
+&lt;/script&gt;</textarea>
+  <p class="muted">Tu peux modifier le JSON-LD directement avant de valider (je vérifie qu'il est lisible et je retire toute note ou avis). Test possible sur validator.schema.org.</p>
+  {% else %}
   <textarea readonly onclick="this.select()" style="min-height:260px;font-family:ui-monospace,Menlo,monospace;font-size:12px">&lt;script type="application/ld+json"&gt;
 {{ d.jsonld }}
 &lt;/script&gt;</textarea>
-  <p class="muted">Clique dans le cadre pour tout sélectionner, puis copie. Tu peux le tester avant sur validator.schema.org.</p>
+  {% endif %}
+  {% if d.modifie_par_damien %}<p class="muted">Modifié par toi.</p>{% endif %}
+  {% if d.nettoyage %}<p><strong>Ancien bloc :</strong> {{ d.nettoyage }}</p>{% endif %}
   {% if p.apply_result %}<p><strong>Vérification :</strong> {{ p.apply_result }}</p>{% endif %}
   {% if p.status == "approved" %}<form method="post" action="/p/{{ p.id }}/fait"><button class="btn ok">C'est fait</button></form>{% endif %}
 </div>

@@ -2089,7 +2089,7 @@ def test_orphan_page_links_reviewed_then_placed_without_ai(env, monkeypatch):
 
     client = TestClient(create_app(settings, db, context_factory=factory))
     page = client.get("/technique", auth=("damien", "pw")).text
-    assert "/technique/liens-orphelines" in page
+    assert "/technique/liens/orpheline" in page
     pid = technical_seo.propose_orphan_links(factory(), target)
     assert pid
     p = db.get_proposal(pid)
@@ -2117,3 +2117,57 @@ def test_orphan_page_links_reviewed_then_placed_without_ai(env, monkeypatch):
     assert not any(n == "data_sites_tool" for n, _ in state["calls"])  # jamais de publication
     assert any(i["id"] == pid for i in publisher.pending_publish(db))
     assert link_inserter.build_html("a b c", "zzz", "x", "x", "/", []) is None
+
+
+def test_invalid_jsonld_replaced_edited_and_old_block_removed(env, monkeypatch):
+    import json as _json
+    import time as _time
+
+    from seo_platform.agents import embed_cleanup, technical_seo
+    from seo_platform.sources import webflow_mcp
+
+    settings, db, llm, factory = env
+    run_once(factory())
+    code = ('<div>garde</div><script type="application/ld+json">{"@type": "Org",}</script>'
+            '<script type="application/ld+json">{"@type": "WebPage"}</script>')
+    new, n = embed_cleanup.strip_invalid(code)
+    assert n == 1 and '"WebPage"' in new and "garde" in new and '"Org"' not in new
+    calls = []
+
+    def fake_call(self, name, args):
+        calls.append((name, args))
+        a = args["actions"][0]
+        if "list_pages" in a:
+            return _json.dumps({"pages": [{"id": "pg1", "publishedPath": "/etude-de-cas-maitre-valerie-cama"}]})
+        if "query_elements" in a:
+            return _json.dumps({"data": [{"matches": [{"id": {"component": "pg1", "element": "e1"}, "type": "HtmlEmbed"}]}]})
+        if "get_settings" in a:
+            return _json.dumps({"data": {"matches": [{"key": "code", "value": code}]}})
+        return "{}"
+    monkeypatch.setattr(webflow_mcp.WebflowMCP, "call", fake_call)
+    monkeypatch.setattr(webflow_mcp.WebflowMCP, "connected", property(lambda self: True))
+    client = TestClient(create_app(settings, db, context_factory=factory))
+    for p in db.list_proposals(kind="schema_markup", limit=50):
+        db.set_status(p["id"], "superseded")
+    db._conn.execute("DELETE FROM proposals WHERE kind = 'schema_markup'")
+    pid = technical_seo.propose_schema(factory(), SITE + "etude-de-cas-maitre-valerie-cama", replace_invalid=True)
+    page = client.get(f"/p/{pid}", auth=("damien", "pw")).text
+    assert 'name="jsonld_edit"' in page and "illisible" in page
+    r = client.post(f"/p/{pid}/decision", data={"verdict": "approve", "jsonld_edit": "{pas du json"},
+                    auth=("damien", "pw"))
+    assert r.status_code == 400 and db.get_proposal(pid)["status"] == "pending"
+    edited = '<script type="application/ld+json">{"@context": "https://schema.org", "@type": "Organization", ' \
+             '"name": "SEO Scale", "aggregateRating": {"ratingValue": 5}}</script>'
+    client.post(f"/p/{pid}/decision", data={"verdict": "approve", "jsonld_edit": edited}, auth=("damien", "pw"))
+    p = db.get_proposal(pid)
+    assert p["payload"]["modifie_par_damien"] and "aggregateRating" not in p["payload"]["jsonld"]
+    for _ in range(60):
+        if db.get_proposal(pid)["payload"].get("nettoyage"):
+            break
+        _time.sleep(0.05)
+    assert "1 bloc(s)" in db.get_proposal(pid)["payload"]["nettoyage"]
+    sets = [a for n, a in calls if "set_settings" in a["actions"][0]]
+    assert sets and '"Org"' not in sets[0]["actions"][0]["set_settings"]["operations"][0]["settings"][0]["static_text"]["value"]
+    # Boutons de liens pour les pages trop profondes / sans lien vers une page qui vend
+    assert client.post("/technique/liens/nimporte", auth=("damien", "pw")).status_code == 404
+    assert client.post("/technique/liens/profondeur", auth=("damien", "pw"), follow_redirects=False).status_code == 303

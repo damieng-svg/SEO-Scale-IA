@@ -45,12 +45,9 @@ AGENT_CODES = {
 # Pourquoi les autres restent ailleurs (affiché sous chaque problème)
 OTHER_ROUTES = {
     "jsonld_absent": "Données structurées : une proposition de balisage arrive chaque semaine, appliquée par l'API.",
-    "jsonld_invalide": "À corriger dans le code personnalisé de la page (Page settings › Custom code).",
-    "sans_lien_offre": "Demande d'ajouter une phrase avec lien : proposé chaque semaine (liens internes) puis appliqué par l'agent.",
     "contenu_pauvre": "Demande du contenu nouveau : c'est le travail du Content Strategist et du Content Writer.",
     "sans_cta": "Il faut créer un bouton : l'agent ne crée pas d'éléments (garde-fou). À faire dans le Designer.",
     "cta_hors_contenu": "Il faut créer un bouton dans le texte : l'agent ne crée pas d'éléments (garde-fou). À faire dans le Designer.",
-    "profondeur": "Se règle avec des liens internes (proposés chaque semaine).",
     "erreur_http": "Page en erreur : à republier ou à rediriger (redirections réservées au plan Enterprise de l'API).",
     "variante_non_redirigee": "Réglage du domaine dans Webflow (Site settings › Publishing), hors API.",
     "redirection_en_chaine": "Redirections : Site settings › Publishing › 301 redirects (pas d'accès API hors Enterprise).",
