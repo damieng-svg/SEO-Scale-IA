@@ -313,18 +313,18 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
         return RedirectResponse(f"/p/{pid}", status_code=303)
 
     @app.post("/p/{pid}/decision")
-    def decide(pid: int, verdict: str = Form(...), comment: str = Form(""), reponses: list[str] = Form([]),
-               garder: list[int] = Form([]), groupe: int = Form(0), user: str = Depends(auth)):
+    async def decide(pid: int, request: Request, verdict: str = Form(...), comment: str = Form(""),
+                     reponses: list[str] = Form([]), garder: list[int] = Form([]), groupe: int = Form(0),
+                     user: str = Depends(auth)):
         if verdict not in ("approve", "revise", "reject"):
             raise HTTPException(400)
         if verdict == "revise" and not comment.strip():
             raise HTTPException(400, "Indique ce qu'il faut corriger.")
         if verdict != "reject" and reponses:
             content_strategist.save_answers(db, pid, reponses)
-        if groupe:  # carte groupée : les lignes décochées ne sont pas appliquées
-            cur = db.get_proposal(pid)
-            n = len(cur["payload"].get("items", []))
-            db.update_payload(pid, cur["payload"] | {"exclus": [i for i in range(n) if i not in set(garder)]})
+        if groupe:  # carte groupée : textes modifiés par Damien, lignes décochées écartées (avec sa raison)
+            form = await request.form()
+            tech_api.apply_review(db, pid, set(garder), {k: str(v) for k, v in form.items()}, date.today().isoformat())
         p = db.decide(pid, verdict, comment.strip())
         if verdict == "approve":
             publisher.apply(db, settings, p)
@@ -461,7 +461,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
         return RedirectResponse(f"/p/{pid}" if pid else "/technique?msg=" + quote(msg), status_code=303)
 
     @app.post("/p/{pid}/deontologie")
-    def legal_fix(pid: int, user: str = Depends(auth)):
+    async def legal_fix(pid: int, request: Request, user: str = Depends(auth)):
         from urllib.parse import quote
 
         from ..agents import legal_reviewer
@@ -469,7 +469,12 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
         p = db.get_proposal(pid)
         if not p or not legal_reviewer.can_fix(p):
             raise HTTPException(400, "Rien à corriger sur cette carte.")
-        msg = legal_reviewer.apply_fixes(context_factory(), p)
+        form = await request.form()
+        checked = {int(v) for v in form.getlist("appliquer") if str(v).isdigit()}
+        choices = {i: {"appliquer": i in checked, "texte": str(form.get(f"texte_{i}") or ""),
+                       "raison": str(form.get(f"raison_{i}") or "")}
+                   for i in range(len(p["compliance"].get("problemes", [])))}
+        msg = legal_reviewer.apply_choices(context_factory(), p, choices, date.today().isoformat())
         return RedirectResponse(f"/p/{pid}?deonto=" + quote(msg) + "#deontologie", status_code=303)
 
     @app.post("/p/{pid}/retry")

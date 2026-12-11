@@ -29,3 +29,6 @@ contenu destiné au site d'un cabinet) — principes du RIN (notamment article 1
 Ne cite un numéro d'article que si tu en es certain ; sinon décris la règle et marque-la « à vérifier ».
 Verdict : « conforme » s'il n'y a rien ou seulement des suggestions, « a_corriger » s'il faut modifier
 avant publication, « bloquant » si le contenu ne doit pas être publié en l'état.
+Pour chaque problème, « extrait » est le passage exact copié du contenu, et « remplacement » le texte exact
+qui le remplace, prêt à publier (même longueur à peu près, même ton commercial). Laisse « remplacement » vide
+seulement si le problème ne se règle pas en remplaçant ce passage.

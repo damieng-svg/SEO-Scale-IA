@@ -88,7 +88,8 @@ def _tag_items(ctx: Context, snap: dict, issues: list[dict], busy: set[str], fee
                          for u, codes in need_llm)
             + "\n\nTitles des autres pages (à ne pas dupliquer) : "
             + json.dumps([t for u, t in titles.items() if u not in dict(need_llm)][:40], ensure_ascii=False)
-            + (f"\n\nRetour de Damien sur ta proposition précédente, à appliquer : {feedback}" if feedback else ""))
+            + (f"\n\nRetour de Damien sur ta proposition précédente, à appliquer : {feedback}" if feedback else "")
+            + _lessons(ctx.db))
         out = ctx.llm.structured(system=ctx.system_prompt(AGENT), prompt=prompt, schema=TagFixes, effort="medium",
                                  max_tokens=6000)
         fixes = {f.url: f.model_dump() for f in out.pages}
@@ -223,3 +224,48 @@ def convert_now(ctx: Context) -> tuple[int | None, str]:
         return None, (f"{replaced} carte(s) remplacée(s), mais rien à corriger par l'API aujourd'hui."
                       if replaced else "Rien que l'API sache corriger dans le dernier contrôle.")
     return pid, f"{replaced} carte(s) « à la main » remplacée(s) par une seule carte à valider."
+
+
+# ---- Revue ligne par ligne par Damien -------------------------------------------------------------
+
+REFUS_KEY = "tech_api_refus"  # désaccords motivés de Damien, relus par l'IA avant la carte suivante
+
+
+def refusals(db) -> list[dict]:
+    return json.loads(db.get_kv(REFUS_KEY) or "[]")
+
+
+def apply_review(db, pid: int, keep: set[int], form: dict, today: str) -> None:
+    """Applique les textes modifiés à la main et note les lignes écartées avec leur raison."""
+    p = db.get_proposal(pid)
+    items, refus = p["payload"].get("items", []), refusals(db)
+    for i, it in enumerate(items):
+        if it["type"] == "balises":
+            for field, name in (("title", f"title_{i}"), ("meta_description", f"meta_{i}")):
+                v = (form.get(name) or "").strip()
+                if v and v != it[field]:
+                    it.setdefault("modifie_par_damien", {})[field] = {"ia": it[field], "damien": v}
+                    it[field] = v
+        elif it["type"] == "alt":
+            v = (form.get(f"alt_{i}") or "").strip()
+            if v and v != it.get("alt"):
+                it.setdefault("modifie_par_damien", {})["alt"] = {"ia": it.get("alt", ""), "damien": v}
+                it["alt"], it["decorative"] = v, False
+        reason = (form.get(f"raison_{i}") or "").strip()
+        if i not in keep and reason:
+            it["refus"] = reason
+            refus.append({"date": today, "type": it["type"], "cible": it.get("url") or it.get("src"),
+                          "propose": it.get("title") or it.get("alt") or "", "raison": reason})
+    db.set_kv(REFUS_KEY, json.dumps(refus[-40:], ensure_ascii=False))
+    db.update_payload(pid, p["payload"] | {"items": items, "exclus": [i for i in range(len(items)) if i not in keep]})
+
+
+def _lessons(db) -> str:
+    """Ce que Damien a corrigé ou refusé : relu par l'IA avant de rédiger les balises suivantes."""
+    lines = [f"- {r['date']} refusé « {r['propose']} » ({r['cible']}) : {r['raison']}" for r in refusals(db)[-12:]]
+    for p in db.list_proposals(kind=KIND, status=["applied", "approved"], limit=10):
+        for it in p["payload"].get("items", []):
+            for f, ch in (it.get("modifie_par_damien") or {}).items():
+                lines.append(f"- {f} réécrit par Damien : « {ch['ia']} » → « {ch['damien']} »")
+    return ("\n\nCe que Damien a corrigé ou refusé sur tes propositions précédentes (suis ses préférences) :\n"
+            + "\n".join(lines[-20:])) if lines else ""

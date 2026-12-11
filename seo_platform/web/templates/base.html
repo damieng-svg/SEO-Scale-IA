@@ -106,6 +106,11 @@ ul.tight{margin:6px 0;padding-left:20px}ul.tight li{margin:3px 0}
   h1{font-size:24px}
   .diff{grid-template-columns:1fr}
 }
+.revline{border-top:1px solid var(--line);padding:12px 0;display:flex;gap:12px;align-items:flex-start}
+.revline > input[type=checkbox]{margin-top:4px;width:18px;height:18px;flex:none;accent-color:#587219}
+.revline input:not([type]), .revline textarea{width:100%;margin:2px 0 6px}
+.revline details.disagree{margin-top:4px}.revline details.disagree input{margin-top:6px}
+.count{font-size:12px;color:var(--muted,#5c615d);margin:-4px 0 6px}.count.over{color:var(--bad);font-weight:600}
 </style>
 </head>
 <body>
@@ -137,5 +142,20 @@ ul.tight{margin:6px 0;padding-left:20px}ul.tight li{margin:3px 0}
 {% block content %}{% endblock %}
 </main>
 </div>
+<script>
+document.querySelectorAll('.counted').forEach(function (el) {
+  var c = document.createElement('div'); c.className = 'count'; el.after(c);
+  var max = +el.dataset.max;
+  function upd() { var n = el.value.length; c.textContent = n + ' / ' + max + ' caractères'; c.classList.toggle('over', n > max); }
+  el.addEventListener('input', upd); upd();
+});
+// Écrire une raison de désaccord décoche la ligne
+document.querySelectorAll('.revline details.disagree input').forEach(function (el) {
+  el.addEventListener('input', function () {
+    var box = el.closest('.revline').querySelector(':scope > input[type=checkbox]');
+    if (box && el.value.trim()) box.checked = false;
+  });
+});
+</script>
 </body>
 </html>

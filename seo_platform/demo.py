@@ -685,6 +685,7 @@ def _compliance():
             regle="Interdiction des mentions comparatives (RIN, art. 10)",
             explication="Conseiller à un avocat de se présenter comme « le meilleur » l'exposerait à des poursuites.",
             correction_proposee="Mettez en avant des éléments objectifs : domaines d'intervention, expérience, ressort.",
+            remplacement="Mettez en avant vos domaines d'intervention, votre expérience et votre ressort.",
             gravite="a_corriger")],
     )
 

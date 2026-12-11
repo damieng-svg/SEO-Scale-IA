@@ -374,6 +374,8 @@ class ComplianceIssue(BaseModel):
     regle: str
     explication: str
     correction_proposee: str
+    remplacement: str = Field(description="Texte exact qui remplace l'extrait, prêt à publier ; vide si le "
+                                          "problème ne se règle pas en remplaçant ce passage")
     gravite: Literal["bloquant", "a_corriger", "suggestion"]
 
 

@@ -1673,10 +1673,17 @@ def test_webflow_auto_apply_schema_alts_and_publish(env):
     db.update_payload(bundle["id"], bundle["payload"] | {"items": items})
     client = TestClient(create_app(settings, db, context_factory=factory))
     html = client.get(f"/p/{bundle['id']}", auth=("damien", "pw")).text
-    assert 'form="decision-form"' in html and "Balises" in html
+    assert 'form="decision-form"' in html and "Balises" in html and "Appliquer la sélection dans Webflow" in html
+    assert f'name="title_' in html and 'data-max="60"' in html
     # Damien décoche l'image puis la recoche : ici on garde tout sauf une éventuelle 2e image
     extra_alts = [i for i, it in enumerate(items) if it["type"] == "alt" and i != ai]
-    db.update_payload(bundle["id"], bundle["payload"] | {"items": items, "exclus": extra_alts})
+    db.update_payload(bundle["id"], bundle["payload"] | {"items": items})
+    ti = next(i for i, it in enumerate(items) if it["type"] == "balises")
+    form = {f"title_{ti}": "Référencement avocat : le guide | SEO Scale"} | {f"raison_{i}": "Image décorative" for i in extra_alts}
+    tech_api.apply_review(db, bundle["id"], {i for i in range(len(items)) if i not in extra_alts}, form, "2026-12-11")
+    bundle = db.get_proposal(bundle["id"])
+    assert bundle["payload"]["items"][ti]["title"] == "Référencement avocat : le guide | SEO Scale"
+    assert "modifie_par_damien" in bundle["payload"]["items"][ti]
     msg = publisher.apply(db, settings, db.decide(bundle["id"], "approve"), webflow=wf)
     puts = [c for c in calls if c[0] == "PUT" and "/v2/pages/" in c[1]]
     assert ("PUT", "https://api.webflow.com/v2/pages/pb") in [(m, u) for m, u, _ in puts]
@@ -1746,19 +1753,43 @@ def test_tech_via_api_button(env):
 
 
 def test_apply_legal_reviewer_fixes(env):
+    import json as _json
+
+    from seo_platform.agents import legal_reviewer
+
     settings, db, llm, factory = env
     run_once(factory())
     meta = db.list_proposals(status="pending", kind="meta_update")[0]
     client = TestClient(create_app(settings, db, context_factory=factory))
-    assert "Appliquer les corrections du Legal Reviewer" in client.get(f"/p/{meta['id']}", auth=("damien", "pw")).text
-    r = client.post(f"/p/{meta['id']}/deontologie", auth=("damien", "pw"), follow_redirects=False)
+    html = client.get(f"/p/{meta['id']}", auth=("damien", "pw")).text
+    assert "Appliquer mes choix" in html and 'name="texte_0"' in html and "accord ?" in html
+    # Passage absent mot pour mot : l'IA localise et remplace, puis nouvelle relecture
+    r = client.post(f"/p/{meta['id']}/deontologie", data={"appliquer": "0", "texte_0": ""},
+                    auth=("damien", "pw"), follow_redirects=False)
     assert r.status_code == 303 and "deonto=" in r.headers["location"]
     after = db.get_proposal(meta["id"])
-    fixed = after["payload"]["corrections_deontologie"]
-    assert len(fixed) == 1 and "(corrigé)" in fixed[0]["apres"]
-    import json as _json
+    assert len(after["payload"]["corrections_deontologie"]) == 1
     body = _json.dumps({k: v for k, v in after["payload"].items() if k != "corrections_deontologie"}, ensure_ascii=False)
     assert "(corrigé)" in body and after["payload"]["url"] == meta["payload"]["url"]
     page = client.get(r.headers["location"], auth=("damien", "pw")).text
-    assert "1 correction(s) appliquée(s)" in page and "1 non appliquée(s)" in page
-    assert ("ComplianceReport" in [c[0] for c in llm.calls[-1:]])  # nouvelle relecture
+    assert "1 correction(s) appliquée(s)" in page and "1 passage(s) introuvable(s)" in page
+
+    # Texte écrit par Damien, remplacé tel quel (sans appel à l'IA)
+    after["compliance"]["problemes"][0]["extrait"] = after["payload"]["title"]
+    db.update_compliance(meta["id"], after["compliance"])
+    n_calls = len([c for c in llm.calls if c[0] == "LegalFixes"])
+    client.post(f"/p/{meta['id']}/deontologie", data={"appliquer": "0", "texte_0": "Mon title à moi | SEO Scale"},
+                auth=("damien", "pw"))
+    after = db.get_proposal(meta["id"])
+    assert after["payload"]["title"] == "Mon title à moi | SEO Scale"
+    assert len([c for c in llm.calls if c[0] == "LegalFixes"]) == n_calls
+    assert after["payload"]["corrections_deontologie"][-1]["par"] == "damien"
+
+    # Désaccord motivé : remarque retirée, gardée comme jurisprudence pour la relecture suivante
+    client.post(f"/p/{meta['id']}/deontologie", data={"raison_0": "Ce n'est pas comparatif, c'est un fait."},
+                auth=("damien", "pw"))
+    after = db.get_proposal(meta["id"])
+    assert after["compliance"]["verdict"] == "conforme" and after["compliance"]["contestees"]
+    assert legal_reviewer.disagreements(db)[-1]["raison"] == "Ce n'est pas comparatif, c'est un fait."
+    legal_reviewer.review(factory(), "test", {"x": "y"})
+    assert "Ce n'est pas comparatif" in llm.calls[-1][1]
