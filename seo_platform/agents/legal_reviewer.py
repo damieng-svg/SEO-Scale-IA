@@ -30,7 +30,7 @@ def review(ctx: Context, content_type: str, content: dict) -> dict:
 FIXABLE = ("bloquant", "a_corriger")
 SKIP_KEYS = {"url", "path", "cible", "page_source", "src", "page", "code", "codes", "mission", "images", "svg",
              "jsonld", "donnees", "corrections_deontologie"}
-CONTENT_TYPES = {"meta_update": "balise title et meta description", "content_brief": "brief de contenu",
+CONTENT_TYPES = {"page_insert": "bloc ajouté à une page du site (section ou bouton de réservation)", "meta_update": "balise title et meta description", "content_brief": "brief de contenu",
                  "schema_markup": "données structurées JSON-LD", "internal_links": "phrases de liens internes",
                  "authority_outreach": "message de prise de contact", "conversion_test": "texte de test de conversion",
                  "tech_bundle": "balises title, meta description et textes alternatifs",

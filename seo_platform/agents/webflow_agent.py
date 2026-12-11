@@ -18,7 +18,7 @@ from .base import Context
 
 AGENT = "technical_seo"
 FINISH = "rendre_application"
-KINDS = ("tech_fix", "internal_links", "conversion_test")
+KINDS = ("tech_fix", "internal_links", "conversion_test", "page_insert")
 ALLOWED_TOOLS = {"webflow_guide_tool", "data_pages_tool", "data_element_tool", "data_element_settings_tool",
                  "data_assets_tool", "data_sitemap_tool"}
 FORBIDDEN = ("remove", "delete", "publish", "merge", "create", "move", "set_style", "set_visibility", "bulk_",
@@ -45,9 +45,6 @@ AGENT_CODES = {
 # Pourquoi les autres restent ailleurs (affiché sous chaque problème)
 OTHER_ROUTES = {
     "jsonld_absent": "Données structurées : une proposition de balisage arrive chaque semaine, appliquée par l'API.",
-    "contenu_pauvre": "Demande du contenu nouveau : c'est le travail du Content Strategist et du Content Writer.",
-    "sans_cta": "Il faut créer un bouton : l'agent ne crée pas d'éléments (garde-fou). À faire dans le Designer.",
-    "cta_hors_contenu": "Il faut créer un bouton dans le texte : l'agent ne crée pas d'éléments (garde-fou). À faire dans le Designer.",
     "erreur_http": "Page en erreur : à republier ou à rediriger (redirections réservées au plan Enterprise de l'API).",
     "variante_non_redirigee": "Réglage du domaine dans Webflow (Site settings › Publishing), hors API.",
     "redirection_en_chaine": "Redirections : Site settings › Publishing › 301 redirects (pas d'accès API hors Enterprise).",
@@ -209,10 +206,10 @@ def apply_card(ctx: Context, pid: int) -> str:
         except Exception as exc:
             ctx.log(f"Agent Webflow : alt non rédigés d'avance ({str(exc)[:120]}), l'agent les écrit lui-même")
         p = ctx.db.get_proposal(pid)
-    if p["kind"] == "internal_links":  # sans IA : remplacement exact du paragraphe validé
-        from . import link_inserter
+    if p["kind"] in ("internal_links", "page_insert"):  # sans IA : insertion exacte de ce qui est validé
+        from . import link_inserter, page_insert
         try:
-            res = link_inserter.apply(ctx, p)
+            res = (link_inserter if p["kind"] == "internal_links" else page_insert).apply(ctx, p)
         except Exception as exc:
             res = {"fait": False, "changements": [], "a_faire_a_la_main": "", "modifications": [],
                    "erreur": str(exc)[:300]}

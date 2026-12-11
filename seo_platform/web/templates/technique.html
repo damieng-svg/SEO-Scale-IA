@@ -78,6 +78,11 @@ passent par le SEO Director.</p>
     {% else %}
       <span class="muted">L'agent Webflow peut le corriger : connecte-le en haut de la page.</span>
     {% endif %}
+  {% elif g.code in ('sans_cta', 'cta_hors_contenu', 'contenu_pauvre') %}
+    <form method="post" action="/technique/ajout/{{ g.code }}" style="margin:0">
+      <button class="btn ok">{{ 'Proposer une section à ajouter' if g.code == 'contenu_pauvre' else 'Proposer un bouton de réservation' }}</button>
+      <span class="muted">{% if g.code == 'contenu_pauvre' %}Une section utile (intertitre et paragraphes) rédigée dans le ton de la page{% else %}Une phrase d'accroche et ton bouton de réservation habituel, placés dans le texte{% endif %}, relue par le Legal Reviewer. Tu modifies ou valides ; {{ "elle est ajoutée à la page par la plateforme, avec le style de ton site, sans rien publier" if mcp_ok else "connecte l'agent Webflow pour qu'elle soit ajoutée sans toi" }}.</span>
+    </form>
   {% elif g.code == 'jsonld_invalide' %}
     <form method="post" action="/technique/jsonld-invalide" style="margin:0">
       <button class="btn ok">Proposer un JSON-LD de remplacement</button>

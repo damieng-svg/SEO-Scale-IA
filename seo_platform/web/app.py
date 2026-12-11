@@ -175,6 +175,7 @@ KIND_LABELS = {
     "conversion_test": "Test conversion",
     "google_rules": "Règles Google",
     "tech_bundle": "Corrections auto",
+    "page_insert": "Ajout sur une page",
 }
 STATUS_LABELS = {
     "pending": "À valider",
@@ -276,7 +277,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
         return TEMPLATES.TemplateResponse(request, "dashboard.html", {
             "pending": pending,
             "my_actions": sorted((p for k in ("owner_action", "tech_fix", "schema_markup", "internal_links",
-                                              "article_draft", "authority_outreach", "conversion_test")
+                                              "article_draft", "authority_outreach", "conversion_test", "page_insert")
                                   for p in db.list_proposals(status="approved", kind=k, limit=20)), key=lambda p: -p["id"]),
             "tech": tech_crawl.summary(technical_seo.latest(db), for_agent=False),
             "relances": authority.follow_ups(db, date.today()),
@@ -335,6 +336,9 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
             else:
                 tech_api.apply_review(db, pid, set(garder), fields, date.today().isoformat())
         cur = db.get_proposal(pid)
+        if cur and cur["kind"] == "page_insert" and verdict == "approve" and cur["status"] == PENDING:
+            from ..agents import page_insert
+            page_insert.apply_review(db, pid, {k: str(v) for k, v in (await request.form()).items()})
         if cur and cur["kind"] == "schema_markup" and verdict == "approve" and cur["status"] == PENDING:
             form = await request.form()
             edited = str(form.get("jsonld_edit") or "").strip()
@@ -366,7 +370,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
         if p and p["kind"] == "authority_outreach":
             authority.mark_sent(db, pid, date.today().isoformat())
             return RedirectResponse("/", status_code=303)
-        if p and p["kind"] in ("owner_action", "tech_fix", "schema_markup", "internal_links", "conversion_test") \
+        if p and p["kind"] in ("owner_action", "tech_fix", "schema_markup", "internal_links", "conversion_test",
+                                  "page_insert") \
                 and p["status"] == "approved":
             from ..db import now_iso
             db.set_status(pid, "applied", applied_at=now_iso(), apply_result=(
@@ -538,6 +543,30 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
         return RedirectResponse("/technique?msg=" + quote(
             "Je rédige un JSON-LD valide pour remplacer le bloc illisible : la proposition arrive dans ta file de "
             "validation d'ici une minute. Tu pourras le modifier avant de valider."), status_code=303)
+
+    @app.post("/technique/ajout/{code}")
+    def addition_for_problem(code: str, user: str = Depends(auth)):
+        from urllib.parse import quote
+
+        from ..agents import page_insert
+        if code not in page_insert.CTA_CODES + page_insert.SECTION_CODES:
+            raise HTTPException(404)
+        mode = "cta" if code in page_insert.CTA_CODES else "section"
+        snap = technical_seo.latest(db) or {}
+        urls = [i["url"] for i in snap.get("issues", []) if i["code"] == code][:3]
+
+        def run():
+            ctx = context_factory()
+            for u in urls:
+                try:
+                    page_insert.propose(ctx, u, mode)
+                except Exception as exc:
+                    ctx.log(f"Ajout {mode} sur {u} : {str(exc)[:150]}")
+        threading.Thread(target=run, daemon=True).start()
+        return RedirectResponse("/technique?msg=" + quote(
+            f"Je prépare {'le bouton de réservation' if mode == 'cta' else 'la section à ajouter'} "
+            f"({len(urls)} page(s)) : relu par le Legal Reviewer, il arrive dans ta file de validation d'ici une "
+            "minute ou deux. Tu pourras tout modifier avant de valider."), status_code=303)
 
     @app.post("/technique/liens/{code}")
     def links_for_problem(code: str, user: str = Depends(auth)):

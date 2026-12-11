@@ -473,6 +473,16 @@ def _schema():
     )
 
 
+def _addition():
+    return s.PageAddition(
+        apres="Un cabinet de droit de la famille a doublé ses demandes de rendez-vous en neuf mois grâce au SEO local.",
+        titre="Combien de temps avant les premiers rendez-vous ?",
+        paragraphes=["Comptez trois à six mois pour les premières demandes qualifiées.",
+                     "Le délai dépend surtout de la concurrence dans votre barreau."],
+        accroche="Vous voulez savoir où en est votre cabinet ?", bouton="Réserver l'analyse offerte",
+        pourquoi="Le lecteur vient de voir un résultat : c'est le moment où il se demande si c'est possible pour lui.")
+
+
 def _links():
     return s.LinkPlan(
         resume="Deux articles très lus renvoient enfin vers l'étude de cas, la page qui rassure avant la réservation.",
@@ -817,7 +827,7 @@ CANNED = {
     s.GuidelineWatch: lambda: s.GuidelineWatch(pertinent=True, resume="Google rappelle l'importance de l'expérience "
                                                "vécue et des images originales pour ses réponses IA.", nouvelles_regles=[
         s.NewRule(regle="Privilégier des images originales (captures, schémas maison) aux images de banque.",
-                  famille="Images et vidéo", source="")]), s.TechAudit: _audit, s.SchemaProposal: _schema, s.LinkPlan: _links,
+                  famille="Images et vidéo", source="")]), s.TechAudit: _audit, s.SchemaProposal: _schema, s.LinkPlan: _links, s.PageAddition: _addition,
     s.AltTexts: lambda: s.AltTexts(images=[s.AltText(
         src=SITE + "images/b.webp", alt="Damien Gendron en rendez-vous avec une avocate dans son cabinet",
         decorative=False)]),

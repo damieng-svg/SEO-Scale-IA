@@ -371,6 +371,29 @@
   {% if p.apply_result %}<p><strong>Résultat :</strong> {{ p.apply_result }}</p>{% endif %}
 </div>
 
+{% elif p.kind == "page_insert" %}
+{% set editable = p.status == "pending" %}
+<div class="card">
+  <p><strong>Page :</strong> <a href="{{ d.url }}" target="_blank" rel="noopener">{{ d.url }}</a></p>
+  <p class="muted">Ajouté juste après le paragraphe qui contient : « {{ d.apres }} »</p>
+  {% if editable %}<p class="muted">Modifie directement les textes si tu veux, puis « Valider » : {{ "la plateforme l'ajoute à la page avec le style de ton site, sans publier." if mcp_ok else "connecte l'agent Webflow pour qu'il soit ajouté sans toi." }}</p>{% endif %}
+  {% if d.mode == "section" %}
+    <label class="muted" style="font-size:12px">Intertitre (H2)</label>
+    {% if editable %}<input name="titre_edit" form="decision-form" value="{{ d.titre }}">{% else %}<h3 style="margin:4px 0">{{ d.titre }}</h3>{% endif %}
+    <label class="muted" style="font-size:12px">Paragraphes (une ligne vide entre deux paragraphes)</label>
+    {% if editable %}<textarea name="paragraphes_edit" form="decision-form" style="min-height:180px">{{ d.paragraphes|join('\n\n') }}</textarea>
+    {% else %}{% for x in d.paragraphes %}<p>{{ x }}</p>{% endfor %}{% endif %}
+  {% else %}
+    <label class="muted" style="font-size:12px">Phrase d'accroche</label>
+    {% if editable %}<input name="accroche_edit" form="decision-form" value="{{ d.accroche }}">{% else %}<p>{{ d.accroche }}</p>{% endif %}
+    <label class="muted" style="font-size:12px">Texte du bouton (même style et même lien que le bouton de réservation de l'accueil)</label>
+    {% if editable %}<input name="bouton_edit" form="decision-form" value="{{ d.bouton }}" data-max="40" class="counted">{% else %}<p><span class="btn ok" style="pointer-events:none">{{ d.bouton }}</span></p>{% endif %}
+  {% endif %}
+  <p class="muted">{{ d.pourquoi }}{% if d.modifie_par_damien %} · modifié par toi{% endif %}</p>
+  {% if p.apply_result %}<p><strong>Résultat :</strong> {{ p.apply_result }}</p>{% endif %}
+  {% if p.status == "approved" %}<form method="post" action="/p/{{ p.id }}/fait"><button class="btn ok">C'est fait</button></form>{% endif %}
+</div>
+
 {% elif p.kind == "schema_markup" %}
 <div class="card">
   <p><strong>Page :</strong> <a href="{{ d.url }}" target="_blank" rel="noopener">{{ d.url }}</a> · types : {% for t in d.types %}<span class="badge">{{ t }}</span> {% endfor %}</p>
@@ -395,7 +418,7 @@
 </div>
 {% endif %}
 
-{% if p.kind in ("tech_fix", "internal_links", "conversion_test") and (d.application_webflow or d.application_en_cours or (mcp_ok and p.status == "approved")) %}
+{% if p.kind in ("tech_fix", "internal_links", "conversion_test", "page_insert") and (d.application_webflow or d.application_en_cours or (mcp_ok and p.status == "approved")) %}
 <div class="card" id="agent-webflow">
   <h3 style="margin-top:0">Agent Webflow</h3>
   {% set running = agent_running(p) %}

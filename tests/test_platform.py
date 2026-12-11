@@ -2171,3 +2171,81 @@ def test_invalid_jsonld_replaced_edited_and_old_block_removed(env, monkeypatch):
     # Boutons de liens pour les pages trop profondes / sans lien vers une page qui vend
     assert client.post("/technique/liens/nimporte", auth=("damien", "pw")).status_code == 404
     assert client.post("/technique/liens/profondeur", auth=("damien", "pw"), follow_redirects=False).status_code == 303
+
+
+def test_page_additions_booking_button_and_section(env, monkeypatch):
+    import json as _json
+    import time as _time
+
+    from seo_platform.agents import page_insert
+    from seo_platform.sources import webflow_mcp
+
+    settings, db, llm, factory = env
+    run_once(factory())
+    phrase = "Un cabinet de droit de la famille a doublé ses demandes de rendez-vous en neuf mois grâce au SEO local."
+    st = {"html": [], "inserted": False}
+
+    def fake_call(self, name, args):
+        a = args["actions"][0]
+        if "list_pages" in a:
+            return _json.dumps({"pages": [{"id": "pg1", "publishedPath": "/blog/referencement-avocat"},
+                                          {"id": "home", "publishedPath": "/"}]})
+        if "query_elements" in a:
+            q = a["query_elements"]["queries"][0]["element_filter"]
+            if q.get("type") == "Link":
+                return _json.dumps({"matches": [
+                    {"id": {"component": "home", "element": "l1"}, "type": "Link", "styleNames": ["navbar_link"],
+                     "settings": {"link": {"href": "/blog"}}},
+                    {"id": {"component": "home", "element": "l2"}, "type": "Link", "styleNames": ["button", "is-lime"],
+                     "settings": {"link": {"href": "https://cal.com/seo-scale/30min"}}}]})
+            if q.get("type") == "Heading":
+                return _json.dumps({"matches": [{"id": {"component": "pg1", "element": "h"}, "type": "Heading",
+                                                 "styleNames": ["heading-style-h2"], "headingLevel": 2}]})
+            items = [{"id": {"component": "pg1", "element": "p1"}, "type": "Paragraph", "styleNames": ["text-body"],
+                      "children": [{"type": "String", "textContent": phrase}]}]
+            if st["inserted"]:
+                import re as _re
+                txt = html.unescape(_re.sub(r"<[^>]+>", " ", st["html"][-1]))
+                items.append({"id": {"component": "pg1", "element": "p2"}, "type": "Paragraph",
+                              "children": [{"type": "String", "textContent": txt}]})
+            return _json.dumps({"matches": items})
+        if "build_label" in a:
+            st["html"].append(a["html"])
+            st["inserted"] = True
+        return "{}"
+    monkeypatch.setattr(webflow_mcp.WebflowMCP, "call", fake_call)
+    monkeypatch.setattr(webflow_mcp.WebflowMCP, "connected", property(lambda self: True))
+    client = TestClient(create_app(settings, db, context_factory=factory))
+    url = SITE + "blog/referencement-avocat"
+    cta = page_insert.propose(factory(), url, "cta")
+    sec = page_insert.propose(factory(), url, "section")
+    assert cta and sec and page_insert.propose(factory(), url, "cta") is None  # pas de doublon
+    assert db.get_proposal(cta)["payload"]["titre"] == "" and db.get_proposal(sec)["payload"]["bouton"] == ""
+    assert db.get_proposal(cta)["compliance"]  # relu par le Legal Reviewer
+    page = client.get(f"/p/{cta}", auth=("damien", "pw")).text
+    assert 'name="bouton_edit"' in page
+    client.post(f"/p/{cta}/decision", data={"verdict": "approve", "bouton_edit": "Réserver un appel",
+                                            "accroche_edit": "On en parle 30 minutes ?"}, auth=("damien", "pw"))
+    for _ in range(60):
+        if db.get_proposal(cta)["status"] == "applied":
+            break
+        _time.sleep(0.05)
+    assert db.get_proposal(cta)["payload"]["modifie_par_damien"]["bouton"]["damien"] == "Réserver un appel"
+    h = st["html"][0]
+    assert 'class="button is-lime"' in h and "utm_content=blog/referencement-avocat" in h and "Réserver un appel" in h
+    assert '<p class="text-body">On en parle 30 minutes ?</p>' in h
+    assert db.get_proposal(cta)["status"] == "applied"
+    page = client.get(f"/p/{sec}", auth=("damien", "pw")).text
+    assert 'name="paragraphes_edit"' in page
+    client.post(f"/p/{sec}/decision", data={"verdict": "approve", "titre_edit": "Combien de temps ?",
+                                            "paragraphes_edit": "Comptez trois à six mois pour les premières demandes "
+                                                                "qualifiées.\n\nUn second paragraphe."},
+                auth=("damien", "pw"))
+    for _ in range(60):
+        if db.get_proposal(sec)["status"] == "applied":
+            break
+        _time.sleep(0.05)
+    h = st["html"][1]
+    assert '<h2 class="heading-style-h2">Combien de temps ?</h2>' in h and h.count('<p class="text-body">') == 2
+    assert db.get_proposal(sec)["status"] == "applied"
+    assert client.post("/technique/ajout/sans_cta", auth=("damien", "pw"), follow_redirects=False).status_code == 303

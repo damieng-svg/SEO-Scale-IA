@@ -110,6 +110,15 @@ class LinkPlan(BaseModel):
     resume: str = Field(description="En une phrase pour Damien : ce que ces liens apportent")
 
 
+class PageAddition(BaseModel):
+    apres: str = Field(description="Phrase existante de la page, copiée mot pour mot : le bloc est inséré juste après son paragraphe")
+    titre: str = Field(description="Intertitre H2 de la section ajoutée (vide pour un simple bloc de réservation)")
+    paragraphes: list[str] = Field(description="Paragraphes ajoutés (vide pour un simple bloc de réservation)")
+    accroche: str = Field(description="Phrase qui amène la prise de rendez-vous (vide si aucune)")
+    bouton: str = Field(description="Texte du bouton de réservation (vide si pas de bouton)")
+    pourquoi: str = Field(description="En une phrase pour Damien : pourquoi ici et ce que ça apporte")
+
+
 class TechIssue(BaseModel):
     url: str
     probleme: str
