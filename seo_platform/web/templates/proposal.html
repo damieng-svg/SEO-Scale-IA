@@ -65,6 +65,16 @@
     {% if d.controle_google %} · règles Google <span class="badge {{ 'conforme' if not d.alertes else 'a_corriger' }}">{{ 'conforme' if not d.alertes else (d.alertes|length) ~ ' alerte(s)' }}</span>{% endif %}
   </div>
   {% if d.en_bref %}<p style="font-size:16px">{{ d.en_bref }}</p>{% else %}<p>{{ d.justification }}</p>{% endif %}
+  {% if p.status == "pending" %}<details style="margin:8px 0"><summary><strong>Modifier le brief avant de valider</strong> <span class="muted">(mot-clé, angle, plan, title, H1, meta)</span></summary>
+    <label class="muted" style="font-size:12px">Mot-clé principal</label><input name="mot_cle_edit" form="decision-form" value="{{ d.mot_cle_principal }}">
+    <label class="muted" style="font-size:12px">Angle</label><textarea name="angle_edit" form="decision-form" style="min-height:52px">{{ d.angle }}</textarea>
+    <label class="muted" style="font-size:12px">Plan (une partie par ligne)</label><textarea name="plan_edit" form="decision-form" style="min-height:120px">{{ d.plan|join('\n') }}</textarea>
+    {% if d.title is defined %}<label class="muted" style="font-size:12px">Title</label><input name="title_edit" form="decision-form" value="{{ d.title }}" data-max="60" class="counted">{% endif %}
+    {% if d.h1 is defined %}<label class="muted" style="font-size:12px">H1</label><input name="h1_edit" form="decision-form" value="{{ d.h1 }}">{% endif %}
+    {% if d.meta_description is defined %}<label class="muted" style="font-size:12px">Meta description</label><textarea name="meta_edit" form="decision-form" data-max="155" class="counted" style="min-height:52px">{{ d.meta_description }}</textarea>{% endif %}
+    <div class="muted" style="font-size:12px">Le rédacteur suivra ta version ; l'agent retiendra ce que tu as changé.</div>
+  </details>{% endif %}
+  {% if d.modifie_par_damien %}<p class="muted" style="font-size:12px">Modifié par toi : {{ d.modifie_par_damien.keys()|join(", ") }}.</p>{% endif %}
   {% if d.url_existante %}<p><strong>Page :</strong> <a href="{{ d.url_existante }}" target="_blank" rel="noopener">{{ d.url_existante }}</a></p>{% endif %}
   {% if d.critere_succes_j28 %}<p><strong>Réussi si, à J+28 :</strong> {{ d.critere_succes_j28 }}</p>{% endif %}
   {% for a in d.alertes %}<p class="delta down" style="margin:4px 0">⚠ {{ a }}</p>{% endfor %}
@@ -137,7 +147,15 @@
 </div>
 {% endif %}
 
+{% if p.status == "pending" %}<div class="card"><strong>Modifier avant de valider</strong>
+  <label class="muted" style="font-size:12px">H1</label><input name="h1_edit" form="decision-form" value="{{ d.titre_h1 }}">
+  <label class="muted" style="font-size:12px">Chapô</label><textarea name="chapo_edit" form="decision-form" style="min-height:70px">{{ d.chapo }}</textarea>
+  <label class="muted" style="font-size:12px">Meta title</label><input name="meta_title_edit" form="decision-form" value="{{ d.meta_title }}" data-max="60" class="counted">
+  <label class="muted" style="font-size:12px">Meta description</label><textarea name="meta_edit" form="decision-form" data-max="155" class="counted" style="min-height:52px">{{ d.meta_description }}</textarea>
+  <div class="muted" style="font-size:12px">Pour le corps de l'article : « Demander une correction » en bas, avec ce qu'il faut changer.</div>
+</div>{% endif %}
 <div class="card">
+  {% if d.modifie_par_damien %}<p class="muted" style="font-size:12px">Modifié par toi : {{ d.modifie_par_damien.keys()|join(", ") }}.</p>{% endif %}
   <p><strong>Meta title :</strong> {{ d.meta_title }} <span class="muted">({{ d.meta_title|length }} car.)</span><br>
      <strong>Meta description :</strong> {{ d.meta_description }} <span class="muted">({{ d.meta_description|length }} car.)</span></p>
   {% set ns = namespace(body=(pk.corps_html if pk else d.corps_html)) %}
@@ -200,14 +218,27 @@
 <div class="card">
   <p><strong>Annonce de Google :</strong> <a href="{{ d.lien }}" target="_blank" rel="noopener">{{ d.annonce }}</a> ({{ d.date }})</p>
   <strong>Règles à ajouter au référentiel</strong>
-  <ul class="tight">{% for r in d.regles %}<li>{{ r.regle }} <span class="muted">({{ r.famille }})</span></li>{% endfor %}</ul>
+  {% if p.status == "pending" %}<p class="muted" style="margin:4px 0">Coche celles à garder, corrige le texte si besoin, ou décoche et dis pourquoi.</p>
+  <input type="hidden" name="regles_revue" value="1" form="decision-form">
+  {% for r in d.regles %}{% set i = loop.index0 %}<div class="revline">
+    <input type="checkbox" name="garder" value="{{ i }}" form="decision-form" checked>
+    <div style="min-width:0;flex:1"><textarea name="regle_{{ i }}" form="decision-form" style="min-height:52px">{{ r.regle }}</textarea>
+      <div class="muted" style="font-size:12px">{{ r.famille }}</div>
+      <details class="disagree"><summary class="muted">Pas d'accord ?</summary><input name="raison_{{ i }}" form="decision-form" placeholder="Pourquoi (décoche la ligne)"></details></div>
+  </div>{% endfor %}
+  {% else %}<ul class="tight">{% for r in d.regles %}<li>{{ r.regle }} <span class="muted">({{ r.famille }})</span></li>{% endfor %}</ul>{% endif %}
+  {% if d.ecartees %}<p class="muted">Écartée(s) par toi : {% for r in d.ecartees %}« {{ r.regle }} »{% if r.raison %} ({{ r.raison }}){% endif %}{{ ', ' if not loop.last }}{% endfor %}</p>{% endif %}
+  {% if d.modifie_par_damien %}<p class="muted" style="font-size:12px">Modifié par toi : {{ d.modifie_par_damien.keys()|join(", ") }}.</p>{% endif %}
   <p class="muted">Si tu valides, ces règles rejoignent la page « Règles Google » et le Relecteur Google les vérifie sur chaque brief et chaque article.</p>
 </div>
 
 {% elif p.kind == "strategy_update" %}
 <div class="card">
   <p><strong>Pourquoi ce plan :</strong> {{ d.justification }}</p>
-  <pre style="white-space:pre-wrap;font-family:inherit;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:14px">{{ d.plan }}</pre>
+  {% if p.status == "pending" %}<label class="muted" style="font-size:12px">Plan (modifiable avant de valider : ta version devient la feuille de route)</label>
+  <textarea name="plan_edit" form="decision-form" style="min-height:320px;background:#fbfdf4">{{ d.plan }}</textarea>
+  {% else %}<pre style="white-space:pre-wrap;font-family:inherit;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:14px">{{ d.plan }}</pre>{% endif %}
+  {% if d.modifie_par_damien %}<p class="muted" style="font-size:12px">Modifié par toi : {{ d.modifie_par_damien.keys()|join(", ") }}.</p>{% endif %}
   {% if d.ancien_plan %}<details><summary class="muted">Plan précédent</summary><pre style="white-space:pre-wrap;font-family:inherit">{{ d.ancien_plan }}</pre></details>{% endif %}
   <p class="muted">Si tu valides, ce plan devient la feuille de route que le Director suit chaque jour.</p>
 </div>
@@ -223,8 +254,14 @@
   <p><strong>Angle :</strong> {{ d.angle }}</p>
   <p><strong>Où trouver le contact :</strong> {{ d.contact }} · {{ d.minutes }} minutes pour toi</p>
   {% endif %}
+  {% if p.status == "pending" %}
+  <label class="muted" style="font-size:12px">Objet (modifiable)</label><input name="objet_edit" form="decision-form" value="{{ d.objet }}">
+  <label class="muted" style="font-size:12px">Message (modifiable : l'agent apprend de tes retouches)</label>
+  <textarea name="message_edit" form="decision-form" style="min-height:170px;background:#fbfdf4">{{ d.message }}</textarea>
+  {% else %}
   <p style="margin-bottom:4px"><strong>Objet :</strong> {{ d.objet }}</p>
-  <textarea readonly onclick="this.select()" style="min-height:150px">{{ d.message }}</textarea>
+  <textarea readonly onclick="this.select()" style="min-height:150px">{{ d.message }}</textarea>{% endif %}
+  {% if d.modifie_par_damien %}<p class="muted" style="font-size:12px">Modifié par toi : {{ d.modifie_par_damien.keys()|join(", ") }}.</p>{% endif %}
   <p class="muted">C'est toi qui envoies, depuis ta messagerie ou LinkedIn : rien ne part tout seul. Valide pour l'ajouter à « Tes actions en cours », puis clique « Envoyé ». Sans réponse à J+10, il te proposera de relancer une fois.</p>
   {% if p.status == "approved" %}<form method="post" action="/p/{{ p.id }}/fait"><button class="btn ok">Envoyé</button></form>{% endif %}
   {% if p.status == "applied" %}
@@ -267,8 +304,14 @@
 <div class="card">
   <p><strong>Temps estimé pour toi :</strong> {{ d.minutes_action or "?" }} minutes{% if d.url %} · page : <a href="{{ d.url }}" target="_blank" rel="noopener">{{ d.url }}</a>{% endif %}</p>
   <strong>Étapes</strong>
-  <p style="white-space:pre-wrap">{{ d.etapes }}</p>
-  <p class="muted">Aucun agent ne peut faire cette action à ta place. Si tu valides, elle rejoint « Tes actions en cours » sur le tableau de bord ; clique « C'est fait » quand c'est réalisé, le Director en mesurera l'effet.</p>
+  {% if p.status == "pending" %}<textarea name="etapes_edit" form="decision-form" style="min-height:120px;background:#fbfdf4">{{ d.etapes }}</textarea>
+  <div class="muted" style="font-size:12px">Modifiable avant de valider.</div>
+  {% else %}<p style="white-space:pre-wrap">{{ d.etapes }}</p>{% endif %}
+  {% if d.modifie_par_damien %}<p class="muted" style="font-size:12px">Modifié par toi : {{ d.modifie_par_damien.keys()|join(", ") }}.</p>{% endif %}
+  {% if mcp_ok and p.status in ("pending", "approved") and not d.application_en_cours and not d.application_webflow %}
+  <div style="margin:10px 0"><button class="btn ok" form="decision-form" formaction="/p/{{ p.id }}/valider-agent">{{ "Valider et le faire faire par l'agent Webflow" if p.status == "pending" else "Le faire faire par l'agent Webflow" }}</button>
+    <span class="muted">· si c'est un changement sur le site : l'agent le fait avec tes étapes (sans publier), tu publies ensuite. Sinon il te dit pourquoi et ça reste dans tes actions.</span></div>{% endif %}
+  <p class="muted">Si c'est hors du site (appel, avis client, profil Google…), aucun agent ne peut le faire à ta place. Si tu valides, elle rejoint « Tes actions en cours » sur le tableau de bord ; clique « C'est fait » quand c'est réalisé, le Director en mesurera l'effet.</p>
   {% if p.status == "approved" %}<form method="post" action="/p/{{ p.id }}/fait"><button class="btn ok">C'est fait</button></form>{% endif %}
 </div>
 
@@ -430,7 +473,7 @@
 </div>
 {% endif %}
 
-{% if p.kind in ("tech_fix", "internal_links", "conversion_test", "page_insert") and (d.application_webflow or d.application_en_cours or (mcp_ok and p.status == "approved")) %}
+{% if (p.kind in ("tech_fix", "internal_links", "conversion_test", "page_insert") or (p.kind == "owner_action" and (d.application_webflow or d.application_en_cours))) and (d.application_webflow or d.application_en_cours or (mcp_ok and p.status == "approved")) %}
 <div class="card" id="agent-webflow">
   <h3 style="margin-top:0">Agent Webflow</h3>
   {% set running = agent_running(p) %}

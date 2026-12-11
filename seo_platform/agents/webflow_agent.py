@@ -19,6 +19,7 @@ from .base import Context
 AGENT = "technical_seo"
 FINISH = "rendre_application"
 KINDS = ("tech_fix", "internal_links", "conversion_test", "page_insert")
+ON_DEMAND = ("owner_action",)  # actions du Director : seulement si Damien clique « faire faire par l'agent »
 ALLOWED_TOOLS = {"webflow_guide_tool", "data_pages_tool", "data_element_tool", "data_element_settings_tool",
                  "data_assets_tool", "data_sitemap_tool"}
 FORBIDDEN = ("remove", "delete", "publish", "merge", "create", "move", "set_style", "set_visibility", "bulk_",
@@ -26,6 +27,12 @@ FORBIDDEN = ("remove", "delete", "publish", "merge", "create", "move", "set_styl
 READ_PREFIXES = ("get", "list", "query", "guide")
 HIDDEN_PARAMS = {"agent_id", "session_id", "context"}
 MAX_WRITES = 12
+OWNER_METHOD = (
+    "\n\nCette carte est une action proposée par le SEO Director, écrite pour un humain. Ne fais que la partie "
+    "qui est un changement de texte, de lien, de niveau de titre ou de réglage sur des éléments EXISTANTS du site. "
+    "Si l'action se passe hors de Webflow (appel, e-mail, avis client, Google Business Profile, LinkedIn…) ou "
+    "demande de créer une page ou des éléments, ne modifie rien : fait = false et explique en une phrase dans "
+    "a_faire_a_la_main ce que Damien doit faire lui-même.")
 _lock = threading.Lock()
 
 # Problèmes de la page Technique que l'agent sait corriger seul (éléments existants, réglages de page)
@@ -170,7 +177,7 @@ def apply_card(ctx: Context, pid: int) -> str:
     from ..publisher import _queue_publish, card_brief
 
     p = ctx.db.get_proposal(pid)
-    if not p or p["kind"] not in KINDS or p["status"] != APPROVED or ctx.webflow_mcp is None:
+    if not p or p["kind"] not in KINDS + ON_DEMAND or p["status"] != APPROVED or ctx.webflow_mcp is None:
         return "Rien à appliquer."
     site_id = ctx.settings.webflow_site_id
     ctx.db.update_payload(pid, p["payload"] | {"application_en_cours": now_iso()})
@@ -235,7 +242,8 @@ def apply_card(ctx: Context, pid: int) -> str:
             "Si un texte à remplacer n'existe pas mot pour mot, ne devine pas : explique-le dans a_faire_a_la_main. "
             "Pour une page entière (ex. pas de bouton de réservation), propose ce qu'il faudrait faire sans le faire "
             f"si cela demande de créer des éléments. Termine en appelant {FINISH}."
-            + (ALT_METHOD if p["payload"].get("code") == "alt_manquant" else ""))
+            + (ALT_METHOD if p["payload"].get("code") == "alt_manquant" else "")
+            + (OWNER_METHOD if p["kind"] == "owner_action" else ""))
         out = ctx.llm.run_agent(system=ctx.system_prompt(AGENT), prompt=prompt, tools=tools + [_finish_tool()],
                                 handlers=handlers, finish_tool=FINISH, max_turns=16, effort="medium",
                                 web_search=False)

@@ -278,6 +278,9 @@ def card_brief(p: dict) -> list[str]:
         for sg in d.get("suggestions", []):
             lines.append(f"- Dans {sg['page_source']} : remplacer « {sg['phrase_existante']} » par "
                          f"« {sg['nouvelle_phrase']} », lien sur « {sg['ancre']} » vers {d['cible']}")
+    elif p["kind"] == "owner_action":
+        lines.append(f"Page concernée : {d.get('url') or '(non précisée)'}")
+        lines.append("Étapes validées par Damien :\n" + str(d.get("etapes", "")))
     else:
         lines.append(f"- Page {d.get('url')} ({d.get('emplacement', '')}) : remplacer « {d.get('texte_actuel', '')} » "
                      f"par « {d.get('texte_nouveau', '')} »")

@@ -2411,3 +2411,76 @@ def test_conversion_and_title_edits_and_booking_link_tagging(env, monkeypatch):
     assert calls[-1]["set_link"]["link"].endswith("utm_content=accueil")
     assert any(i["id"] == "utm" for i in publisher.pending_publish(db))
     assert client.get("/conversion", auth=("damien", "pw")).status_code == 200
+
+
+def test_director_and_other_cards_editable_and_owner_action_by_agent(env, monkeypatch):
+    from seo_platform import edits
+    from seo_platform.agents import webflow_agent
+    from seo_platform.sources import webflow_mcp
+
+    settings, db, llm, factory = env
+    run_once(factory())
+    client = TestClient(create_app(settings, db, context_factory=factory))
+    A = ("damien", "pw")
+    for k in ("strategy_update", "google_rules", "owner_action", "authority_outreach"):
+        for p in db.list_proposals(kind=k, limit=50):
+            db.set_status(p["id"], "superseded")
+
+    plan = db.add_proposal(agent="seo_director", kind="strategy_update", run_id=None, dedup_key="plan-x",
+                           title="Plan", summary="", payload={"plan": "Plan IA", "justification": "j"})
+    assert 'name="plan_edit"' in client.get(f"/p/{plan}", auth=A).text
+    client.post(f"/p/{plan}/decision", data={"verdict": "approve", "plan_edit": "Mon plan à moi"}, auth=A)
+    assert db.get_kv("seo_plan") == "Mon plan à moi"
+    assert edits.recent_for(db, "seo_director")[-1]["damien"] == "Mon plan à moi"
+    assert "Mon plan à moi" in factory().system_prompt("seo_director")
+
+    brief = [p for p in db.list_proposals(kind="content_brief", limit=20)][0]
+    db.set_status(brief["id"], "pending")
+    assert 'name="angle_edit"' in client.get(f"/p/{brief['id']}", auth=A).text
+    client.post(f"/p/{brief['id']}/decision", data={"verdict": "approve", "angle_edit": "Angle de Damien",
+                                                    "plan_edit": "- Partie A\n- Partie B"}, auth=A)
+    d = db.get_proposal(brief["id"])["payload"]
+    assert d["angle"] == "Angle de Damien" and d["plan"] == ["Partie A", "Partie B"]
+
+    rules = db.add_proposal(agent="seo_director", kind="google_rules", run_id=None, dedup_key="g-x", title="Règles",
+                            summary="", payload={"annonce": "a", "lien": "https://x", "date": "2026-12-01",
+                                                 "regles": [{"regle": "Règle un", "famille": "F"},
+                                                            {"regle": "Règle deux", "famille": "F"}]})
+    assert 'name="regle_0"' in client.get(f"/p/{rules}", auth=A).text
+    client.post(f"/p/{rules}/decision", data={"verdict": "approve", "regles_revue": "1", "garder": ["0"],
+                                              "regle_0": "Règle un corrigée", "raison_1": "hors sujet"}, auth=A)
+    d = db.get_proposal(rules)["payload"]
+    assert [r["regle"] for r in d["regles"]] == ["Règle un corrigée"] and d["ecartees"][0]["raison"] == "hors sujet"
+
+    out = db.add_proposal(agent="authority", kind="authority_outreach", run_id=None, dedup_key="a-x", title="Contact",
+                          summary="", payload={"type": "avis_client", "minutes": 5, "regles": "r", "objet": "Objet",
+                                               "message": "Bonjour"})
+    r = client.post(f"/p/{out}/decision", data={"verdict": "approve", "message_edit": "Je vous propose une contrepartie"},
+                    auth=A)
+    assert r.status_code == 400 and db.get_proposal(out)["status"] == "pending"
+    client.post(f"/p/{out}/decision", data={"verdict": "approve", "message_edit": "Bonjour, merci !"}, auth=A)
+    assert db.get_proposal(out)["payload"]["message"] == "Bonjour, merci !"
+
+    monkeypatch.setattr(webflow_mcp.WebflowMCP, "connected", property(lambda self: True))
+    launched = []
+    monkeypatch.setattr(webflow_agent, "apply_in_background", lambda f, pid: launched.append(pid) or True)
+    act = db.add_proposal(agent="seo_director", kind="owner_action", run_id=None, dedup_key="o-x", title="Action",
+                          summary="", payload={"url": SITE, "etapes": "Changer le H2", "minutes_action": 5})
+    assert "Valider et le faire faire par l&#39;agent Webflow" in client.get(f"/p/{act}", auth=A).text \
+        or "Valider et le faire faire par l'agent Webflow" in client.get(f"/p/{act}", auth=A).text
+    client.post(f"/p/{act}/valider-agent", data={"etapes_edit": "Changer le H2 en « Nos résultats »"}, auth=A)
+    p = db.get_proposal(act)
+    assert p["status"] == "approved" and launched == [act] and "Nos résultats" in p["payload"]["etapes"]
+    assert any("Nos résultats" in line for line in publisher.card_brief(p))
+
+    art = db.add_proposal(agent="content_writer", kind="article_draft", run_id=None, dedup_key="art-x", title="Art",
+                          summary="", payload={"titre_h1": "H1 IA", "chapo": "c", "meta_title": "T IA",
+                                               "meta_description": "M", "corps_html": "<p>x</p>", "slug": "s",
+                                               "mot_cle_principal": "k",
+                                               "pret_a_coller": {"corps_html": "<p>x</p>", "head_code": "",
+                                                                 "reglages": {"slug": "s", "title": "T IA",
+                                                                              "meta_description": "M", "og_title": "T IA"}}})
+    assert 'name="meta_title_edit"' in client.get(f"/p/{art}", auth=A).text
+    client.post(f"/p/{art}/decision", data={"verdict": "approve", "meta_title_edit": "Title de Damien"}, auth=A)
+    d = db.get_proposal(art)["payload"]
+    assert d["meta_title"] == "Title de Damien" and d["pret_a_coller"]["reglages"]["title"] == "Title de Damien"

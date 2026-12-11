@@ -341,6 +341,13 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
             err = _apply_text_edits(cur, {k: str(v) for k, v in form.items()})
             if err:
                 raise HTTPException(400, err)
+        if cur and verdict == "approve" and cur["status"] == PENDING and \
+                cur["kind"] in ("strategy_update", "owner_action", "content_brief", "article_draft",
+                                "authority_outreach", "google_rules"):
+            from .. import edits
+            err = edits.apply(db, cur, await request.form())
+            if err:
+                raise HTTPException(400, err)
         if cur and cur["kind"] == "page_insert" and verdict == "approve" and cur["status"] == PENDING:
             from ..agents import page_insert
             page_insert.apply_review(db, pid, {k: str(v) for k, v in (await request.form()).items()})
@@ -567,6 +574,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
                     return f"Texte refusé : {bad}. Corrige-le et revalide."
                 db.update_payload(p["id"], d | {"texte_nouveau": v, "modifie_par_damien": {
                     "texte_nouveau": {"ia": d.get("texte_nouveau", ""), "damien": v}}})
+                from .. import edits
+                edits._log(db, p, {"texte_nouveau": {"ia": d.get("texte_nouveau", ""), "damien": v}})
         elif p["kind"] == "meta_update":
             changed = {}
             for f, name in (("title", "title_edit"), ("meta_description", "meta_edit")):
@@ -576,6 +585,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
                     d = d | {f: v}
             if changed:
                 db.update_payload(p["id"], d | {"modifie_par_damien": changed})
+                from .. import edits
+                edits._log(db, p, changed)
         return ""
 
     def _cleanup_in_background(pid: int):
@@ -748,12 +759,33 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
         _mcp().disconnect()
         return RedirectResponse("/technique?msg=Webflow+d%C3%A9connect%C3%A9.", status_code=303)
 
+    @app.post("/p/{pid}/valider-agent")
+    async def approve_with_agent(pid: int, request: Request, user: str = Depends(auth)):
+        """Action du Director : (valider avec les étapes retouchées puis) la faire faire par l'agent Webflow."""
+        from .. import edits
+        from ..agents import webflow_agent
+
+        p = db.get_proposal(pid)
+        if not p or p["kind"] not in webflow_agent.ON_DEMAND or not _mcp().connected:
+            return RedirectResponse(f"/p/{pid}", status_code=303)
+        if p["status"] == PENDING:
+            err = edits.apply(db, p, await request.form())
+            if err:
+                raise HTTPException(400, err)
+            p = db.decide(pid, "approve", "")
+            publisher.apply(db, settings, p)
+        if p["status"] == "approved":
+            db.update_payload(pid, db.get_proposal(pid)["payload"] | {"application_en_cours": _now()})
+            webflow_agent.apply_in_background(_agent_context, pid)
+        return RedirectResponse(f"/p/{pid}", status_code=303)
+
     @app.post("/p/{pid}/appliquer-webflow")
     def apply_with_agent(pid: int, user: str = Depends(auth)):
         from ..agents import webflow_agent
 
         p = db.get_proposal(pid)
-        if p and p["kind"] in webflow_agent.KINDS and p["status"] == "approved" and _mcp().connected:
+        if p and p["kind"] in webflow_agent.KINDS + webflow_agent.ON_DEMAND and p["status"] == "approved" \
+                and _mcp().connected:
             db.update_payload(pid, p["payload"] | {"application_en_cours": _now()})
             webflow_agent.apply_in_background(_agent_context, pid)
         return RedirectResponse(f"/p/{pid}", status_code=303)

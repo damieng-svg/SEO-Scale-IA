@@ -70,6 +70,16 @@ class Context:
                 "## Ce que Damien pense de tes derniers rapports\n\nAdapte ton travail en conséquence : ce qu'il "
                 "juge inutile, arrête de le faire ; ce qu'il juge utile, garde-le.\n\n"
                 + "\n".join(f"- {f['date']} [{'utile' if f['utile'] else 'pas utile'}] {f['commentaire']}" for f in rf))
+        from ..edits import recent_for
+
+        rt = recent_for(self.db, agent)
+        if rt:
+            parts.append(
+                "## Ce que Damien a retouché dans tes dernières propositions\n\nIl a validé, mais après avoir "
+                "corrigé ces champs : repère ce qui ne lui convenait pas (ton, précision, longueur, angle) et "
+                "propose directement dans son sens la prochaine fois.\n\n"
+                + "\n".join(f"- « {x['titre'][:80]} », {x['champ']} : « {x['ia'][:160]} » → « {x['damien'][:160]} »"
+                             for x in rt))
         fb = self.db.recent_feedback(agent=agent, limit=12)
         if fb:
             lines = [
