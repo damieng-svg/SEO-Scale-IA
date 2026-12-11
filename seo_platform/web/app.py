@@ -13,7 +13,7 @@ from fastapi.templating import Jinja2Templates
 
 from .. import (ai_visibility, content_inventory, costs, extras, google_rules, google_watch, keywords, leads,
                publisher, tech_crawl)
-from ..agents import authority, content_strategist, conversion, tech_api, technical_seo, webflow_agent
+from ..agents import authority, content_strategist, conversion, image_compress, tech_api, technical_seo, webflow_agent
 from ..agents.base import add_report_feedback, load_prompt, report_feedback
 from ..config import Settings, load_settings
 from ..profile import get_profile, objectives, save_profile
@@ -458,9 +458,29 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
             "msg": request.query_params.get("msg"), "mcp_ok": _mcp().connected,
             "agent_codes": webflow_agent.AGENT_CODES, "other_routes": webflow_agent.OTHER_ROUTES,
             "tag_codes": tech_api.TAG_CODES, "agent_running": webflow_agent._running,
+            "compression": image_compress.state(db), "a_compresser": image_compress.candidates(snap),
             "open_by_code": {p["payload"].get("code"): p for p in
                              db.list_proposals(status=[PENDING, "approved", "needs_revision"], kind="tech_fix", limit=200)},
         })
+
+    @app.post("/technique/compresser-images")
+    def compress_images(je_comprends: str = Form(""), user: str = Depends(auth)):
+        from urllib.parse import quote
+
+        if not _mcp().connected:
+            return RedirectResponse("/technique?msg=" + quote("Connecte d'abord l'agent Webflow."), status_code=303)
+        if je_comprends != "oui":
+            return RedirectResponse("/technique?msg=" + quote(
+                "Coche d'abord la case : la compression remplace les fichiers, sans retour en arrière."),
+                status_code=303)
+        mcp = _mcp()
+        try:
+            ok, msg = image_compress.start(db, mcp, settings.webflow_site_id, technical_seo.latest(db))
+        except Exception as exc:
+            ok, msg = False, f"Compression impossible : {str(exc)[:200]}"
+        if ok:
+            image_compress.poll_in_background(db, mcp, settings.webflow_site_id)
+        return RedirectResponse("/technique?msg=" + quote(msg) + "#images", status_code=303)
 
     @app.post("/technique/agent/{code}")
     def tech_fix_with_agent(code: str, user: str = Depends(auth)):

@@ -518,7 +518,8 @@ def grouped(issues: list[dict]) -> list[dict]:
     for i in issues:
         g = groups.setdefault(i["code"], {"code": i["code"], "gravite": i["gravite"], "probleme": ISSUES[i["code"]][1],
                                           "etapes_webflow": ISSUES[i["code"]][2], "pages": []})
-        g["pages"].append({"url": i["url"], "detail": i.get("detail", "")} | ({"srcs": i["srcs"]} if i.get("srcs") else {}))
+        g["pages"].append({"url": i["url"], "detail": i.get("detail", "")} | ({"srcs": i["srcs"]} if i.get("srcs") else {})
+                          | ({"images": i["images"]} if i.get("images") else {}))
     order = {"critique": 0, "important": 1, "mineur": 2}
     return sorted(groups.values(), key=lambda g: (order[g["gravite"]], -len(g["pages"])))
 
@@ -693,17 +694,21 @@ def check_images(site, pages: dict[str, dict], max_images: int = 150) -> tuple[d
     issues = []
     heavy: dict[str, list[str]] = {}
     oldfmt: dict[str, list[str]] = {}
+    srcs: dict[tuple[str, str], list[dict]] = {}
     for src, (size, ctype) in sizes.items():
         name = src.rsplit("/", 1)[-1][:60]
         for page in by_img[src]:
+            img = {"src": src, "ko": size // 1000, "type": ctype}
             if size > IMG_HEAVY:
                 heavy.setdefault(page, []).append(f"{name} ({size // 1000} Ko)")
+                srcs.setdefault(("image_lourde", page), []).append(img)
             elif size > IMG_FORMAT and ("jpeg" in ctype or "png" in ctype or src.lower().endswith((".jpg", ".jpeg", ".png"))):
                 oldfmt.setdefault(page, []).append(f"{name} ({size // 1000} Ko)")
+                srcs.setdefault(("image_format", page), []).append(img)
     for page, lst in heavy.items():
-        issues.append(_issue("image_lourde", page, ", ".join(lst[:4])))
+        issues.append(_issue("image_lourde", page, ", ".join(lst[:4])) | {"images": srcs[("image_lourde", page)]})
     for page, lst in oldfmt.items():
-        issues.append(_issue("image_format", page, ", ".join(lst[:4])))
+        issues.append(_issue("image_format", page, ", ".join(lst[:4])) | {"images": srcs[("image_format", page)]})
     total = sum(v[0] for v in sizes.values())
     return {"images_mesurees": len(sizes), "poids_total_ko": total // 1000,
             "plus_lourdes": [{"image": k.rsplit("/", 1)[-1][:60], "ko": v[0] // 1000}

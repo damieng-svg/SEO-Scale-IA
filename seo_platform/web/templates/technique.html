@@ -78,6 +78,23 @@ passent par le SEO Director.</p>
     {% else %}
       <span class="muted">L'agent Webflow peut le corriger : connecte-le en haut de la page.</span>
     {% endif %}
+  {% elif g.code in ('image_lourde', 'image_format') %}
+    {% set cs = compression %}
+    {% if cs.statut == 'en cours' %}<span>⏳ Compression en cours chez Webflow (lancée le {{ cs.le|paris }}). Recharge dans une minute.</span>
+    {% elif cs.statut == 'terminé' %}<span>✓ Compression terminée le {{ (cs.fin or cs.le)|paris }} : {{ cs.compressees }} image(s) en WebP{% if cs.avant_ko %}, {{ cs.avant_ko }} Ko → {{ cs.apres_ko }} Ko{% endif %}{% if cs.echecs %}, {{ cs.echecs }} échec(s){% endif %}. À publier depuis le tableau de bord ; le contrôle de la semaine prochaine remesure.</span>
+    {% elif cs.statut == 'échec' %}<span class="delta down">Dernière tentative : {{ cs.erreur }}</span>{% endif %}
+    {% if g.code == 'image_lourde' %}{% set webp_lourdes = a_compresser|selectattr('webp')|list %}
+    {% if webp_lourdes %}<span class="muted">Déjà en WebP mais trop lourdes (à renvoyer en 1600 px de large au plus, Webflow ne peut pas les recompresser) : {% for c in webp_lourdes %}{{ c.nom }} ({{ c.ko }} Ko){{ ', ' if not loop.last }}{% endfor %}.</span>{% endif %}{% endif %}
+    {% set conv = a_compresser|rejectattr('webp')|list %}
+    {% set has_heavy = t.problemes|selectattr('code', 'equalto', 'image_lourde')|list %}
+    {% if conv and mcp_ok and cs.statut != 'en cours' and (g.code == 'image_lourde' or not has_heavy) %}
+      <form method="post" action="/technique/compresser-images" style="margin:0" id="images">
+        <label style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" name="je_comprends" value="oui" required>
+          <span>Compresser en WebP ces {{ conv|length }} image(s) : {% for c in conv[:6] %}{{ c.nom }}{% if c.ko %} ({{ c.ko }} Ko){% endif %}{{ ', ' if not loop.last }}{% endfor %}{% if conv|length > 6 %} …{% endif %}. <strong>Webflow remplace le fichier et ne garde pas l'original.</strong> Toutes les pages qui l'utilisent suivent ; rien n'est publié sans toi.</span></label>
+        <button class="btn ok">Compresser en WebP</button>
+      </form>
+    {% elif conv and not mcp_ok and (g.code == 'image_lourde' or not has_heavy) %}<span class="muted">Webflow peut les compresser en WebP : connecte l'agent Webflow en haut de la page.</span>
+    {% elif not conv and g.code == 'image_format' %}<span class="muted">{{ g.etapes_webflow }}</span>{% endif %}
   {% elif g.code in other_routes %}
     <span class="muted">{{ other_routes[g.code] }}</span>
   {% endif %}

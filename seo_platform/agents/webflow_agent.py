@@ -22,7 +22,7 @@ KINDS = ("tech_fix", "internal_links", "conversion_test")
 ALLOWED_TOOLS = {"webflow_guide_tool", "data_pages_tool", "data_element_tool", "data_element_settings_tool",
                  "data_assets_tool", "data_sitemap_tool"}
 FORBIDDEN = ("remove", "delete", "publish", "merge", "create", "move", "set_style", "set_visibility", "bulk_",
-             "upload", "branch", "set_tag", "set_dom_id", "set_display_name", "set_image_asset")
+             "upload", "branch", "set_tag", "set_dom_id", "set_display_name", "set_image_asset", "compress", "update_asset_folder")
 READ_PREFIXES = ("get", "list", "query", "guide")
 HIDDEN_PARAMS = {"agent_id", "session_id", "context"}
 MAX_WRITES = 12
@@ -62,8 +62,6 @@ OTHER_ROUTES = {
     "lente": "Hébergement Webflow : rien à corriger page par page.",
     "vitesse_mauvaise": "Vitesse : surtout le poids des images et des scripts, à alléger dans le Designer.",
     "vitesse_moyenne": "Vitesse : surtout le poids des images et des scripts, à alléger dans le Designer.",
-    "image_lourde": "Il faut renvoyer une image plus légère : l'agent n'envoie pas de fichiers (garde-fou).",
-    "image_format": "Il faut renvoyer l'image en WebP : l'agent n'envoie pas de fichiers (garde-fou).",
     "non_indexee": "Côté Google : demander l'indexation dans Search Console, ou améliorer la page.",
     "canonique_google": "Côté Google : souvent du contenu trop proche d'une autre page, à différencier.",
 }

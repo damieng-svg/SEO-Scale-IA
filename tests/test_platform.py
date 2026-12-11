@@ -1826,6 +1826,15 @@ def _fake_webflow_mcp(log):
                 return httpx.Response(200, json={"jsonrpc": "2.0", "id": body["id"], "result": {"tools": tools}})
             if body["method"] == "tools/call":
                 txt = "[session_id issued]\nsession_id: ses_ABCDEFGHIJKLMNOPQRSTUVWXYZa\nok"
+                acts = body["params"]["arguments"].get("actions", [{}])
+                if "compress_assets" in acts[0]:
+                    txt = json.dumps({"label": "compresser", "action": "compress_assets", "result": {
+                        "taskId": "t-1", "status": "pending", "skippedAssetIds": []}})
+                elif "get_compression_task" in acts[0]:
+                    txt = json.dumps({"label": "suivi", "result": {"taskId": "t-1", "status": "completed", "result": {
+                        "format": "webp", "assetsCompressed": 1, "assetsFailed": 0, "previousByteSize": 812000,
+                        "compressedByteSize": 140000, "assets": [{"assetId": "6ae4d642644d1ebf6350c986",
+                                                                  "status": "compressed"}]}}})
                 sse = "event: message\ndata: " + json.dumps({"jsonrpc": "2.0", "id": body["id"], "result": {
                     "content": [{"type": "text", "text": txt}]}}) + "\n\n"
                 return httpx.Response(200, text=sse, headers={"content-type": "text/event-stream"})
@@ -1975,3 +1984,60 @@ def test_agent_fixes_missing_alt_texts_in_background(env):
     # Un agent resté « en cours » après un redémarrage peut être relancé
     db.update_payload(pid, p["payload"] | {"application_en_cours": "2026-01-01T00:00:00+00:00"})
     assert not webflow_agent._running(db.get_proposal(pid))
+
+
+def test_compress_heavy_images_with_confirmation(env):
+    import json as _json
+    import time as _time
+    from urllib.parse import parse_qs, unquote, urlparse
+
+    from seo_platform import tech_crawl as _tc
+    from seo_platform.agents import image_compress, technical_seo
+
+    settings, db, llm, factory = env
+    run_once(factory())
+    client = TestClient(create_app(settings, db, context_factory=factory))
+    log = []
+    client.app.state.mcp_http = _fake_webflow_mcp(log)
+    r = client.get("/webflow/mcp/connecter", auth=("damien", "pw"), follow_redirects=False)
+    state = parse_qs(urlparse(r.headers["location"]).query)["state"][0]
+    client.get(f"/webflow/mcp/retour?code=abc&state={state}", auth=("damien", "pw"), follow_redirects=False)
+    cdn = "https://cdn.prod.website-files.com/67703de676cc0636f9d582ca/"
+    png = cdn + "6ae4d642644d1ebf6350c986_strategie-2.png"
+    webp = cdn + "677c590cda246e22705b5cd7_profil.webp"
+    snap = technical_seo.latest(db)
+    snap["issues"] += [
+        {"code": "image_lourde", "url": SITE, "gravite": "important", "detail": "x",
+         "images": [{"src": png, "ko": 812, "type": "image/png"}, {"src": webp, "ko": 420, "type": "image/webp"}]},
+        {"code": "image_lourde", "url": SITE + "contact", "gravite": "important", "detail": "x",
+         "images": [{"src": png, "ko": 812, "type": "image/png"}]}]
+    db.set_kv(_tc.SNAPSHOT_KEY, _json.dumps(snap))
+    old_style = {"issues": [{"code": "image_format", "url": SITE, "gravite": "mineur",
+                             "detail": "6ae4d642644d1ebf6350c986_strategie-2.png (812 Ko), logo.svg (120 Ko)"}]}
+    assert [c["asset_id"] for c in image_compress.candidates(old_style)] == ["6ae4d642644d1ebf6350c986"]
+    cands = image_compress.candidates(snap)
+    assert [c["asset_id"] for c in cands] == ["6ae4d642644d1ebf6350c986", "677c590cda246e22705b5cd7"]
+    assert cands[0]["pages"] == [SITE, SITE + "contact"]
+    page = client.get("/technique", auth=("damien", "pw")).text
+    assert "Compresser en WebP" in page and "ne garde pas l'original" in page and "Déjà en WebP" in page
+    # Sans la case cochée : rien ne part chez Webflow
+    r = client.post("/technique/compresser-images", auth=("damien", "pw"), follow_redirects=False)
+    assert "Coche" in unquote(r.headers["location"])
+    assert not any(b"compress_assets" in c for m, u, c in log)
+    r = client.post("/technique/compresser-images", data={"je_comprends": "oui"}, auth=("damien", "pw"),
+                    follow_redirects=False)
+    assert "lancée sur 1 image" in unquote(r.headers["location"])
+    sent = [_json.loads(c) for m, u, c in log if b"compress_assets" in c][0]
+    assert sent["params"]["arguments"]["actions"][0]["compress_assets"]["asset_ids"] == ["6ae4d642644d1ebf6350c986"]
+    for _ in range(80):
+        if image_compress.state(db).get("statut") == "terminé":
+            break
+        _time.sleep(0.05)
+    st = image_compress.state(db)
+    assert st["statut"] == "terminé" and st["compressees"] == 1 and st["avant_ko"] == 812
+    assert any(i["id"] == "compression" for i in publisher.pending_publish(db))
+    assert "/technique#images" in client.get("/", auth=("damien", "pw")).text
+    assert "Compression terminée" in client.get("/technique", auth=("damien", "pw")).text
+    # L'agent Webflow, lui, ne peut jamais compresser
+    from seo_platform.agents import webflow_agent
+    assert any(f in "compress_assets" for f in webflow_agent.FORBIDDEN)

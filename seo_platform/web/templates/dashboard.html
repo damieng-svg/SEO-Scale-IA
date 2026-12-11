@@ -31,7 +31,7 @@
 {% if a_publier %}
 <div class="card" style="margin-top:12px">
   <div class="section-title" style="margin-top:0"><h2>À mettre en ligne</h2><span class="muted">écrit dans Webflow après ta validation, pas encore publié</span></div>
-  <ul class="tight">{% for i in a_publier %}<li><a href="/p/{{ i.id }}">{{ i.titre }}</a> <span class="muted">· {% for u in i.pages[:3] %}{{ u.split('/', 3)[3] if u.count('/') >= 3 else u }}{{ ', ' if not loop.last }}{% endfor %}</span></li>{% endfor %}</ul>
+  <ul class="tight">{% for i in a_publier %}<li><a href="{{ i.lien or "/p/" ~ i.id }}">{{ i.titre }}</a> <span class="muted">· {% for u in i.pages[:3] %}{{ u.split('/', 3)[3] if u.count('/') >= 3 else u }}{{ ', ' if not loop.last }}{% endfor %}</span></li>{% endfor %}</ul>
   {% set ns2 = namespace(paths=[]) %}{% for i in a_publier %}{% for u in i.pages %}{% if u not in ns2.paths %}{% set ns2.paths = ns2.paths + [u] %}{% endif %}{% endfor %}{% endfor %}
   <p class="muted" style="margin:8px 0">{% if ns2.paths|length == 1 %}Seule cette page sera publiée.{% else %}Tout le site sera publié : si tu as des modifications en cours dans le Designer, elles partiront aussi en ligne.{% endif %} Le contrôle technique de demain vérifie le résultat.</p>
   <form method="post" action="/webflow/publier"><button class="btn ok">Publier dans Webflow</button></form>
