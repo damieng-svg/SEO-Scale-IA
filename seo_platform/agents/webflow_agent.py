@@ -28,6 +28,73 @@ HIDDEN_PARAMS = {"agent_id", "session_id", "context"}
 MAX_WRITES = 12
 _lock = threading.Lock()
 
+# Problèmes de la page Technique que l'agent sait corriger seul (éléments existants, réglages de page)
+AGENT_CODES = {
+    "h1_absent": "passe le titre principal existant en H1",
+    "h1_multiple": "garde un seul H1, les autres passent en H2",
+    "lien_casse": "remplace le lien cassé par la bonne page",
+    "lien_redirige": "fait pointer le lien directement vers l'adresse finale",
+    "alt_manquant": "écrit le texte alternatif sur l'image",
+    "og_absent": "renseigne le titre et l'image de partage",
+    "hors_sitemap": "remet la page dans le sitemap",
+    "sitemap_non_indexable": "retire du sitemap l'adresse non indexable",
+    "noindex": "retire le « noindex » de la page",
+    "canonique_autre": "corrige la balise canonique de la page",
+    "lang_absent": "déclare la langue de la page",
+}
+# Pourquoi les autres restent ailleurs (affiché sous chaque problème)
+OTHER_ROUTES = {
+    "jsonld_absent": "Données structurées : une proposition de balisage arrive chaque semaine, appliquée par l'API.",
+    "jsonld_invalide": "À corriger dans le code personnalisé de la page (Page settings › Custom code).",
+    "orpheline": "Demande des liens depuis d'autres pages : proposé par le Technical SEO (liens internes) puis appliqué par l'agent.",
+    "sans_lien_offre": "Demande d'ajouter une phrase avec lien : proposé chaque semaine (liens internes) puis appliqué par l'agent.",
+    "contenu_pauvre": "Demande du contenu nouveau : c'est le travail du Content Strategist et du Content Writer.",
+    "sans_cta": "Il faut créer un bouton : l'agent ne crée pas d'éléments (garde-fou). À faire dans le Designer.",
+    "cta_hors_contenu": "Il faut créer un bouton dans le texte : l'agent ne crée pas d'éléments (garde-fou). À faire dans le Designer.",
+    "profondeur": "Se règle avec des liens internes (proposés chaque semaine).",
+    "erreur_http": "Page en erreur : à republier ou à rediriger (redirections réservées au plan Enterprise de l'API).",
+    "variante_non_redirigee": "Réglage du domaine dans Webflow (Site settings › Publishing), hors API.",
+    "redirection_en_chaine": "Redirections : Site settings › Publishing › 301 redirects (pas d'accès API hors Enterprise).",
+    "slash_duplique": "Redirections : Site settings › Publishing › 301 redirects (pas d'accès API hors Enterprise).",
+    "soft_404": "Réglage de la page 404 dans Webflow, hors API.",
+    "robot_bloque": "robots.txt : Site settings › SEO (pas d'accès API hors Enterprise).",
+    "robot_refuse": "Réglage serveur / pare-feu, hors Webflow.",
+    "lente": "Hébergement Webflow : rien à corriger page par page.",
+    "vitesse_mauvaise": "Vitesse : surtout le poids des images et des scripts, à alléger dans le Designer.",
+    "vitesse_moyenne": "Vitesse : surtout le poids des images et des scripts, à alléger dans le Designer.",
+    "image_lourde": "Il faut renvoyer une image plus légère : l'agent n'envoie pas de fichiers (garde-fou).",
+    "image_format": "Il faut renvoyer l'image en WebP : l'agent n'envoie pas de fichiers (garde-fou).",
+    "non_indexee": "Côté Google : demander l'indexation dans Search Console, ou améliorer la page.",
+    "canonique_google": "Côté Google : souvent du contenu trop proche d'une autre page, à différencier.",
+}
+
+
+def fix_with_agent(ctx: Context, code: str) -> tuple[int | None, str]:
+    """Bouton « Corriger avec l'agent Webflow » de la page Technique : le clic vaut validation.
+    Crée (ou reprend) la carte du problème avec toutes ses pages et la passe en validée.
+    L'appelant lance ensuite apply_in_background."""
+    from . import technical_seo
+
+    if code not in AGENT_CODES:
+        return None, "L'agent Webflow ne corrige pas ce type de problème."
+    snap = technical_seo.latest(ctx.db) or {}
+    issues = [i for i in snap.get("issues", []) if i["code"] == code]
+    if not issues:
+        return None, "Ce problème n'apparaît plus au dernier contrôle."
+    card = technical_seo._open_card(ctx, f"tech:{code}")
+    if card is None:
+        ids = technical_seo.fix_cards(ctx, issues, force=True)
+        card = ctx.db.get_proposal(ids[0]) if ids else None
+    if card is None:
+        return None, "Impossible de créer la carte de correction."
+    pid = card["id"]
+    if card["status"] == APPROVED and card["payload"].get("application_en_cours"):
+        return pid, "L'agent est déjà dessus."
+    if card["status"] != APPROVED:
+        ctx.db.decide(pid, "approve", "Validé depuis la page Technique (agent Webflow)")
+    ctx.db.update_payload(pid, ctx.db.get_proposal(pid)["payload"] | {"application_en_cours": "demandée"})
+    return pid, "L'agent Webflow applique la correction."
+
 
 def _finish_tool() -> dict:
     return {

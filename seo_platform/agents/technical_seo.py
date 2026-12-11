@@ -233,13 +233,15 @@ def alt_suggestions(ctx: Context, pages: list[dict], max_images: int = 12, feedb
              "decorative": bool(by_src[u].decorative) if u in by_src else False} for u in srcs]
 
 
-def fix_cards(ctx: Context, issues: list[dict], mission: dict | None = None) -> list[int]:
-    """Une carte par type de problème (toutes les pages concernées), avec la marche à suivre dans Webflow."""
+def fix_cards(ctx: Context, issues: list[dict], mission: dict | None = None, force: bool = False) -> list[int]:
+    """Une carte par type de problème (toutes les pages concernées), avec la marche à suivre dans Webflow.
+    force=True : demandé par Damien (bouton de l'agent Webflow) → ni filtre API, ni refus récent."""
     from . import tech_api
 
     created = []
-    snap = latest(ctx.db) if ctx.settings.webflow_enabled else None
-    issues = [i for i in issues if not tech_api.handled_by_api(ctx, i, snap)]
+    snap = latest(ctx.db) if ctx.settings.webflow_enabled and not force else None
+    if not force:
+        issues = [i for i in issues if not tech_api.handled_by_api(ctx, i, snap)]
     for g in tech_crawl.grouped([i for i in issues if i["code"] not in NO_FIX_CARD]):
         key = f"tech:{g['code']}"
         existing = _open_card(ctx, key)
@@ -255,7 +257,7 @@ def fix_cards(ctx: Context, issues: list[dict], mission: dict | None = None) -> 
                     if alts:
                         ctx.db.update_payload(existing["id"], ctx.db.get_proposal(existing["id"])["payload"] | {"alts": alts})
             continue
-        if _recently_rejected(ctx, key):
+        if not force and _recently_rejected(ctx, key):
             continue
         n = len(g["pages"])
         alts = alt_suggestions(ctx, g["pages"]) if g["code"] == "alt_manquant" and ctx.settings.webflow_enabled else []

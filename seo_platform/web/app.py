@@ -13,7 +13,7 @@ from fastapi.templating import Jinja2Templates
 
 from .. import (ai_visibility, content_inventory, costs, extras, google_rules, google_watch, keywords, leads,
                publisher, tech_crawl)
-from ..agents import authority, content_strategist, conversion, tech_api, technical_seo
+from ..agents import authority, content_strategist, conversion, tech_api, technical_seo, webflow_agent
 from ..agents.base import add_report_feedback, load_prompt, report_feedback
 from ..config import Settings, load_settings
 from ..profile import get_profile, objectives, save_profile
@@ -456,7 +456,24 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
             "open_fixes": db.list_proposals(status=[PENDING, "approved"], kind="tech_fix", limit=50),
             "webflow_ok": settings.webflow_enabled, "api_codes": tech_api.API_CODES,
             "msg": request.query_params.get("msg"), "mcp_ok": _mcp().connected,
+            "agent_codes": webflow_agent.AGENT_CODES, "other_routes": webflow_agent.OTHER_ROUTES,
+            "tag_codes": tech_api.TAG_CODES,
+            "open_by_code": {p["payload"].get("code"): p for p in
+                             db.list_proposals(status=[PENDING, "approved", "needs_revision"], kind="tech_fix", limit=200)},
         })
+
+    @app.post("/technique/agent/{code}")
+    def tech_fix_with_agent(code: str, user: str = Depends(auth)):
+        from urllib.parse import quote
+
+        if not _mcp().connected:
+            return RedirectResponse("/technique?msg=" + quote("Connecte d'abord l'agent Webflow."), status_code=303)
+        pid, msg = webflow_agent.fix_with_agent(_agent_context(), code)
+        if pid is None:
+            return RedirectResponse("/technique?msg=" + quote(msg), status_code=303)
+        if msg != "L'agent est déjà dessus.":
+            webflow_agent.apply_in_background(_agent_context, pid)
+        return RedirectResponse(f"/p/{pid}#agent-webflow", status_code=303)
 
     @app.post("/technique/corriger-api")
     def tech_via_api(user: str = Depends(auth)):

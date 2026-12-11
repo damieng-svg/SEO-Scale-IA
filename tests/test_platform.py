@@ -1884,3 +1884,46 @@ def test_webflow_agent_via_mcp(env):
     assert any(i["id"] == pid for i in publisher.pending_publish(db))
     page = client.get(f"/p/{pid}", auth=("damien", "pw")).text
     assert "Agent Webflow" in page and "H2" in page
+
+
+def test_fix_any_detected_problem_with_webflow_agent(env):
+    import json as _json
+    import time as _time
+
+    from seo_platform.agents import technical_seo, webflow_agent
+
+    settings, db, llm, factory = env
+    log = []
+    run_once(factory())
+    client = TestClient(create_app(settings, db, context_factory=factory))
+    client.app.state.mcp_http = _fake_webflow_mcp(log)
+    page = client.get("/technique", auth=("damien", "pw")).text
+    assert "Corriger avec l'agent Webflow" not in page
+    # Connexion
+    from urllib.parse import parse_qs, urlparse
+    r = client.get("/webflow/mcp/connecter", auth=("damien", "pw"), follow_redirects=False)
+    state = parse_qs(urlparse(r.headers["location"]).query)["state"][0]
+    client.get(f"/webflow/mcp/retour?code=abc&state={state}", auth=("damien", "pw"), follow_redirects=False)
+    # Un problème « mineur » relevé sans carte : bouton sous le problème
+    snap = technical_seo.latest(db)
+    snap["issues"].append({"code": "h1_multiple", "url": SITE + "contact", "gravite": "mineur", "detail": "2 H1"})
+    snap["issues"] = [i for i in snap["issues"] if i["code"] != "h1_absent"]
+    from seo_platform import tech_crawl as _tc
+    db.set_kv(_tc.SNAPSHOT_KEY, _json.dumps(snap))
+    assert not any(p["payload"].get("code") == "h1_multiple" for p in db.list_proposals(kind="tech_fix", limit=100))
+    page = client.get("/technique", auth=("damien", "pw")).text
+    assert 'action="/technique/agent/h1_multiple"' in page
+    assert "Demande du contenu nouveau" in page or "contenu_pauvre" not in str(snap["issues"])
+    assert client.post("/technique/agent/contenu_pauvre", auth=("damien", "pw"), follow_redirects=False
+                       ).headers["location"].startswith("/technique?msg=")
+    r = client.post("/technique/agent/h1_multiple", auth=("damien", "pw"), follow_redirects=False)
+    pid = int(r.headers["location"].split("/p/")[1].split("#")[0])
+    for _ in range(60):
+        if db.get_proposal(pid)["status"] == "applied":
+            break
+        _time.sleep(0.05)
+    p = db.get_proposal(pid)
+    assert p["status"] == "applied" and p["payload"]["application_webflow"]["fait"]
+    assert p["feedback"] and "page Technique" in p["feedback"]
+    assert any(i["id"] == pid for i in publisher.pending_publish(db))
+    assert webflow_agent.fix_with_agent(factory(), "h1_absent")[0] is None  # plus de problème de ce type

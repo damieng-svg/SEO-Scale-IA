@@ -8,7 +8,7 @@ passent par le SEO Director.</p>
 {% if msg %}<div class="card note-warn" style="margin:12px 0">{{ msg }}</div>{% endif %}
 <div class="card" style="margin:12px 0">
   {% if mcp_ok %}
-  <strong>Agent Webflow connecté.</strong> Les cartes que l'API ne sait pas faire (H1, textes, liens, boutons, textes alternatifs posés sur un élément) sont appliquées par l'agent dès que tu les valides, sans publier : la carte te montre l'avant / après, puis tu publies d'un clic.
+  <strong>Agent Webflow connecté.</strong> Les cartes que l'API ne sait pas faire (H1, textes, liens, boutons, textes alternatifs posés sur un élément) sont appliquées par l'agent dès que tu les valides, sans publier : la carte te montre l'avant / après, puis tu publies d'un clic. Pour les problèmes relevés plus bas qui n'ont pas encore de carte, utilise le bouton « Corriger avec l'agent Webflow » sous chacun.
   <form method="post" action="/webflow/mcp/deconnecter" style="margin-top:10px"><button class="btn ghost">Déconnecter</button></form>
   {% else %}
   <strong>Agent Webflow : pour le reste des corrections.</strong> H1, textes, liens dans le texte, boutons : l'API Webflow ne sait pas les modifier, mais le serveur MCP officiel de Webflow si. Autorise une fois la plateforme et l'agent appliquera ces cartes après ta validation (jamais de publication sans toi).
@@ -62,6 +62,26 @@ passent par le SEO Director.</p>
     <strong>{{ g.probleme }}</strong> <span class="muted">· {{ g.pages|length }} page(s)</span></summary>
   <table style="margin-top:8px">{% for pg in g.pages %}<tr><td>{{ pg.url }}</td><td class="muted">{{ pg.detail }}</td></tr>{% endfor %}</table>
   <p><strong>Dans Webflow :</strong> {{ g.etapes_webflow }}</p>
+  {% set c = open_by_code.get(g.code) %}
+  <div class="fixroute">
+  {% if g.code in tag_codes and webflow_ok %}
+    <span>🤖 <strong>Corrigé par l'API</strong> : il fait partie de la carte « Corrections auto » (bouton « Corriger via l'API Webflow » en haut).</span>
+  {% elif g.code in agent_codes %}
+    {% if c and c.status == 'approved' and c.payload.application_en_cours %}
+      <span>⏳ L'agent Webflow est dessus. <a href="/p/{{ c.id }}#agent-webflow">Suivre</a></span>
+    {% elif mcp_ok %}
+      <form method="post" action="/technique/agent/{{ g.code }}" style="margin:0">
+        <button class="btn ok">Corriger avec l'agent Webflow</button>
+        <span class="muted">L'agent {{ agent_codes[g.code] }} sur {{ g.pages|length }} page(s). Ton clic vaut validation ; rien n'est publié sans toi.</span>
+      </form>
+      {% if c %}<span class="muted">Carte en cours : <a href="/p/{{ c.id }}">#{{ c.id }}</a>{% if c.apply_result %} · {{ c.apply_result }}{% endif %}</span>{% endif %}
+    {% else %}
+      <span class="muted">L'agent Webflow peut le corriger : connecte-le en haut de la page.</span>
+    {% endif %}
+  {% elif g.code in other_routes %}
+    <span class="muted">{{ other_routes[g.code] }}</span>
+  {% endif %}
+  </div>
 </details>
 {% else %}<div class="card">Aucun problème relevé.</div>{% endfor %}
 
