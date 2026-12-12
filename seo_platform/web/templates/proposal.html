@@ -245,7 +245,7 @@
 <div class="card">
   {% if p.status == "needs_revision" and d.correction_en_cours %}<p><strong>Le Director refait son plan avec ton retour</strong> (une à deux minutes). <a href="/plan-courant">Voir la nouvelle version</a> quand elle est prête.</p>
   {% elif p.status == "superseded" %}<p><a href="/plan-courant">Voir la version corrigée du plan →</a></p>{% endif %}
-  {% if d.contre_verification %}{% set cv = d.contre_verification %}<details{% if cv.restants %} open{% endif %}><summary><strong>Contre-vérification</strong> <span class="badge {{ 'a_corriger' if cv.restants else 'conforme' }}">{{ (cv.restants|length ~ ' point(s) restant(s)') if cv.restants else 'conforme à tes exigences' }}</span>{% if cv.refait %} <span class="muted">· plan refait par le contradicteur</span>{% endif %}</summary>
+  {% if d.contre_verification %}{% set cv = d.contre_verification %}<details{% if cv.restants %} open{% endif %}><summary><strong>Contre-vérification</strong> <span class="badge {{ 'a_corriger' if cv.restants else 'conforme' }}">{{ (cv.restants|length ~ ' point(s) restant(s)') if cv.restants else 'rien de repoussé sans raison' }}</span>{% if cv.refait %} <span class="muted">· plan refait par le contradicteur</span>{% endif %}</summary>
     {% if cv.critiques %}<p class="muted" style="margin:6px 0 2px">Ce que le contradicteur a reproché à la première version :</p><ul class="tight">{% for c in cv.critiques %}<li>{{ c }}</li>{% endfor %}</ul>{% endif %}
     {% if cv.restants %}<p class="muted" style="margin:6px 0 2px">Encore à revoir (corrige dans le texte ou demande une correction) :</p><ul class="tight">{% for c in cv.restants %}<li>{{ c }}</li>{% endfor %}</ul>{% endif %}
   </details>{% endif %}

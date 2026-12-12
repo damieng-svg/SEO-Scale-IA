@@ -495,15 +495,16 @@ def test_director_owner_action_rhythm_and_memory(env):
         ctx.today = first_day = ctx.today + timedelta(days=1)
     assert not seo_director.is_planning_day(ctx)
     second = run_once(ctx)
-    assert second["mode"] == "contrôle quotidien" and len(second["missions"]) == 2  # missions pressantes seulement, 2 au plus
+    assert second["mode"] == "contrôle quotidien" and len(second["missions"]) == 3  # pas de limite de rythme, seulement un garde-fou de coût
     prompt = [p for name, p in llm.calls if name == "run_agent"][-1]
     assert "CONTRÔLE QUOTIDIEN" in prompt and "Tes derniers rapports" in prompt and "plan hebdo" in prompt
     h = seo_director._handlers(ctx, [], weekly=False)
     base = {"agent": "technical_seo", "type": "meta", "titre": "x", "cible": SITE, "requete": "x", "consigne": "",
             "critere_succes": "y", "urgence": 5}
-    assert "ok" in h["confier_mission"](base) and "ok" in h["confier_mission"](base)
-    assert "refus" in h["confier_mission"](base)  # deux missions au plus en contrôle quotidien
-    assert "refus" in seo_director._handlers(ctx, [], weekly=False)["confier_mission"](base | {"urgence": 2})
+    for _ in range(seo_director.DAILY_MAX):
+        assert "ok" in h["confier_mission"](base)
+    assert "refus" in h["confier_mission"](base)  # garde-fou de coût en contrôle quotidien
+    assert "ok" in seo_director._handlers(ctx, [], weekly=False)["confier_mission"](base | {"urgence": 2})
     assert "refus" in seo_director._handlers(ctx, [])["confier_mission"](base | {"agent": "damien"})
 
 
@@ -2527,6 +2528,7 @@ def test_editorial_cadence_and_plan_revised_at_once(env):
     ctx.today = ctx.today.fromordinal(ctx.today.toordinal() + 1)
     assert content_strategist.keep_pipeline(ctx) == []
 
+    save_profile(db, get_profile(db) | {"articles_par_semaine": 2})
     pid = db.add_proposal(agent="seo_director", kind="strategy_update", run_id=None, dedup_key="plan",
                           title="Plan SEO trimestriel : proposition", summary="", payload={"plan": "# Plan lent"})
     client = TestClient(create_app(settings, db, context_factory=factory))
@@ -2547,8 +2549,8 @@ def test_editorial_cadence_and_plan_revised_at_once(env):
     slow = ("## Feuille de route\n- Décembre : corriger les annonces\n- Janvier : décision au 07/01 selon l'évolution\n"
             "- Février : contenu citable seulement si la collecte est fiable\n- Mars : bilan")
     pb = seo_director.plan_problems(slow, get_profile(db) | {"articles_par_semaine": 2})
-    assert any("semaine par semaine" in p for p in pb) and any("2 nouveaux articles" in p for p in pb)
-    assert any("repoussent" in p for p in pb) and any("fin de chaque mois" in p for p in pb)
+    assert any("2 nouveaux articles" in p for p in pb) and any("repoussent" in p for p in pb)
+    assert len(pb) == 2  # la structure et les priorités restent le choix du Director
     assert client.get("/plan-courant", auth=("damien", "pw"), follow_redirects=False).headers["location"] == \
         f"/p/{new[0]['id']}"
     assert "articles_par_semaine" in client.get("/agence", auth=("damien", "pw")).text

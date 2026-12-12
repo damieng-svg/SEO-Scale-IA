@@ -64,8 +64,8 @@ def profile_block(profile: dict) -> str:
         f"- Temps de Damien : {profile['temps_quotidien_min']} minutes par jour, pas plus.",
         f"- Rythme de publication fixé par Damien : {profile.get('articles_par_semaine', 2)} nouveaux articles par "
         "semaine (en plus des mises à jour), chacun avec un angle d'expérience et une justification. Le Content "
-        "Strategist tient ce rythme automatiquement ; Damien veut accélérer sur le contenu, l'autorité et la "
-        "présence dans les IA.",
+        "Strategist tient ce rythme automatiquement. Damien ne veut pas que les agents se limitent dans le temps : "
+        "ce qui peut être lancé en parallèle l'est tout de suite.",
     ]
     if profile.get("notes"):
         lines.append(f"- Notes de Damien : {profile['notes']}")

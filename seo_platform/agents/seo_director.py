@@ -17,9 +17,9 @@ from .base import Context
 from .tools import LIRE_PAGE, SEARCH_CONSOLE, lire_page_handler, search_console_handler, tool
 
 AGENT = "seo_director"
-MAX_MISSIONS = 6  # par semaine (Damien veut accélérer, 2026-12-12)
-DAILY_MAX = 2
-DAILY_MIN_URGENCE = 3
+MAX_MISSIONS = 15  # garde-fou de coût seulement : Damien ne veut pas de limite de rythme (2026-12-12)
+DAILY_MAX = 5
+DAILY_MIN_URGENCE = 1
 FILTERED = "filtered"  # écarté par le Director avant d'arriver à Damien
 
 
@@ -133,7 +133,7 @@ def _handlers(ctx: Context, missions: list[dict], weekly: bool = True) -> dict:
         if len(missions) >= limit:
             return {"refus": f"Maximum {limit} mission(s) dans ce mode. Garde la plus importante."}
         if not weekly and int(args.get("urgence") or 0) < DAILY_MIN_URGENCE:
-            return {"refus": f"Contrôle quotidien : seules les missions pressantes (urgence ≥ {DAILY_MIN_URGENCE}) sont acceptées. "
+            return {"refus": f"Contrôle quotidien : urgence d'au moins {DAILY_MIN_URGENCE} requise. "
                              "Garde l'idée pour le plan d'action de la semaine."}
         valid = {"technical_seo": ("meta", "audit", "schema", "maillage"), "content_strategist": ("brief",), "damien": ("action",)}
         if args["type"] not in valid.get(args["agent"], ()):
@@ -202,16 +202,16 @@ def investigate(ctx: Context, analysis, analyst_report, weekly: bool = True) -> 
     pending = ctx.db.list_proposals(status=["pending", "approved"], limit=30)
     prompt = "\n\n".join([
         f"Nous sommes le {ctx.today.isoformat()} (jour {ctx.today.isoweekday()} de la semaine, 1 = lundi).",
-        ("## Mode : PLAN D'ACTION HEBDOMADAIRE\nEnquête à fond, décide jusqu'à 6 missions pour la semaine "
-         "(agents ou actions pour Damien), dont au moins une d'autorité ou de présence dans les IA, et propose un "
-         "nouveau plan trimestriel seulement si le contexte a changé. Damien veut accélérer : ne repousse pas à "
-         "plus tard ce qui peut être lancé cette semaine.")
+        ("## Mode : PLAN D'ACTION HEBDOMADAIRE\nEnquête à fond et lance toutes les missions "
+         "justifiées par les analyses (agents ou actions pour Damien), en parallèle, sans te limiter à quelques-unes. "
+         "Propose un nouveau plan trimestriel seulement si le contexte a changé. Damien veut accélérer : ne repousse "
+         "pas à plus tard ce qui peut être lancé maintenant.")
         if weekly else
         ("## Mode : CONTRÔLE QUOTIDIEN\nVérifie rapidement que rien d'urgent ne s'est produit (chute forte, page "
-         "désindexée, rendez-vous à exploiter, erreur dans une IA). Deux missions au plus, seulement si elles "
-         "ne peuvent pas attendre lundi (urgence ≥ 3) : un signal à saisir (requête qui monte, question IA où un "
-         "concurrent est cité, rendez-vous à exploiter) compte autant qu'un problème. Sinon « rien à signaler, on "
-         "suit le plan de la semaine ». Pas de recherche web."),
+         "désindexée, rendez-vous à exploiter, erreur dans une IA). Lance les missions que les données "
+         "justifient aujourd'hui sans attendre lundi : un signal à saisir (requête qui monte, question IA où un "
+         "concurrent est cité, rendez-vous à exploiter) compte autant qu'un problème. S'il n'y a rien de justifié, "
+         "« rien à signaler, on suit le plan ». Pas de recherche web."),
         profile_block(profile),
         "## Tes derniers rapports (reste cohérent ; si tu changes d'avis, dis pourquoi)\n"
         + (json.dumps(history(ctx)[:3 if weekly else 2], ensure_ascii=False) if history(ctx) else "Aucun : premier jour."),
@@ -323,36 +323,23 @@ DELAY_WORDS = ("si la collecte", "seulement si", "en attendant", "attendre", "pl
 
 
 def plan_problems(plan: str, profile: dict) -> list[str]:
-    """Contrôle sans IA des exigences de Damien sur le plan trimestriel (12/12/2026)."""
+    """Contrôle sans IA de ce que Damien demande (12/12/2026) : le rythme d'articles et aucune action repoussée
+    sans raison. Le contenu et la structure du plan restent le choix du Director."""
     import re
 
     t = plan or ""
     low = t.lower()
     pb = []
-    weeks = {int(w) for w in re.findall(r"\bS(\d{1,2})\b", t) if 1 <= int(w) <= 14}
-    if len(weeks) < 8:
-        pb.append(f"Feuille de route pas semaine par semaine ({len(weeks)} semaine(s) nommées, S1 à S13 attendues).")
-    m = re.search(r"\bS1\b(.*?)(\bS2\b|$)", t, re.S)
-    s1 = (m.group(1) if m else "").lower()
-    for word, label in (("article", "contenu"), ("autorit", "autorité"), ("ia", "IA")):
-        if not re.search(r"\b" + word, s1):
-            pb.append(f"Semaine 1 sans action {label} : les trois moteurs doivent démarrer en parallèle dès S1.")
     target = int(profile.get("articles_par_semaine") or 0)
     if target:
         counts = [int(n) for n in re.findall(r"(\d+)\s+(?:nouveaux\s+)?articles", low)]
         if not (re.search(rf"\b{target}\s+(?:nouveaux\s+)?articles?\s+(?:par|/)\s*semaine", low)
                 or any(n >= target * 10 for n in counts)):
             pb.append(f"Le rythme de {target} nouveaux articles par semaine n'apparaît pas dans le plan.")
-    if low.count("autorit") < 3:
-        pb.append("Autorité trop peu présente : des actions nommées chaque semaine et un objectif chiffré.")
-    if len(re.findall(r"\bia\b", low)) < 3:
-        pb.append("Présence IA trop peu présente : des actions chaque semaine et une part de voix visée par moteur.")
-    if len(set(re.findall(r"fin (décembre|janvier|février|mars)|\b(?:31/12|31/01|28/02|31/03)\b", low))) < 2:
-        pb.append("Pas d'objectifs chiffrés à la fin de chaque mois.")
     delays = [w for w in DELAY_WORDS if w in low]
     if delays:
-        pb.append("Conditions qui repoussent l'action : « " + " », « ".join(delays) + " ». Agir maintenant de façon "
-                  "réversible, corriger ensuite.")
+        pb.append("Conditions qui repoussent l'action : « " + " », « ".join(delays) + " ». Si ça ne dépend pas vraiment "
+                  "d'un résultat préalable, le lancer maintenant et corriger en route.")
     return pb
 
 
@@ -362,11 +349,12 @@ def challenge_plan(ctx: Context, plan: str, feedback: str = "") -> tuple[str, di
     before = plan_problems(plan, profile)
     out = ctx.llm.structured(
         system=ctx.system_prompt(AGENT),
-        prompt=("Tu es le contradicteur du SEO Director. Damien trouve ses plans trop lents et trop prudents. "
-                "Challenge ce plan trimestriel contre les « Exigences du plan trimestriel » de tes consignes et le "
-                "rythme du profil. Sois exigeant : tout ce qui est séquentiel, repoussé, conditionnel sans raison, "
-                "vague (pas de sites, sujets ou chiffres nommés) ou sans objectif mensuel est à refaire. Si c'est à "
-                "refaire, rends le plan complet corrigé.\n\n" + profile_block(profile)
+        prompt=("Tu es le contradicteur du SEO Director. Damien trouve ses plans trop lents et trop prudents, mais "
+                "il ne veut PAS définir le plan : les priorités et la structure restent celles du Director, tirées "
+                "des analyses des agents. Challenge seulement la vitesse : actions étalées sans raison, limitées à "
+                "quelques-unes par semaine ou par mois, repoussées ou conditionnées alors qu'elles pourraient être "
+                "lancées maintenant en parallèle, et le rythme de 2 nouveaux articles par semaine. Ne change pas "
+                "les priorités. Si c'est à refaire, rends le plan complet corrigé.\n\n" + profile_block(profile)
                 + (f"\n\n## Retour de Damien\n{feedback}" if feedback else "")
                 + "\n\n## Problèmes trouvés par le contrôle automatique\n" + ("\n".join(f"- {p}" for p in before)
                                                                               or "Aucun.")
