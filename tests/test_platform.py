@@ -2552,3 +2552,39 @@ def test_editorial_cadence_and_plan_revised_at_once(env):
     assert client.get("/plan-courant", auth=("damien", "pw"), follow_redirects=False).headers["location"] == \
         f"/p/{new[0]['id']}"
     assert "articles_par_semaine" in client.get("/agence", auth=("damien", "pw")).text
+
+
+def test_budget_cap_alert_lists_blocked_missions(env, monkeypatch):
+    from datetime import date as d
+
+    from seo_platform import costs
+    from seo_platform.agents import seo_director, technical_seo
+
+    settings, db, llm, factory = env
+    ctx = factory()
+    ctx.today = d(2026, 12, 20)
+    assert costs.DEFAULT_MAX_RUN == 0  # seule limite : le plafond du mois
+
+    def blocked(*a, **k):
+        raise RuntimeError("Appel Claude non lancé : plafond du mois atteint (50.10 $ / 50.00 $).")
+    monkeypatch.setattr(technical_seo, "mission_meta", blocked)
+    missions = [{"type": "meta", "titre": "Title de l'accueil", "cible": SITE, "score_priorite": 9},
+                {"type": "action", "titre": "Demander un avis", "consigne": "x", "score_priorite": 5}]
+    created = seo_director.execute_missions(ctx, missions, None)
+    assert len(created) == 1  # la mission suivante tourne quand même
+    costs.note_blocked("Content Writer")
+    with db.tx() as c:
+        c.executescript(costs.SCHEMA)
+        c.execute("INSERT INTO api_costs (day, run_id, provider, model, usage, calls, input_tokens, output_tokens, "
+                  "searches, usd) VALUES ('2026-12-05', 1, 'anthropic', 'claude-opus-5-5', 'x', 1, 0, 0, 0, 50.1)")
+    a = costs.save_blocked(db, ctx.today)
+    assert a["nb_missions"] == 1 and a["nb_taches"] == 1 and a["estimation_bloque_usd"] == 1.8
+    assert a["jours_restants"] == 11 and a["estimation_fin_de_mois_usd"] > a["estimation_bloque_usd"]
+    assert a["plafond_conseille_usd"] % 10 == 0 and a["plafond_conseille_usd"] > 50
+    monkeypatch.setattr(costs, "date", type("D", (), {"today": staticmethod(lambda: d(2026, 12, 20))}))
+    client = TestClient(create_app(settings, db, context_factory=factory))
+    html = client.get("/", auth=("damien", "pw")).text
+    assert "Plafond Claude du mois atteint" in html and "Title de l&#39;accueil" in html
+    assert "ANTHROPIC_MAX_USD_PER_MONTH" in html
+    assert costs.save_blocked(db, ctx.today) is None  # passage sans blocage (plafond relevé) : l'alerte disparaît
+    assert "Plafond Claude du mois atteint" not in client.get("/", auth=("damien", "pw")).text

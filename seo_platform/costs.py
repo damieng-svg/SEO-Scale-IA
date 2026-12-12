@@ -23,7 +23,7 @@ _buffer: list[dict] = []
 
 # ---- Plafonds de dépense Claude (contrôlés avant chaque appel) ----------------
 # Réglables dans Railway : ANTHROPIC_MAX_USD_PER_RUN et ANTHROPIC_MAX_USD_PER_MONTH (0 = sans plafond).
-DEFAULT_MAX_RUN = 3.0
+DEFAULT_MAX_RUN = 0.0    # pas de plafond par passage : la seule limite est le mois (Damien, 2026-12-12)
 DEFAULT_MAX_MONTH = 50.0
 RESERVE_USD = 0.40  # gardé pour le rapport du Director, écrit en dernier
 RESERVED_USAGES = {"DirectorDaily"}
@@ -75,6 +75,68 @@ def budget_state() -> dict:
     run = run_spend()
     return {"passage_usd": round(run, 3), "plafond_passage_usd": _budget["max_run"],
             "mois_usd": round(_budget["month_before"] + run, 2), "plafond_mois_usd": _budget["max_month"]}
+
+
+# ---- Tâches bloquées par le plafond : alerte à Damien avec une estimation pour débloquer ----------
+BLOCKED_KEY = "budget_bloque"
+# Coût moyen estimé par tâche (en $), à défaut d'historique. Les factures font foi.
+TASK_ESTIMATES = {"brief": 0.9, "meta": 0.3, "audit": 0.4, "schema": 0.3, "maillage": 0.4, "action": 0.0,
+                  "Content Writer": 1.5, "Rythme éditorial": 0.9, "SEO Director (enquête)": 0.8,
+                  "SEO Analyst (analyse)": 0.3, "Autorité": 0.6, "Veille concurrents": 0.5, "Conversion": 0.5}
+_blocked: list[dict] = []
+
+
+def is_budget_error(exc: BaseException) -> bool:
+    return "plafond du mois atteint" in str(exc) or "plafond du passage atteint" in str(exc)
+
+
+def note_blocked(name: str, kind: str = "tache", titre: str = "") -> None:
+    """Une étape ou une mission n'a pas pu tourner faute de budget."""
+    with _lock:
+        _blocked.append({"nom": name, "type": kind, "titre": titre or name,
+                         "estimation_usd": TASK_ESTIMATES.get(name, 0.3)})
+
+
+def save_blocked(db, today: date) -> dict | None:
+    """Fin de passage : enregistre l'alerte, ou l'efface si rien n'a été bloqué (plafond relevé ou nouveau mois)."""
+    import json
+
+    with _lock:
+        items, _blocked[:] = list(_blocked), []
+    if not items:
+        if db.get_kv(BLOCKED_KEY):
+            db.set_kv(BLOCKED_KEY, "null")
+        return None
+    with db.tx() as c:
+        c.executescript(SCHEMA)
+    month_start = today.replace(day=1)
+    spent = db._conn.execute("SELECT COALESCE(SUM(usd), 0) FROM api_costs WHERE day >= ?",
+                             (month_start.isoformat(),)).fetchone()[0]
+    import calendar
+
+    days_in_month = calendar.monthrange(today.year, today.month)[1]
+    per_day = spent / max(today.day, 1)
+    remaining_days = days_in_month - today.day
+    blocked_now = round(sum(i["estimation_usd"] for i in items), 2)
+    alert = {"jour": today.isoformat(), "mois": today.strftime("%Y-%m"), "depense_mois_usd": round(spent, 2),
+             "plafond_mois_usd": _budget["max_month"] or _env_float("ANTHROPIC_MAX_USD_PER_MONTH", DEFAULT_MAX_MONTH),
+             "bloquees": items, "nb_missions": sum(1 for i in items if i["type"] == "mission"),
+             "nb_taches": sum(1 for i in items if i["type"] != "mission"),
+             "estimation_bloque_usd": blocked_now,
+             "estimation_fin_de_mois_usd": round(blocked_now + per_day * remaining_days, 2),
+             "jours_restants": remaining_days}
+    alert["plafond_conseille_usd"] = int(-(-(alert["plafond_mois_usd"] + alert["estimation_fin_de_mois_usd"]) // 10) * 10)
+    db.set_kv(BLOCKED_KEY, json.dumps(alert, ensure_ascii=False))
+    return alert
+
+
+def alert(db, today: date | None = None) -> dict | None:
+    """Alerte du mois en cours (bandeau du tableau de bord), ou None."""
+    import json
+
+    today = today or date.today()
+    a = json.loads(db.get_kv(BLOCKED_KEY) or "null")
+    return a if a and a.get("mois") == today.strftime("%Y-%m") else None
 
 
 def check(usage: str = "") -> None:

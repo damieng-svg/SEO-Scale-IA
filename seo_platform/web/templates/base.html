@@ -140,6 +140,13 @@ ul.tight{margin:6px 0;padding-left:20px}ul.tight li{margin:3px 0}
   <div class="foot">seo-avocat.fr</div>
 </aside>
 <main>
+{% set ba = budget_alert() %}{% if ba %}
+<div class="card" style="border:2px solid #d9534f;background:#fff5f4">
+  <strong>Plafond Claude du mois atteint : {{ ba.depense_mois_usd }} $ sur {{ ba.plafond_mois_usd }} $</strong> <span class="muted">(dernier passage le {{ ba.jour }})</span>
+  <p style="margin:6px 0">{{ ba.nb_missions }} mission(s) et {{ ba.nb_taches }} tâche(s) n'ont pas pu tourner au dernier passage (environ {{ ba.estimation_bloque_usd }} $). Pour tout faire tourner jusqu'à la fin du mois ({{ ba.jours_restants }} jour(s)) : environ {{ ba.estimation_fin_de_mois_usd }} $ de plus.</p>
+  <details><summary class="muted">Voir ce qui est bloqué</summary><ul class="tight">{% for b in ba.bloquees %}<li>{{ 'Mission' if b.type == 'mission' else 'Tâche' }} : {{ b.titre }} <span class="muted">(~{{ b.estimation_usd }} $)</span></li>{% endfor %}</ul></details>
+  <p class="muted" style="margin:6px 0 0">Pour débloquer : dans Railway → Variables, passe <code>ANTHROPIC_MAX_USD_PER_MONTH</code> à {{ ba.plafond_conseille_usd }} (estimation) puis relance un passage. Les montants sont des estimations ; la facture Anthropic fait foi.</p>
+</div>{% endif %}
 {% block content %}{% endblock %}
 </main>
 </div>

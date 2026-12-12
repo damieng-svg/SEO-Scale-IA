@@ -270,36 +270,49 @@ def _ai_brief(ctx: Context) -> dict:
 
 
 def execute_missions(ctx: Context, missions: list[dict], analysis) -> list[int]:
+    from .. import costs
+
     created: list[int] = []
     for m in sorted(missions, key=lambda x: -x.get("score_priorite", 0)):
-        pid = None
-        if m["type"] == "meta":
-            pid = technical_seo.mission_meta(ctx, m)
-        elif m["type"] == "brief":
-            pid = content_strategist.mission_brief(ctx, m, analysis)
-        elif m["type"] == "action":
-            key = "action:" + normalize(m.get("titre") or m.get("consigne", ""))[:80]
-            if not ctx.db.has_open_dedup(key):
-                pid = ctx.db.add_proposal(
-                    agent=AGENT, kind="owner_action", run_id=ctx.run_id, dedup_key=key,
-                    title=m.get("titre") or "Action à mener", summary=m.get("justification_business", ""),
-                    payload={"url": m.get("cible", "") if str(m.get("cible", "")).startswith("http") else "",
-                             "etapes": m.get("consigne", ""), "minutes_action": m.get("minutes_damien"), "mission": m})
-        elif m["type"] == "audit":
-            ctx.db.set_kv("last_audit", ctx.today.isoformat())
-            created += technical_seo.mission_audit(ctx, m)
-        elif m["type"] == "schema":
-            pid = technical_seo.propose_schema(ctx, m["cible"], m)
-        elif m["type"] == "maillage":
-            pid = technical_seo.mission_maillage(ctx, m)
-        if pid:
-            created.append(pid)
+        try:
+            created += _execute_one(ctx, m, analysis)
+        except Exception as exc:  # une mission en échec n'empêche pas les suivantes
+            if costs.is_budget_error(exc):
+                costs.note_blocked(m["type"], "mission", m.get("titre") or m.get("requete") or m["type"])
+            ctx.log(f"ERREUR mission « {m.get('titre')} » : {exc}")
+    return created
+
+
+def _execute_one(ctx: Context, m: dict, analysis) -> list[int]:
+    created: list[int] = []
+    pid = None
+    if m["type"] == "meta":
+        pid = technical_seo.mission_meta(ctx, m)
+    elif m["type"] == "brief":
+        pid = content_strategist.mission_brief(ctx, m, analysis)
+    elif m["type"] == "action":
+        key = "action:" + normalize(m.get("titre") or m.get("consigne", ""))[:80]
+        if not ctx.db.has_open_dedup(key):
+            pid = ctx.db.add_proposal(
+                agent=AGENT, kind="owner_action", run_id=ctx.run_id, dedup_key=key,
+                title=m.get("titre") or "Action à mener", summary=m.get("justification_business", ""),
+                payload={"url": m.get("cible", "") if str(m.get("cible", "")).startswith("http") else "",
+                         "etapes": m.get("consigne", ""), "minutes_action": m.get("minutes_damien"), "mission": m})
+    elif m["type"] == "audit":
+        ctx.db.set_kv("last_audit", ctx.today.isoformat())
+        created += technical_seo.mission_audit(ctx, m)
+    elif m["type"] == "schema":
+        pid = technical_seo.propose_schema(ctx, m["cible"], m)
+    elif m["type"] == "maillage":
+        pid = technical_seo.mission_maillage(ctx, m)
+    if pid:
+        created.append(pid)
     return created
 
 
 class PlanRevision(BaseModel):
-    plan: str = Field(description="Plan trimestriel complet en Markdown, réécrit selon le retour de Damien et les "
-                                  "exigences du plan (semaine par semaine, contenu + autorité + IA en parallèle)")
+    plan: str = Field(description="Plan trimestriel complet en Markdown, réécrit selon le retour de Damien, tes "
+                                  "analyses et sans limite de temps artificielle")
     changements: list[str] = Field(description="Ce qui change par rapport au plan précédent, une ligne par point")
     justification: str
 
@@ -407,6 +420,9 @@ def run_day(ctx: Context) -> dict:
         try:
             return fn(*args)
         except Exception as exc:  # une étape en échec ne bloque pas les autres
+            from .. import costs
+            if costs.is_budget_error(exc):
+                costs.note_blocked(name)
             ctx.log(f"ERREUR {name} : {exc}\n{traceback.format_exc(limit=3)}")
             errors.append(f"{name} : {exc}")
             return None
@@ -490,6 +506,7 @@ def run_day(ctx: Context) -> dict:
         "rendez_vous": leads.summary(ctx.db, ctx.today),
         "travail_effectue": done,
         "erreurs_techniques": errors,
+        "bloque_par_le_plafond_claude": __import__("seo_platform.costs", fromlist=["x"])._blocked[:],
         "diagnostic_du_director": diagnostic,
         "missions_confiees": missions,
         "kpis_28j": analysis.to_dict()["current"] if analysis else None,

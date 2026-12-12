@@ -77,8 +77,8 @@ def run_once(ctx: Context) -> dict | None:
     try:
         ctx.run_id = ctx.db.start_run()
         b = costs.begin_run(ctx.db, ctx.today)
-        ctx.log(f"Début de la journée de travail des agents (plafond Claude : {b['plafond_passage_usd']} $ par passage, "
-                f"{b['plafond_mois_usd']} $ par mois, déjà {b['mois_usd']} $ ce mois-ci).")
+        ctx.log(f"Début de la journée de travail des agents (plafond Claude : {b['plafond_mois_usd'] or 'aucun'} $ par "
+                f"mois, déjà {b['mois_usd']} $ ce mois-ci).")
         try:
             result = run_day(ctx)
         except Exception as exc:
@@ -87,6 +87,11 @@ def run_once(ctx: Context) -> dict | None:
             ctx.db.finish_run(ctx.run_id, "failed", None)
             raise
         result["cout_usd"] = costs.flush(ctx.db, ctx.run_id, ctx.today)
+        blocked = costs.save_blocked(ctx.db, ctx.today)
+        if blocked:
+            result["budget_bloque"] = blocked
+            ctx.log(f"Plafond Claude atteint : {blocked['nb_missions']} mission(s) et {blocked['nb_taches']} tâche(s) "
+                    f"bloquées (environ {blocked['estimation_bloque_usd']} $).")
         status = "partial" if result["errors"] else "ok"
         ctx.db.finish_run(ctx.run_id, status, result)
         ctx.log("Fin de la journée de travail.")

@@ -203,7 +203,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
     security = HTTPBasic()
 
     TEMPLATES.env.globals.update(agent_names=AGENT_NAMES, kind_labels=KIND_LABELS, status_labels=STATUS_LABELS,
-                                 pending_count=lambda: len(db.list_proposals(status=PENDING, limit=500)))
+                                 pending_count=lambda: len(db.list_proposals(status=PENDING, limit=500)),
+                                 budget_alert=lambda: costs.alert(db))
 
     def paris(value: str | None) -> str:
         """Horodatage UTC enregistré -> « 10/12 à 16:47 » à l'heure de Paris."""
