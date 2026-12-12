@@ -452,14 +452,14 @@ def run_day(ctx: Context) -> dict:
     done += step("Inventaire du contenu", content_inventory.collect, ctx) or []
     done += step("Veille Google", google_watch.collect, ctx) or []
     done += step("Conversion (Clarity, mesure des tests)", conversion.daily, ctx) or []
-    # Tâches hebdomadaires coûteuses : une seule par passage, les autres attendent le lendemain.
-    # Au premier lancement elles s'étalent donc sur plusieurs jours au lieu de tout payer le même jour.
+    # Tâches hebdomadaires coûteuses : toutes celles qui sont dues tournent (Damien : seule limite = plafond du
+    # mois). MAX_HEAVY_TASKS_PER_RUN > 0 permet de les étaler si besoin.
     heavy = [("Veille concurrents", competitor_watch.run, lambda: competitor_watch.is_due(ctx.db, ctx.today)),
              ("Autorité", authority.run, lambda: authority.is_due(ctx.db, ctx.today)),
              ("Conversion", conversion.run, lambda: conversion.is_due(ctx.db, ctx.today)),
              ("Calibrage du Relecteur Google", google_rules.calibrate_existing, lambda: google_rules.baseline_due(ctx))]
     due = [h for h in heavy if step(f"{h[0]} (échéance)", h[2])]
-    max_heavy = ctx.settings.max_heavy_tasks_per_run
+    max_heavy = ctx.settings.max_heavy_tasks_per_run or len(due)
     for name, fn, _ in due[:max_heavy]:
         done += step(name, fn, ctx) or []
     if due[max_heavy:]:
@@ -468,7 +468,7 @@ def run_day(ctx: Context) -> dict:
     analyst_report = step("SEO Analyst (analyse)", seo_analyst.report, ctx, analysis) if analysis else None
 
     # 4. Rédaction des briefs validés par Damien
-    ids = step("Content Writer", content_writer.write_from_approved_briefs, ctx, 2) or []
+    ids = step("Content Writer", content_writer.write_from_approved_briefs, ctx, 100) or []
     if ids:
         done.append(f"{len(ids)} article(s) rédigé(s) à partir de tes briefs validés")
     done += step("Après publication", content_writer.after_publication, ctx) or []

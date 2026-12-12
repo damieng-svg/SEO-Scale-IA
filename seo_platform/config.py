@@ -33,7 +33,7 @@ class Settings:
     # Claude
     anthropic_model: str = "claude-opus-5-5"
     anthropic_model_light: str = "claude-sonnet-5-5"  # tâches simples (relectures, veilles, schémas)
-    max_heavy_tasks_per_run: int = 1  # tâches hebdomadaires coûteuses lancées par passage
+    max_heavy_tasks_per_run: int = 0  # 0 = toutes les tâches dues tournent (seule limite : plafond du mois)
 
     # Google Search Console (compte de service, JSON complet ou chemin du fichier)
     gsc_credentials_json: str = ""

@@ -1645,13 +1645,12 @@ def test_budget_caps_light_model_and_staggered_weekly_tasks(env, monkeypatch):
     assert llm_mod._run_agent(c, system="s", prompt="p", tools=[], handlers={}, finish_tool="fin") == {"ok": 1}
     assert seen["cache_control"] == {"type": "ephemeral"} and seen["model"] == "claude-opus-5-5"
 
-    # 4. Une seule tâche hebdomadaire coûteuse par passage : les autres sont reportées au lendemain
+    # 4. Par défaut toutes les tâches hebdomadaires dues tournent (seule limite : le plafond du mois)
     costs._buffer.clear()
     result = run_once(factory())
-    assert any(d.startswith("Reporté à demain") for d in result["done"])
+    assert not any(d.startswith("Reporté à demain") for d in result["done"])
     from seo_platform.agents import authority, competitor_watch
-    assert not competitor_watch.is_due(db, date.today())
-    assert authority.is_due(db, date.today())
+    assert not competitor_watch.is_due(db, date.today()) and not authority.is_due(db, date.today())
 
 
 def test_webflow_auto_apply_schema_alts_and_publish(env):
