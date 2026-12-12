@@ -218,6 +218,9 @@ class FakeLLM:
                     _usage_label(schema.__name__))
         if schema.__name__ == "DirectorDaily":
             return _director_daily(schema, prompt)
+        if schema.__name__ == "PlanChallenge":
+            return schema(verdict="a_refaire", critiques=["La semaine 1 ne lance ni autorité ni IA."],
+                          plan_corrige="# Plan SEO trimestriel\n2 nouveaux articles par semaine (26 sur le trimestre).\n## S1 (14/12)\n- 2 articles (retour d'expérience Cama, test fiche Google)\n- Autorité : tribune Village de la Justice\n- IA : page réponse sur « meilleure agence SEO avocat »\n## S2\n- 2 articles, 1 action d'autorité, 1 action IA\n## S3\n- 2 articles, 1 action d'autorité, 1 action IA\n## S4\n- 2 articles, 1 action d'autorité, 1 action IA\n## S5\n- 2 articles, 1 action d'autorité, 1 action IA\n## S6\n- 2 articles, 1 action d'autorité, 1 action IA\n## S7\n- 2 articles, 1 action d'autorité, 1 action IA\n## S8\n- 2 articles, 1 action d'autorité, 1 action IA\n## S9\n- 2 articles, 1 action d'autorité, 1 action IA\n## S10\n- 2 articles, 1 action d'autorité, 1 action IA\n## S11\n- 2 articles, 1 action d'autorité, 1 action IA\n## S12\n- 2 articles, 1 action d'autorité, 1 action IA\n## S13\n- 2 articles, 1 action d'autorité, 1 action IA\n## Objectifs\n- Fin décembre : 4 articles, 2 mentions, part de voix IA 15 %\n- Fin janvier : 12 articles, autorité 6 mentions, IA 25 %\n")
         if schema.__name__ == "PlanRevision":
             return schema(plan="# Plan SEO trimestriel\n## S1 (14/12)\n- 2 articles, 3 actions d'autorité, 2 actions IA",
                           changements=["Contenu, autorité et IA en parallèle dès S1", "2 articles par semaine"],

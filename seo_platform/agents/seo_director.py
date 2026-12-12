@@ -311,6 +311,73 @@ class PlanRevision(BaseModel):
     justification: str
 
 
+class PlanChallenge(BaseModel):
+    verdict: str = Field(description="« ok » si le plan respecte toutes les exigences de Damien, sinon « a_refaire »")
+    critiques: list[str] = Field(description="Chaque point où le plan est trop lent, trop prudent, séquentiel ou "
+                                             "vague, avec la correction attendue")
+    plan_corrige: str = Field(description="Si a_refaire : le plan complet corrigé en Markdown ; sinon vide")
+
+
+DELAY_WORDS = ("si la collecte", "seulement si", "en attendant", "attendre", "plus tard", "à clarifier",
+               "selon l'évolution", "à confirmer")
+
+
+def plan_problems(plan: str, profile: dict) -> list[str]:
+    """Contrôle sans IA des exigences de Damien sur le plan trimestriel (12/12/2026)."""
+    import re
+
+    t = plan or ""
+    low = t.lower()
+    pb = []
+    weeks = {int(w) for w in re.findall(r"\bS(\d{1,2})\b", t) if 1 <= int(w) <= 14}
+    if len(weeks) < 8:
+        pb.append(f"Feuille de route pas semaine par semaine ({len(weeks)} semaine(s) nommées, S1 à S13 attendues).")
+    m = re.search(r"\bS1\b(.*?)(\bS2\b|$)", t, re.S)
+    s1 = (m.group(1) if m else "").lower()
+    for word, label in (("article", "contenu"), ("autorit", "autorité"), ("ia", "IA")):
+        if not re.search(r"\b" + word, s1):
+            pb.append(f"Semaine 1 sans action {label} : les trois moteurs doivent démarrer en parallèle dès S1.")
+    target = int(profile.get("articles_par_semaine") or 0)
+    if target:
+        counts = [int(n) for n in re.findall(r"(\d+)\s+(?:nouveaux\s+)?articles", low)]
+        if not (re.search(rf"\b{target}\s+(?:nouveaux\s+)?articles?\s+(?:par|/)\s*semaine", low)
+                or any(n >= target * 10 for n in counts)):
+            pb.append(f"Le rythme de {target} nouveaux articles par semaine n'apparaît pas dans le plan.")
+    if low.count("autorit") < 3:
+        pb.append("Autorité trop peu présente : des actions nommées chaque semaine et un objectif chiffré.")
+    if len(re.findall(r"\bia\b", low)) < 3:
+        pb.append("Présence IA trop peu présente : des actions chaque semaine et une part de voix visée par moteur.")
+    if len(set(re.findall(r"fin (décembre|janvier|février|mars)|\b(?:31/12|31/01|28/02|31/03)\b", low))) < 2:
+        pb.append("Pas d'objectifs chiffrés à la fin de chaque mois.")
+    delays = [w for w in DELAY_WORDS if w in low]
+    if delays:
+        pb.append("Conditions qui repoussent l'action : « " + " », « ".join(delays) + " ». Agir maintenant de façon "
+                  "réversible, corriger ensuite.")
+    return pb
+
+
+def challenge_plan(ctx: Context, plan: str, feedback: str = "") -> tuple[str, dict]:
+    """Contradicteur : confronte le plan aux exigences de Damien et le fait refaire une fois si besoin."""
+    profile = get_profile(ctx.db)
+    before = plan_problems(plan, profile)
+    out = ctx.llm.structured(
+        system=ctx.system_prompt(AGENT),
+        prompt=("Tu es le contradicteur du SEO Director. Damien trouve ses plans trop lents et trop prudents. "
+                "Challenge ce plan trimestriel contre les « Exigences du plan trimestriel » de tes consignes et le "
+                "rythme du profil. Sois exigeant : tout ce qui est séquentiel, repoussé, conditionnel sans raison, "
+                "vague (pas de sites, sujets ou chiffres nommés) ou sans objectif mensuel est à refaire. Si c'est à "
+                "refaire, rends le plan complet corrigé.\n\n" + profile_block(profile)
+                + (f"\n\n## Retour de Damien\n{feedback}" if feedback else "")
+                + "\n\n## Problèmes trouvés par le contrôle automatique\n" + ("\n".join(f"- {p}" for p in before)
+                                                                              or "Aucun.")
+                + "\n\n## Plan à challenger\n" + plan),
+        schema=PlanChallenge, effort="medium", max_tokens=16000)
+    final = out.plan_corrige.strip() if out.verdict != "ok" and out.plan_corrige.strip() else plan
+    after = plan_problems(final, profile)
+    return final, {"problemes_initiaux": before, "critiques": out.critiques, "refait": final != plan,
+                   "restants": after}
+
+
 def revise_plan(ctx: Context, old: dict) -> int | None:
     """Damien a demandé une correction du plan trimestriel : nouvelle version tout de suite (pas le lendemain)."""
     from ..db import SUPERSEDED
@@ -337,11 +404,13 @@ def revise_plan(ctx: Context, old: dict) -> int | None:
                 + "\n\n## Retour de Damien\n" + (cur.get("feedback") or "")
                 + "\n\n## Données\n" + json.dumps(data, ensure_ascii=False, default=str)[:30000]),
         schema=PlanRevision, effort="high", max_tokens=16000)
+    plan, contre = challenge_plan(ctx, out.plan, cur.get("feedback") or "")
     ctx.db.set_status(cur["id"], SUPERSEDED)
     pid = ctx.db.add_proposal(
         agent=AGENT, kind="strategy_update", run_id=ctx.run_id, dedup_key="plan", parent_id=cur["id"],
         title="Plan SEO trimestriel : proposition (v. corrigée)", summary=out.justification,
-        payload={"plan": out.plan, "ancien_plan": ctx.db.get_kv("seo_plan"), "justification": out.justification,
+        payload={"plan": plan, "contre_verification": contre, "ancien_plan": ctx.db.get_kv("seo_plan"),
+                 "justification": out.justification,
                  "changements": out.changements, "plan_refuse": cur["payload"].get("plan", ""),
                  "retour_damien": cur.get("feedback") or ""})
     ctx.log(f"SEO Director : plan corrigé #{pid}")
@@ -413,10 +482,12 @@ def run_day(ctx: Context) -> dict:
     investigation = step("SEO Director (enquête)", investigate, ctx, analysis, analyst_report, weekly)
     diagnostic, missions = investigation if investigation else ({}, [])
     if (diagnostic.get("nouveau_plan") or "").strip() and not ctx.db.has_open_dedup("plan"):
+        challenged = step("Contradicteur du plan", challenge_plan, ctx, diagnostic["nouveau_plan"])
+        plan, contre = challenged if challenged else (diagnostic["nouveau_plan"], None)
         ctx.db.add_proposal(
             agent=AGENT, kind="strategy_update", run_id=ctx.run_id, dedup_key="plan",
             title="Plan SEO trimestriel : proposition", summary=diagnostic.get("justification_plan", ""),
-            payload={"plan": diagnostic["nouveau_plan"], "ancien_plan": ctx.db.get_kv("seo_plan"),
+            payload={"plan": plan, "contre_verification": contre, "ancien_plan": ctx.db.get_kv("seo_plan"),
                      "justification": diagnostic.get("justification_plan", "")},
         )
         done.append("Proposition de plan SEO trimestriel")

@@ -220,12 +220,12 @@ def test_director_delegates_missions_and_proposes_plan(env):
     assert result["director"]["actions_prioritaires"][0]["score"] == 17.6
     plan = db.list_proposals(status="pending", kind="strategy_update")[0]
     publisher.apply(db, settings, db.decide(plan["id"], "approve"))
-    assert "Plan SEO T1" in db.get_kv("seo_plan")
+    assert "S13" in db.get_kv("seo_plan")  # plan du Director refait par le contradicteur (trop lent)
     # le plan validé est fourni au Director le lendemain
     llm.calls.clear()
     run_once(factory())
     director_prompt = next(p for name, p in llm.calls if name == "run_agent")
-    assert "Plan SEO T1" in director_prompt and "analyses offertes" in director_prompt
+    assert "S13" in director_prompt and "analyses offertes" in director_prompt
 
 
 def test_mission_limits():
@@ -2512,7 +2512,7 @@ def test_director_and_other_cards_editable_and_owner_action_by_agent(env, monkey
 def test_editorial_cadence_and_plan_revised_at_once(env):
     import time
 
-    from seo_platform.agents import content_strategist
+    from seo_platform.agents import content_strategist, seo_director
     from seo_platform.profile import get_profile, save_profile
 
     settings, db, llm, factory = env
@@ -2541,7 +2541,14 @@ def test_editorial_cadence_and_plan_revised_at_once(env):
     assert new and new[0]["parent_id"] == pid and db.get_proposal(pid)["status"] == "superseded"
     assert "accélère" in [p for n, p in llm.calls if n == "PlanRevision"][-1]
     html = client.get(f"/p/{new[0]['id']}", auth=("damien", "pw")).text
-    assert "Ce qui change suite à ton retour" in html
+    assert "Ce qui change suite à ton retour" in html and "Contre-vérification" in html
+    cv = new[0]["payload"]["contre_verification"]
+    assert cv["refait"] and cv["problemes_initiaux"] and cv["restants"] == []
+    slow = ("## Feuille de route\n- Décembre : corriger les annonces\n- Janvier : décision au 07/01 selon l'évolution\n"
+            "- Février : contenu citable seulement si la collecte est fiable\n- Mars : bilan")
+    pb = seo_director.plan_problems(slow, get_profile(db) | {"articles_par_semaine": 2})
+    assert any("semaine par semaine" in p for p in pb) and any("2 nouveaux articles" in p for p in pb)
+    assert any("repoussent" in p for p in pb) and any("fin de chaque mois" in p for p in pb)
     assert client.get("/plan-courant", auth=("damien", "pw"), follow_redirects=False).headers["location"] == \
         f"/p/{new[0]['id']}"
     assert "articles_par_semaine" in client.get("/agence", auth=("damien", "pw")).text
