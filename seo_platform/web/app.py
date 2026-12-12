@@ -365,6 +365,13 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
                 if code != cur["payload"]["jsonld"]:
                     db.update_payload(pid, cur["payload"] | {"jsonld": code, "modifie_par_damien": True})
         p = db.decide(pid, verdict, comment.strip())
+        if verdict == "revise" and p["kind"] == "strategy_update":  # le Director refait son plan tout de suite
+            from ..agents import seo_director
+
+            db.update_payload(pid, p["payload"] | {"correction_en_cours": _now()})
+            threading.Thread(target=lambda: _safe(seo_director.revise_plan, context_factory(), p),
+                             daemon=True).start()
+            return RedirectResponse(f"/p/{pid}", status_code=303)
         if verdict == "approve":
             publisher.apply(db, settings, p)
             if p["kind"] == "schema_markup" and p["payload"].get("remplace_invalide") and _mcp().connected:
@@ -779,6 +786,11 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
             webflow_agent.apply_in_background(_agent_context, pid)
         return RedirectResponse(f"/p/{pid}", status_code=303)
 
+    @app.get("/plan-courant")
+    def current_plan(user: str = Depends(auth)):
+        open_ = db.list_proposals(status=[PENDING, "needs_revision"], kind="strategy_update", limit=1)
+        return RedirectResponse(f"/p/{open_[0]['id']}" if open_ else "/", status_code=303)
+
     @app.post("/p/{pid}/relire-google")
     def reread_google(pid: int, user: str = Depends(auth)):
         """Carte « Règles Google » : relire l'annonce entière, point par point, et proposer les actions site."""
@@ -814,6 +826,13 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
     def _now():
         from ..db import now_iso
         return now_iso()
+
+    def _safe(fn, *args):
+        try:
+            return fn(*args)
+        except Exception as exc:  # noqa: BLE001 - réessayé au prochain passage des agents
+            import logging
+            logging.getLogger(__name__).warning("Tâche en arrière-plan en échec : %s", exc)
 
     def _agent_context():
         ctx = context_factory()
@@ -950,7 +969,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
         capacite_mensuelle: int = Form(...), taux_conversion: float = Form(...), panier: str = Form(""),
         places_annoncees: str = Form(""), creneaux_pris: str = Form(""), conversions: str = Form(""),
         concurrents: str = Form(""), sites_concurrents: str = Form(""), requetes_cles: str = Form(""), visibilite_ia: str = Form(""), temps_quotidien_min: int = Form(15),
-        notes: str = Form(""), user: str = Depends(auth),
+        articles_par_semaine: int = Form(2), notes: str = Form(""), user: str = Depends(auth),
     ):
         lines = lambda t: [x.strip() for x in t.splitlines() if x.strip()]  # noqa: E731
         save_profile(db, {
@@ -961,6 +980,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
             "concurrents": lines(concurrents), "requetes_cles": lines(requetes_cles),
             "sites_concurrents": [u for u in lines(sites_concurrents) if u.startswith("http")][:8], "visibilite_ia": bool(visibilite_ia),
             "temps_quotidien_min": temps_quotidien_min, "notes": notes.strip(),
+            "articles_par_semaine": max(0, min(articles_par_semaine, 7)),
         })
         return RedirectResponse("/agence?ok=1", status_code=303)
 

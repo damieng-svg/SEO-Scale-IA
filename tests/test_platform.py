@@ -231,6 +231,7 @@ def test_director_delegates_missions_and_proposes_plan(env):
 def test_mission_limits():
     from datetime import date as d
 
+    from seo_platform.agents import seo_director
     from seo_platform.agents.seo_director import _handlers
 
     class C:  # contexte minimal
@@ -246,7 +247,7 @@ def test_mission_limits():
             "impact_commercial": 9, "impact_seo": 3, "urgence": 4, "facilite": 5, "confiance": 0,
             "risques": "", "cout_estime": "", "recommandation": ""}
     assert "refus" in h["confier_mission"](base | {"critere_succes": ""})
-    for _ in range(3):
+    for _ in range(seo_director.MAX_MISSIONS):
         assert "ok" in h["confier_mission"](base)
     assert "refus" in h["confier_mission"](base)
     # notes ramenées entre 1 et 5 : (5×2 + 3 + 4 + 5) × 1 / 5
@@ -494,14 +495,14 @@ def test_director_owner_action_rhythm_and_memory(env):
         ctx.today = first_day = ctx.today + timedelta(days=1)
     assert not seo_director.is_planning_day(ctx)
     second = run_once(ctx)
-    assert second["mode"] == "contrôle quotidien" and len(second["missions"]) == 1  # seule la mission urgente passe
+    assert second["mode"] == "contrôle quotidien" and len(second["missions"]) == 2  # missions pressantes seulement, 2 au plus
     prompt = [p for name, p in llm.calls if name == "run_agent"][-1]
     assert "CONTRÔLE QUOTIDIEN" in prompt and "Tes derniers rapports" in prompt and "plan hebdo" in prompt
     h = seo_director._handlers(ctx, [], weekly=False)
     base = {"agent": "technical_seo", "type": "meta", "titre": "x", "cible": SITE, "requete": "x", "consigne": "",
             "critere_succes": "y", "urgence": 5}
-    assert "ok" in h["confier_mission"](base)
-    assert "refus" in h["confier_mission"](base)  # une seule mission en contrôle quotidien
+    assert "ok" in h["confier_mission"](base) and "ok" in h["confier_mission"](base)
+    assert "refus" in h["confier_mission"](base)  # deux missions au plus en contrôle quotidien
     assert "refus" in seo_director._handlers(ctx, [], weekly=False)["confier_mission"](base | {"urgence": 2})
     assert "refus" in seo_director._handlers(ctx, [])["confier_mission"](base | {"agent": "damien"})
 
@@ -2506,3 +2507,41 @@ def test_director_and_other_cards_editable_and_owner_action_by_agent(env, monkey
     client.post(f"/p/{art}/decision", data={"verdict": "approve", "meta_title_edit": "Title de Damien"}, auth=A)
     d = db.get_proposal(art)["payload"]
     assert d["meta_title"] == "Title de Damien" and d["pret_a_coller"]["reglages"]["title"] == "Title de Damien"
+
+
+def test_editorial_cadence_and_plan_revised_at_once(env):
+    import time
+
+    from seo_platform.agents import content_strategist
+    from seo_platform.profile import get_profile, save_profile
+
+    settings, db, llm, factory = env
+    ctx = factory()
+    save_profile(db, get_profile(db) | {"articles_par_semaine": 2})
+    done = content_strategist.keep_pipeline(ctx)
+    briefs = db.list_proposals(kind="content_brief", limit=10)
+    assert done and briefs and briefs[0]["payload"]["mission"]["auto"]
+    assert "2 nouveaux articles par semaine" in [p for n, p in llm.calls if n.startswith("run_agent:")][-1]
+    assert content_strategist.keep_pipeline(ctx) == []  # un brief automatique par jour au plus
+    save_profile(db, get_profile(db) | {"articles_par_semaine": 0})
+    ctx.today = ctx.today.fromordinal(ctx.today.toordinal() + 1)
+    assert content_strategist.keep_pipeline(ctx) == []
+
+    pid = db.add_proposal(agent="seo_director", kind="strategy_update", run_id=None, dedup_key="plan",
+                          title="Plan SEO trimestriel : proposition", summary="", payload={"plan": "# Plan lent"})
+    client = TestClient(create_app(settings, db, context_factory=factory))
+    r = client.post(f"/p/{pid}/decision", data={"verdict": "revise", "comment": "2 articles/semaine, accélère"},
+                    auth=("damien", "pw"), follow_redirects=False)
+    assert r.headers["location"] == f"/p/{pid}"
+    for _ in range(50):
+        new = db.list_proposals(status="pending", kind="strategy_update")
+        if new:
+            break
+        time.sleep(0.05)
+    assert new and new[0]["parent_id"] == pid and db.get_proposal(pid)["status"] == "superseded"
+    assert "accélère" in [p for n, p in llm.calls if n == "PlanRevision"][-1]
+    html = client.get(f"/p/{new[0]['id']}", auth=("damien", "pw")).text
+    assert "Ce qui change suite à ton retour" in html
+    assert client.get("/plan-courant", auth=("damien", "pw"), follow_redirects=False).headers["location"] == \
+        f"/p/{new[0]['id']}"
+    assert "articles_par_semaine" in client.get("/agence", auth=("damien", "pw")).text

@@ -15,6 +15,7 @@ Ces informations restent privées dans la base de l'application.</p>
     <label>Capacité (nouveaux cabinets / mois)<br><input name="capacite_mensuelle" type="number" min="0" value="{{ p.capacite_mensuelle }}" style="width:100%;padding:8px"></label>
     <label>Conversion analyse → signature (%)<br><input name="taux_conversion" type="number" step="1" min="1" max="100" value="{{ (p.taux_conversion * 100)|round|int }}" style="width:100%;padding:8px"></label>
     <label>Temps quotidien de validation (min)<br><input name="temps_quotidien_min" type="number" min="5" value="{{ p.temps_quotidien_min }}" style="width:100%;padding:8px"></label>
+    <label>Nouveaux articles par semaine<br><input name="articles_par_semaine" type="number" min="0" max="7" value="{{ p.articles_par_semaine }}" style="width:100%;padding:8px"></label>
   </div>
   <p><label>Offre / panier<br><textarea name="panier" style="min-height:50px">{{ p.panier }}</textarea></label></p>
   <p><label>Annonce de places restantes sur le site (doit rester vraie)<br><textarea name="places_annoncees" style="min-height:40px">{{ p.places_annoncees }}</textarea></label></p>

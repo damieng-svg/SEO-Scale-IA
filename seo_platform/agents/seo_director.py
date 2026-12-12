@@ -17,7 +17,9 @@ from .base import Context
 from .tools import LIRE_PAGE, SEARCH_CONSOLE, lire_page_handler, search_console_handler, tool
 
 AGENT = "seo_director"
-MAX_MISSIONS = 3
+MAX_MISSIONS = 6  # par semaine (Damien veut accélérer, 2026-12-12)
+DAILY_MAX = 2
+DAILY_MIN_URGENCE = 3
 FILTERED = "filtered"  # écarté par le Director avant d'arriver à Damien
 
 
@@ -127,11 +129,11 @@ def _handlers(ctx: Context, missions: list[dict], weekly: bool = True) -> dict:
         }
 
     def confier_mission(args: dict):
-        limit = MAX_MISSIONS if weekly else 1
+        limit = MAX_MISSIONS if weekly else DAILY_MAX
         if len(missions) >= limit:
             return {"refus": f"Maximum {limit} mission(s) dans ce mode. Garde la plus importante."}
-        if not weekly and int(args.get("urgence") or 0) < 4:
-            return {"refus": "Contrôle quotidien : seules les missions urgentes (urgence ≥ 4) sont acceptées. "
+        if not weekly and int(args.get("urgence") or 0) < DAILY_MIN_URGENCE:
+            return {"refus": f"Contrôle quotidien : seules les missions pressantes (urgence ≥ {DAILY_MIN_URGENCE}) sont acceptées. "
                              "Garde l'idée pour le plan d'action de la semaine."}
         valid = {"technical_seo": ("meta", "audit", "schema", "maillage"), "content_strategist": ("brief",), "damien": ("action",)}
         if args["type"] not in valid.get(args["agent"], ()):
@@ -200,12 +202,16 @@ def investigate(ctx: Context, analysis, analyst_report, weekly: bool = True) -> 
     pending = ctx.db.list_proposals(status=["pending", "approved"], limit=30)
     prompt = "\n\n".join([
         f"Nous sommes le {ctx.today.isoformat()} (jour {ctx.today.isoweekday()} de la semaine, 1 = lundi).",
-        ("## Mode : PLAN D'ACTION HEBDOMADAIRE\nEnquête à fond, décide jusqu'à 3 missions pour la semaine "
-         "(agents ou actions pour Damien), et propose un nouveau plan trimestriel seulement si le contexte a changé.")
+        ("## Mode : PLAN D'ACTION HEBDOMADAIRE\nEnquête à fond, décide jusqu'à 6 missions pour la semaine "
+         "(agents ou actions pour Damien), dont au moins une d'autorité ou de présence dans les IA, et propose un "
+         "nouveau plan trimestriel seulement si le contexte a changé. Damien veut accélérer : ne repousse pas à "
+         "plus tard ce qui peut être lancé cette semaine.")
         if weekly else
         ("## Mode : CONTRÔLE QUOTIDIEN\nVérifie rapidement que rien d'urgent ne s'est produit (chute forte, page "
-         "désindexée, rendez-vous à exploiter, erreur dans une IA). Une seule mission au plus, et seulement si elle "
-         "est urgente. La réponse normale est « rien à signaler, on suit le plan de la semaine ». Pas de recherche web."),
+         "désindexée, rendez-vous à exploiter, erreur dans une IA). Deux missions au plus, seulement si elles "
+         "ne peuvent pas attendre lundi (urgence ≥ 3) : un signal à saisir (requête qui monte, question IA où un "
+         "concurrent est cité, rendez-vous à exploiter) compte autant qu'un problème. Sinon « rien à signaler, on "
+         "suit le plan de la semaine ». Pas de recherche web."),
         profile_block(profile),
         "## Tes derniers rapports (reste cohérent ; si tu changes d'avis, dis pourquoi)\n"
         + (json.dumps(history(ctx)[:3 if weekly else 2], ensure_ascii=False) if history(ctx) else "Aucun : premier jour."),
@@ -298,6 +304,50 @@ def execute_missions(ctx: Context, missions: list[dict], analysis) -> list[int]:
     return created
 
 
+class PlanRevision(BaseModel):
+    plan: str = Field(description="Plan trimestriel complet en Markdown, réécrit selon le retour de Damien et les "
+                                  "exigences du plan (semaine par semaine, contenu + autorité + IA en parallèle)")
+    changements: list[str] = Field(description="Ce qui change par rapport au plan précédent, une ligne par point")
+    justification: str
+
+
+def revise_plan(ctx: Context, old: dict) -> int | None:
+    """Damien a demandé une correction du plan trimestriel : nouvelle version tout de suite (pas le lendemain)."""
+    from ..db import SUPERSEDED
+
+    cur = ctx.db.get_proposal(old["id"])
+    if not cur or cur["status"] != REVISION:
+        return None
+    profile = get_profile(ctx.db)
+    data = {
+        "rendez_vous": leads.summary(ctx.db, ctx.today),
+        "visibilite_ia": ai_visibility.summary(ctx.db),
+        "autorite": authority.for_agents(ctx.db),
+        "contenus": content_inventory.brief_for_agents(ctx.db),
+        "concurrents": competitor_watch.for_agents(ctx.db),
+        "technique": tech_crawl.summary(json.loads(ctx.db.get_kv(tech_crawl.SNAPSHOT_KEY) or "null")),
+        "tes_derniers_rapports": history(ctx)[:2],
+    }
+    out = ctx.llm.structured(
+        system=ctx.system_prompt(AGENT),
+        prompt=(f"Nous sommes le {ctx.today.isoformat()}. Damien a demandé une correction de ton plan trimestriel. "
+                "Réécris-le en entier en suivant son retour à la lettre et les « Exigences du plan trimestriel » de "
+                "tes consignes. Garde ce qui était juste (chiffres, constats) ; change la vitesse et l'ambition.\n\n"
+                + profile_block(profile) + "\n\n## Ton plan précédent\n" + cur["payload"].get("plan", "")
+                + "\n\n## Retour de Damien\n" + (cur.get("feedback") or "")
+                + "\n\n## Données\n" + json.dumps(data, ensure_ascii=False, default=str)[:30000]),
+        schema=PlanRevision, effort="high", max_tokens=16000)
+    ctx.db.set_status(cur["id"], SUPERSEDED)
+    pid = ctx.db.add_proposal(
+        agent=AGENT, kind="strategy_update", run_id=ctx.run_id, dedup_key="plan", parent_id=cur["id"],
+        title="Plan SEO trimestriel : proposition (v. corrigée)", summary=out.justification,
+        payload={"plan": out.plan, "ancien_plan": ctx.db.get_kv("seo_plan"), "justification": out.justification,
+                 "changements": out.changements, "plan_refuse": cur["payload"].get("plan", ""),
+                 "retour_damien": cur.get("feedback") or ""})
+    ctx.log(f"SEO Director : plan corrigé #{pid}")
+    return pid
+
+
 def run_day(ctx: Context) -> dict:
     """Boucle quotidienne : observer, diagnostiquer, décider, déléguer, contrôler, rendre compte."""
     done: list[str] = []
@@ -314,7 +364,7 @@ def run_day(ctx: Context) -> dict:
     # 1. Corrections demandées par Damien
     revisers = {"meta_update": technical_seo.revise_meta, "content_brief": content_strategist.revise_brief,
                 "article_draft": content_writer.revise_article, "tech_fix": technical_seo.revise_alts,
-                "tech_bundle": tech_api.revise}
+                "tech_bundle": tech_api.revise, "strategy_update": revise_plan}
     for old in reversed(ctx.db.list_proposals(status=REVISION)):
         reviser = revisers.get(old["kind"])
         if reviser and step(f"correction #{old['id']}", reviser, ctx, old):
@@ -356,6 +406,7 @@ def run_day(ctx: Context) -> dict:
     if ids:
         done.append(f"{len(ids)} article(s) rédigé(s) à partir de tes briefs validés")
     done += step("Après publication", content_writer.after_publication, ctx) or []
+    done += step("Rythme éditorial", content_strategist.keep_pipeline, ctx, analysis) or []
 
     # 5. Le Director enquête et décide
     weekly = is_planning_day(ctx)

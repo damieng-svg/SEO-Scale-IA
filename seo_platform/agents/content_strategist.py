@@ -334,6 +334,43 @@ def mission_brief(ctx: Context, mission: dict, analysis: Analysis | None = None)
     return pid
 
 
+def keep_pipeline(ctx: Context, analysis: Analysis | None = None) -> list[str]:
+    """Rythme fixé par Damien (profil « articles par semaine ») : le Strategist choisit lui-même les sujets.
+
+    Sur 7 jours glissants, il faut autant de briefs de nouveaux articles que le rythme (les briefs refusés ne
+    comptent pas : la place se libère). Un brief automatique par jour au plus, pour étaler le coût et la
+    validation de Damien.
+    """
+    from ..profile import get_profile
+    from datetime import timedelta
+
+    target = int(get_profile(ctx.db).get("articles_par_semaine") or 0)
+    if target <= 0:
+        return []
+    since = (ctx.today - timedelta(days=7)).isoformat()
+    recent = [p for p in ctx.db.list_proposals(kind="content_brief", limit=200)
+              if p["created_at"][:10] >= since and p["status"] not in ("rejected", SUPERSEDED)
+              and p["payload"].get("type") == "nouvel_article"]
+    if len(recent) >= target or any(p["created_at"][:10] == ctx.today.isoformat() and
+                                    (p["payload"].get("mission") or {}).get("auto") for p in recent):
+        return []
+    task = (f"Damien veut {target} nouveaux articles par semaine ; il en manque {target - len(recent)} cette "
+            "semaine. Choisis toi-même le sujet du prochain NOUVEL article (type nouvel_article), celui qui a le "
+            "plus de chances d'amener des analyses offertes ou d'être cité par les IA : questions IA où nous "
+            "sommes absents, requêtes en position 4-20 sans page dédiée, trous chez les concurrents, sujets "
+            "proches de la décision (choisir une agence, coût, résultats). Jamais un sujet déjà en cours ou déjà "
+            "porté par une page (dans ce cas, ce n'est pas un nouvel article). Format d'expérience obligatoire "
+            "(essai, retour d'expérience, test, étude de cas, données propres).")
+    brief = _investigate(ctx, task, analysis)
+    key = keyword_key(brief.mot_cle_principal)
+    if ctx.db.has_open_dedup(key):
+        return []
+    pid = _store(ctx, brief, key=key, summary=brief.justification,
+                 mission={"auto": True, "origine": f"rythme de {target} articles par semaine"})
+    return [f"Rythme éditorial : nouveau brief « {brief.mot_cle_principal} » ({len(recent) + 1}/{target} "
+            "cette semaine)"] if pid else []
+
+
 def revise_brief(ctx: Context, old: dict) -> int | None:
     brief = _investigate(
         ctx, "Damien t'a demandé de corriger ce brief. Garde ce qui était bon, corrige ce qu'il demande.\n\n"

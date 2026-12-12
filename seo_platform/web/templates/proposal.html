@@ -243,6 +243,9 @@
 
 {% elif p.kind == "strategy_update" %}
 <div class="card">
+  {% if p.status == "needs_revision" and d.correction_en_cours %}<p><strong>Le Director refait son plan avec ton retour</strong> (une à deux minutes). <a href="/plan-courant">Voir la nouvelle version</a> quand elle est prête.</p>
+  {% elif p.status == "superseded" %}<p><a href="/plan-courant">Voir la version corrigée du plan →</a></p>{% endif %}
+  {% if d.changements %}<p><strong>Ce qui change suite à ton retour :</strong></p><ul class="tight">{% for c in d.changements %}<li>{{ c }}</li>{% endfor %}</ul>{% endif %}
   <p><strong>Pourquoi ce plan :</strong> {{ d.justification }}</p>
   {% if p.status == "pending" %}<label class="muted" style="font-size:12px">Plan (modifiable avant de valider : ta version devient la feuille de route)</label>
   <textarea name="plan_edit" form="decision-form" style="min-height:320px;background:#fbfdf4">{{ d.plan }}</textarea>

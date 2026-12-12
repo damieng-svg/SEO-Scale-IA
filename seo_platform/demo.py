@@ -218,6 +218,10 @@ class FakeLLM:
                     _usage_label(schema.__name__))
         if schema.__name__ == "DirectorDaily":
             return _director_daily(schema, prompt)
+        if schema.__name__ == "PlanRevision":
+            return schema(plan="# Plan SEO trimestriel\n## S1 (14/12)\n- 2 articles, 3 actions d'autorité, 2 actions IA",
+                          changements=["Contenu, autorité et IA en parallèle dès S1", "2 articles par semaine"],
+                          justification="Retour de Damien : accélérer.")
         if schema.__name__ == "LegalFixes":
             import json as _j
             texts = _j.loads(prompt.split("Textes du contenu :\n", 1)[1])

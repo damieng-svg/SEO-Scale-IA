@@ -13,7 +13,7 @@ DEFAULT_PROFILE: dict = {
     "capacite_mensuelle": 3,            # nouveaux cabinets signables par mois
     "taux_conversion": 0.33,            # analyses offertes -> signatures
     "panier": "Pack 9 mois à partir de 3 000 € TTC (cabinet local, 1 à 5 matières) ; national sur devis",
-    "places_annoncees": "2 places restantes pour 2026",
+    "places_annoncees": "2 places par mois (le mois en cours s'affiche automatiquement sur le site)",
     "creneaux_pris": [],                # ["Droit de la famille — Lyon", ...]
     "conversions": "RDV cal.com (principal), puis WhatsApp et téléphone",
     "concurrents": ["Ourama", "Guilhem Delachapelle", "Avocat Service", "Minucci Tech", "Hendy"],
@@ -21,6 +21,7 @@ DEFAULT_PROFILE: dict = {
     "requetes_cles": list(DEFAULT_KEY_QUERIES),  # requêtes « qui rapportent », suivies chaque jour
     "visibilite_ia": True,
     "temps_quotidien_min": 15,
+    "articles_par_semaine": 2,          # nouveaux articles par semaine (règle de Damien, 2026-12-12)
     "notes": "",
 }
 
@@ -61,6 +62,10 @@ def profile_block(profile: dict) -> str:
         f"- Concurrents à surveiller : {', '.join(profile.get('concurrents') or [])}.",
         f"- Visibilité dans les IA (ChatGPT, Mistral, AI Overviews) : {'dans le périmètre' if profile.get('visibilite_ia') else 'hors périmètre'}.",
         f"- Temps de Damien : {profile['temps_quotidien_min']} minutes par jour, pas plus.",
+        f"- Rythme de publication fixé par Damien : {profile.get('articles_par_semaine', 2)} nouveaux articles par "
+        "semaine (en plus des mises à jour), chacun avec un angle d'expérience et une justification. Le Content "
+        "Strategist tient ce rythme automatiquement ; Damien veut accélérer sur le contenu, l'autorité et la "
+        "présence dans les IA.",
     ]
     if profile.get("notes"):
         lines.append(f"- Notes de Damien : {profile['notes']}")

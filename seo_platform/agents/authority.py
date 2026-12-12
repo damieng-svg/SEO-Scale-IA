@@ -62,7 +62,7 @@ def _save_register(db, reg: dict) -> None:
 
 def is_due(db, today: date) -> bool:
     last = latest(db).get("jour")
-    return not last or date.fromisoformat(last) <= today - timedelta(days=7)
+    return not last or date.fromisoformat(last) <= today - timedelta(days=3)  # 2 fois par semaine (Damien, 12/12)
 
 
 # ---- A. Liens entrants ----
