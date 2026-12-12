@@ -21,6 +21,7 @@ GUIDE26 = "https://services.google.com/fh/files/misc/2026_seo_in_ai_search_guide
 CONV = "https://developers.google.com/search/blog/2026/12/the-ai-search-conversation"
 LINKS = "https://developers.google.com/search/docs/crawling-indexing/links-crawlable"
 IMAGES = "https://developers.google.com/search/docs/appearance/google-images"
+FAV = "https://developers.google.com/search/docs/appearance/favorites"
 
 EXTRA_KEY = "google_rules_extra"
 
@@ -96,11 +97,40 @@ RULES: list[tuple[str, str, str, str, str]] = [
      "matière, la ville) plutôt que des pronoms vagues.", "code", GUIDE26),
     ("passage-citable", "Écriture pour la recherche et l'IA", "Couvrir les passages citables et les questions IA du "
      "brief, chacune avec une section ou une FAQ dédiée.", "code", CONV),
+    # Billet Google du 1er décembre 2026 « How to be heard within the AI search conversation » : 5 conseils.
+    ("angle-experience", "Être entendu dans la recherche IA", "Bâtir chaque contenu sur une expertise ou une "
+     "expérience que nous seuls avons : essai argumenté (avis tranché), retour d'expérience, test mené par SEO Scale, "
+     "étude de cas, données propres, méthode maison appliquée. Pas d'article « base de connaissance » générique "
+     "(« top 10 », « X conseils pour », « qu'est-ce que », « guide complet ») qui redit ce que tout le monde sait.",
+     "code+revue", CONV),
+    ("angle-preuve-vecue", "Être entendu dans la recherche IA", "Le cœur de l'article est la preuve vécue (ce qu'on a "
+     "fait, vu, mesuré, raté) et elle arrive tôt, pas en encadré final ; le savoir général ne sert qu'à la "
+     "replacer dans son contexte.", "code+revue", CONV),
+    ("lacunes-requetes-ia", "Être entendu dans la recherche IA", "Choisir les sujets à partir des requêtes IA et de "
+     "la part d'impressions de la Search Console : couvrir les questions où nous sommes absents plutôt qu'un sujet "
+     "saturé où nous n'apportons rien.", "consigne", CONV),
+    ("multimodal", "Être entendu dans la recherche IA", "Recherche multimodale (voix, image, document) : visuels "
+     "originaux (captures réelles anonymisées, schémas maison, photo de l'auteur), vidéo courte quand elle explique "
+     "mieux ; jamais d'image de banque ni d'illustration décorative.", "revue", CONV),
+    ("plateformes-video-social", "Être entendu dans la recherche IA", "Même expertise, même nom et lien vers le site "
+     "sur les plateformes où les avocats s'informent (LinkedIn, YouTube) ; rattacher ces comptes à la Search "
+     "Console quand Google le permet.", "consigne", CONV),
+    ("participation-authentique", "Être entendu dans la recherche IA", "Participer aux forums, commentaires et avis "
+     "sous son vrai nom, en respectant les règles de chaque communauté ; aucune mention ou éloge payé non déclaré, "
+     "aucun avis obtenu contre contrepartie.", "consigne", CONV),
+    ("favoris-google", "Être entendu dans la recherche IA", "Aider le lecteur à nous retrouver : bouton Google "
+     "« Ajouter aux favoris » (sources préférées) sur chaque article, et le proposer dans la conclusion quand le "
+     "lecteur a été aidé.", "consigne", FAV),
     ("mesure-business", "Mesure", "Mesurer des résultats business (rendez-vous), pas seulement des clics.", "code", GUIDE26),
 ]
 
 EXAGGERATION = ["meilleur", "meilleure", "n°1", "no 1", "numero 1", "numéro 1", "incroyable", "garanti", "garantie",
                 "100 %", "100%", "secret", "choc", "jamais vu", "ultime", "révolutionnaire", "imbattable", "leader"]
+GENERIC_FORMATS = [r"\btop ?\d+\b", r"^\s*\d+\s+(conseils|astuces|erreurs|choses|etapes|raisons|"
+                   r"outils|questions|points|regles|cles|facons|manieres|methodes)\b",
+                   r"\bqu.est.ce qu", r"\bdefinition\b", r"\btout savoir\b", r"\bguide (complet|ultime|definitif)\b",
+                   r"\bce qu.il faut savoir\b", r"\bles bases\b"]
+UNIQUE_FORMATS = ("essai", "retour_experience", "test", "etude_de_cas", "donnees_propres", "methode_appliquee")
 GENERIC_ANCHORS = {"ici", "cliquez ici", "en savoir plus", "lire la suite", "ce lien", "lien", "voir", "plus"}
 STOPWORDS = set("le la les de des du un une et ou a à au aux en pour par sur dans avec son sa ses vos votre nos notre "
                 "est qui que quoi comment pourquoi l d qu ce cette ces : - | –".split())
@@ -130,6 +160,12 @@ def for_prompt(db) -> str:
             lines.append(f"\n### {fam}")
         lines.append(f"- [{r['id']}] {r['regle']}")
     return "\n".join(lines)
+
+
+def generic_format(text: str) -> list[str]:
+    """Formules d'article « base de connaissance » (top 10, X conseils, qu'est-ce que…) dans un title ou un H1."""
+    t = _ascii(text)
+    return [m.group(0).strip() for pat in GENERIC_FORMATS for m in [re.search(pat, t)] if m]
 
 
 def exaggerations(text: str) -> list[str]:

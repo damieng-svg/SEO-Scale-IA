@@ -188,6 +188,17 @@ def _google_checks(ctx: Context, brief: ContentBrief, add) -> None:
         g("titre-h1", "le H1 et le title ne parlent pas de la même chose (Google réécrirait le title).")
     if not [x for x in brief.apport_original if x.strip()]:
         g("utile-original", "aucun apport original : qu'apporte-t-on que les pages classées n'ont pas ?")
+    if not brief.preuve_unique.strip():
+        g("angle-preuve-vecue", f"aucune preuve vécue pour porter ce {brief.format_editorial.replace('_', ' ')} : "
+                                "sur quelle expérience, quel test ou quelle donnée de SEO Scale repose l'article ? "
+                                "Sinon, pose la question à Damien.")
+    generic = google_rules.generic_format(brief.title + " | " + brief.h1)
+    own = re.search(r"\b(nos|notre|j.ai|teste|audits?|chez ma[iî]tre|retour d|cas reel|mesure)", google_rules._ascii(
+        brief.title + " " + brief.h1))
+    if generic and not own and brief.type != "page_matiere":
+        g("angle-experience", f"format « base de connaissance » ({', '.join(generic)}) : reconstruis le titre et le "
+                              "plan autour de notre expérience (essai, retour d'expérience, test, étude de cas), ou "
+                              "montre que la liste vient de nos cas (ex. « 7 erreurs vues dans nos audits »).")
     if not brief.auteur.strip():
         g("eeat-qui", "aucun auteur identifié pour la signature et la bio.")
     if not brief.sources:

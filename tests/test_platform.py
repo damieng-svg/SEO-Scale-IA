@@ -850,6 +850,14 @@ def test_brief_checks_serp_questions_legal_and_summary(env, monkeypatch):
     # B. contrôle : title trop long et pas de lien vers une page qui vend -> correction par l'agent
     bad = ContentBrief.model_validate(_brief(880) | {"title": "x" * 80, "cta": "", "questions_pour_damien": []})
     codes = {p["code"] for p in content_strategist.check_brief(ctx, bad)}
+    top = ContentBrief.model_validate(_brief(880) | {"title": "Top 10 des conseils SEO pour avocats",
+                                                     "h1": "Top 10 des conseils SEO pour avocats", "preuve_unique": ""})
+    top_codes = {p["code"] for p in content_strategist.check_brief(ctx, top)}
+    assert {"google:angle-experience", "google:angle-preuve-vecue"} <= top_codes
+    own = ContentBrief.model_validate(_brief(880) | {"title": "7 erreurs SEO vues dans nos audits de cabinets",
+                                                     "preuve_unique": "40 audits de cabinets en 2026."})
+    assert not {"google:angle-experience", "google:angle-preuve-vecue"} & {
+        p["code"] for p in content_strategist.check_brief(ctx, own)}
     assert {"title_long", "sans_cta", "questions"} <= codes
     n_before = sum(1 for name, _ in llm.calls if name == "ContentBrief")
     pid = content_strategist._store(ctx, bad, key="brief:z", summary="s")
@@ -939,13 +947,27 @@ def test_google_rules_checks_review_and_watch(env):
     assert any("spam-bourrage" in a for a in alerts) and any("titre-exageration" in a for a in alerts)
 
     # Veille : core update daté, annonce lue, règle proposée puis ajoutée après validation
-    feeds = {google_watch.BLOG_FEED: RSS, google_watch.STATUS_FEED: ATOM}
+    post_url = "https://developers.google.com/search/blog/2026/12/the-ai-search-conversation"
+    post_html = ("<html><body><nav><a>Menu</a></nav><div class=\"devsite-article-body\"><h2>Help people find you "
+                 "again</h2><p>" + "Add the Favorites button so readers can add your site as a preferred source. " * 30
+                 + "</p></div></body></html>")
+    feeds = {google_watch.BLOG_FEED: RSS, google_watch.STATUS_FEED: ATOM, post_url: post_html}
     ctx.google_feeds = feeds.__getitem__
     done = google_watch.collect(ctx)
     st = google_watch.latest(db)
     assert st["mises_a_jour_classement"][0]["titre"] == "Released the December 2026 core update"
     assert len(st["mises_a_jour_classement"]) == 1 and done
     card = db.list_proposals(status="pending", kind="google_rules")[0]
+    assert card["payload"]["texte_complet"] and len(card["payload"]["recommandations"]) == 4
+    watch_prompt = [pr for name, pr in llm.calls if name == "GuidelineWatch"][-1]
+    assert "Favorites button" in watch_prompt and "TOUS les conseils" in watch_prompt  # page entière, pas le flux
+    action = db.get_proposal(card["payload"]["actions"][0]["proposition"])
+    assert action["kind"] == "owner_action" and action["payload"]["source"] == post_url
+    html = client.get(f"/p/{card['id']}", auth=("damien", "pw")).text
+    assert "point par point" in html and "action sur le site" in html and "Relire l'annonce en entier" in html
+    assert "Pourquoi :" in client.get(f"/p/{action['id']}", auth=("damien", "pw")).text
+    assert google_watch.reread(ctx, card["id"]).startswith("Annonce relue en entier")
+    assert len(db.list_proposals(status="pending", kind="google_rules")) == 1  # relue sur place, pas de doublon
     assert google_watch.collect(ctx) == []  # une fois par semaine
     client.post(f"/p/{card['id']}/decision", data={"verdict": "approve", "comment": ""}, auth=("damien", "pw"),
                 follow_redirects=False)

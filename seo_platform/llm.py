@@ -13,7 +13,7 @@ class LLMError(RuntimeError):
 
 
 # Tâches simples confiées à un modèle moins cher (ANTHROPIC_MODEL_LIGHT, Sonnet par défaut).
-LIGHT_SCHEMAS = {"GuidelineWatch", "CompetitorReport", "DiagramSet", "VisualReview", "GoogleRecheck",
+LIGHT_SCHEMAS = {"CompetitorReport", "DiagramSet", "VisualReview", "GoogleRecheck",
                  "ComplianceReport", "AltTexts"}
 LIGHT_AGENTS = {"proposer_balises"}
 

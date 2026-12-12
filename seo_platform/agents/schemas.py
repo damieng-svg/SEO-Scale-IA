@@ -200,6 +200,16 @@ class ContentBrief(BaseModel):
     apport_original: list[str] = Field(
         description="Ce que ce contenu apporte et qu'aucune page classée n'a : expérience vécue, donnée propre, "
                     "méthode, avis d'expert (règle Google « non-commodity »)")
+    format_editorial: Literal["essai", "retour_experience", "test", "etude_de_cas", "donnees_propres",
+                              "methode_appliquee"] = Field(
+        default="retour_experience",
+        description="Format qui rend le contenu impossible à copier (règle Google « angle-experience ») : essai "
+                    "argumenté avec avis tranché, retour d'expérience, test mené par SEO Scale, étude de cas, données "
+                    "propres, méthode maison appliquée à un cas. Jamais un « top 10 » ou un article définition")
+    preuve_unique: str = Field(
+        default="",
+        description="La preuve vécue sur laquelle tout l'article repose, en une ou deux phrases (ce que SEO Scale "
+                    "a fait, vu, mesuré ou raté) et où elle apparaît (dès le chapô ou la première section)")
     auteur: str = Field(description="Qui signe (nom, rôle) et ce qui le rend crédible sur ce sujet, pour la signature "
                                     "et la bio ; jamais un profil inventé")
     sources: list[str] = Field(description="Sources officielles à citer pour les faits (RIN, CNB, Google, décret…)")
@@ -371,10 +381,29 @@ class NewRule(BaseModel):
     source: str = Field(description="URL de l'annonce Google")
 
 
+class AnnouncementPoint(BaseModel):
+    conseil: str = Field(description="Un conseil ou changement de l'annonce, en une phrase fidèle")
+    traitement: Literal["deja_couvert", "nouvelle_regle", "action_site", "non_concerne"]
+    detail: str = Field(description="Id de la règle qui le couvre, règle ajoutée, action proposée, ou pourquoi "
+                                    "seo-avocat.fr n'est pas concerné")
+
+
+class SiteAction(BaseModel):
+    titre: str = Field(description="Action concrète, verbe d'abord (ex. Ajouter le bouton « Ajouter aux favoris »)")
+    pourquoi: str = Field(description="Ce que dit Google et ce que ça peut rapporter à seo-avocat.fr")
+    etapes: str = Field(description="Étapes précises pour seo-avocat.fr (pages, réglages, où cliquer)")
+    url: str = Field(description="Page du site concernée, vide si c'est un réglage de compte")
+    minutes: int = Field(description="Temps estimé pour Damien s'il le fait lui-même")
+
+
 class GuidelineWatch(BaseModel):
-    pertinent: bool = Field(description="Vrai seulement si l'annonce change la façon de produire nos contenus")
+    pertinent: bool = Field(description="Vrai si l'annonce change la façon de produire nos contenus ou demande "
+                                        "une action sur le site ou un compte")
     resume: str
+    recommandations: list[AnnouncementPoint] = Field(
+        default_factory=list, description="TOUS les conseils de l'annonce, un par un, dans l'ordre")
     nouvelles_regles: list[NewRule]
+    actions_site: list[SiteAction] = Field(default_factory=list)
 
 
 # ---- Legal Reviewer -----------------------------------------------------

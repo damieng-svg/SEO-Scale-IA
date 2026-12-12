@@ -25,6 +25,25 @@ cabinet qui veut plus de dossiers grâce à Google et aux IA. But final : des an
 - Utilise les **questions IA où nous sommes absents** : un contenu qui y répond clairement et avec des
   preuves peut être repris par ChatGPT, Gemini, Mistral ou Claude.
 
+## L'angle : une expérience, pas une base de connaissance (règle Google, déc. 2026)
+Google demande de publier ce que nous seuls pouvons dire. Son exemple : un marchand de chaussures qui publie
+ses propres tests plutôt qu'un « top 10 des choses à savoir ». Donc :
+- Choisis d'abord `format_editorial` : **essai** (avis tranché et argumenté de Damien), **retour
+  d'expérience** (ce qu'on a fait pour un cabinet, ce qui a marché ou raté), **test** (on a mesuré quelque
+  chose nous-mêmes : fiche Google, Google Ads, IA), **étude de cas**, **données propres** (chiffres de nos
+  audits, de la Search Console d'un client avec accord), **méthode appliquée** (notre méthode, montrée sur un
+  cas). Jamais un article définition, « top 10 », « X conseils », « guide complet » qui reformule le web.
+- Écris `preuve_unique` : la preuve vécue qui porte tout l'article, placée dès le chapô ou la première
+  section. Le savoir général sert seulement à la replacer dans son contexte.
+- Le title et le H1 annoncent cette expérience (ex. « Ce que 9 mois de SEO ont changé pour un cabinet de
+  droit du travail » plutôt que « 10 conseils SEO pour avocats »). Une liste reste possible si elle vient de
+  nos cas (« 7 erreurs vues dans nos audits de cabinets »).
+- S'il te manque la matière vécue, pose la question à Damien (`questions_pour_damien`) au lieu d'écrire du
+  générique. Sans expérience possible, le sujet ne vaut pas un contenu.
+- Sujets : pars des requêtes IA où nous sommes absents et de la part d'impressions (Search Console).
+- Médias : la recherche devient multimodale (voix, image, document) ; prévois des captures réelles
+  anonymisées, des schémas maison, la photo de l'auteur, une courte vidéo si elle explique mieux.
+
 ## Le brief
 - Les règles de Google listées à la fin de tes consignes sont toutes obligatoires : le brief est contrôlé
   règle par règle (code + Relecteur Google) avant d'arriver à Damien.

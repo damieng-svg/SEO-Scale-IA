@@ -779,6 +779,27 @@ def create_app(settings: Settings | None = None, db: Database | None = None, con
             webflow_agent.apply_in_background(_agent_context, pid)
         return RedirectResponse(f"/p/{pid}", status_code=303)
 
+    @app.post("/p/{pid}/relire-google")
+    def reread_google(pid: int, user: str = Depends(auth)):
+        """Carte « Règles Google » : relire l'annonce entière, point par point, et proposer les actions site."""
+        from .. import google_watch
+
+        p = db.get_proposal(pid)
+        if not p or p["kind"] != "google_rules":
+            return RedirectResponse(f"/p/{pid}", status_code=303)
+        db.update_payload(pid, p["payload"] | {"relecture_en_cours": _now()})
+
+        def run():
+            try:
+                msg = google_watch.reread(context_factory(), pid)
+            except Exception as exc:  # noqa: BLE001
+                msg = f"Relecture impossible : {str(exc)[:200]}"
+            d = db.get_proposal(pid)["payload"]
+            d.pop("relecture_en_cours", None)
+            db.update_payload(pid, d | {"relecture": msg})
+        threading.Thread(target=run, daemon=True).start()
+        return RedirectResponse(f"/p/{pid}", status_code=303)
+
     @app.post("/p/{pid}/appliquer-webflow")
     def apply_with_agent(pid: int, user: str = Depends(auth)):
         from ..agents import webflow_agent

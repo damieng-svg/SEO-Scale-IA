@@ -420,6 +420,9 @@ def _brief(volume):
                       "Coût par dossier signé, chiffré avec l'étude de cas", "FAQ reprenant les « autres questions »"],
         "a_retirer": ["Paragraphe sur les annuaires payants de 2023 (daté)"],
         "h1": "Référencement avocat : être trouvé sur Google et dans les IA",
+        "format_editorial": "retour_experience",
+        "preuve_unique": "Ce que 9 mois de référencement ont changé chez Maître Cama (coût par dossier signé, "
+                         "réservations), raconté dès le chapô.",
         "apport_original": ["Coût réel par dossier signé chez un client (étude de cas Maître Cama)",
                             "Les erreurs que Damien voit chez les cabinets passés par une agence généraliste"],
         "auteur": "Damien Gendron, fondateur de SEO Scale, agence SEO réservée aux cabinets d'avocats",
@@ -827,7 +830,21 @@ CANNED = {
     s.GuidelineWatch: lambda: s.GuidelineWatch(pertinent=True, resume="Google rappelle l'importance de l'expérience "
                                                "vécue et des images originales pour ses réponses IA.", nouvelles_regles=[
         s.NewRule(regle="Privilégier des images originales (captures, schémas maison) aux images de banque.",
-                  famille="Images et vidéo", source="")]), s.TechAudit: _audit, s.SchemaProposal: _schema, s.LinkPlan: _links, s.PageAddition: _addition,
+                  famille="Images et vidéo", source="")],
+        recommandations=[
+            s.AnnouncementPoint(conseil="Publier des contenus d'expérience unique plutôt que des listes génériques.",
+                                traitement="deja_couvert", detail="angle-experience"),
+            s.AnnouncementPoint(conseil="Utiliser des images et vidéos originales.", traitement="nouvelle_regle",
+                                detail="Images originales plutôt que banque d'images."),
+            s.AnnouncementPoint(conseil="Ajouter le bouton « Ajouter aux favoris » pour que les lecteurs vous "
+                                        "retrouvent.", traitement="action_site", detail="Bouton sous chaque article."),
+            s.AnnouncementPoint(conseil="Connecter ses comptes vidéo à la Search Console.", traitement="non_concerne",
+                                detail="Pas de chaîne vidéo active pour l'instant.")],
+        actions_site=[s.SiteAction(
+            titre="Ajouter le bouton « Ajouter aux favoris » sous chaque article",
+            pourquoi="Google : un lecteur qui ajoute le site à ses sources préférées le revoit plus souvent.",
+            etapes="Ajouter le script publisher.js et le bloc google-favorites-btn sous le corps des articles du blog.",
+            url=SITE + "blog/referencement-avocat", minutes=10)]), s.TechAudit: _audit, s.SchemaProposal: _schema, s.LinkPlan: _links, s.PageAddition: _addition,
     s.AltTexts: lambda: s.AltTexts(images=[s.AltText(
         src=SITE + "images/b.webp", alt="Damien Gendron en rendez-vous avec une avocate dans son cabinet",
         decorative=False)]),

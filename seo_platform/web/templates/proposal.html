@@ -216,8 +216,17 @@
 
 {% elif p.kind == "google_rules" %}
 <div class="card">
-  <p><strong>Annonce de Google :</strong> <a href="{{ d.lien }}" target="_blank" rel="noopener">{{ d.annonce }}</a> ({{ d.date }})</p>
+  <p><strong>Annonce de Google :</strong> <a href="{{ d.lien }}" target="_blank" rel="noopener">{{ d.annonce }}</a> ({{ d.date }}){% if d.texte_complet is defined %} · <span class="muted">{{ 'lue en entier' if d.texte_complet else 'extrait du flux seulement' }}</span>{% endif %}</p>
+  {% if d.recommandations %}<strong>Ce que dit Google, point par point</strong>
+  <ul class="tight">{% for r in d.recommandations %}<li>{{ r.conseil }} <span class="badge {{ 'conforme' if r.traitement == 'deja_couvert' else ('a_corriger' if r.traitement in ('nouvelle_regle', 'action_site') else '') }}">{{ {'deja_couvert': 'déjà couvert', 'nouvelle_regle': 'nouvelle règle', 'action_site': 'action sur le site', 'non_concerne': 'non concerné'}[r.traitement] }}</span><br><span class="muted">{{ r.detail }}</span></li>{% endfor %}</ul>{% endif %}
+  {% if d.actions %}<strong>Actions sur le site proposées</strong>
+  <ul class="tight">{% for a in d.actions %}<li>{% if a.proposition %}<a href="/p/{{ a.proposition }}">{{ a.titre }}</a>{% else %}{{ a.titre }} <span class="muted">(déjà dans ta file)</span>{% endif %}<br><span class="muted">{{ a.pourquoi }}</span></li>{% endfor %}</ul>
+  <p class="muted" style="font-size:12px">Chaque action a sa carte : valide-la, ou fais-la faire par l'agent Webflow.</p>{% endif %}
+  {% if d.relecture_en_cours %}<p class="muted">Relecture de l'annonce en cours (une à deux minutes)… recharge la page.</p>
+  {% else %}{% if d.relecture %}<p class="muted">{{ d.relecture }}</p>{% endif %}
+  <form method="post" action="/p/{{ p.id }}/relire-google" style="margin:6px 0 12px"><button class="btn ghost" type="submit">Relire l'annonce en entier</button></form>{% endif %}
   <strong>Règles à ajouter au référentiel</strong>
+  {% if not d.regles %}<p class="muted">Aucune nouvelle règle : tout est déjà dans le référentiel.</p>{% endif %}
   {% if p.status == "pending" %}<p class="muted" style="margin:4px 0">Coche celles à garder, corrige le texte si besoin, ou décoche et dis pourquoi.</p>
   <input type="hidden" name="regles_revue" value="1" form="decision-form">
   {% for r in d.regles %}{% set i = loop.index0 %}<div class="revline">
@@ -302,6 +311,7 @@
 
 {% elif p.kind == "owner_action" %}
 <div class="card">
+  {% if d.source %}<p><strong>Pourquoi :</strong> {{ d.pourquoi }} <span class="muted">(<a href="{{ d.source }}" target="_blank" rel="noopener">{{ d.annonce or "annonce de Google" }}</a>)</span></p>{% endif %}
   <p><strong>Temps estimé pour toi :</strong> {{ d.minutes_action or "?" }} minutes{% if d.url %} · page : <a href="{{ d.url }}" target="_blank" rel="noopener">{{ d.url }}</a>{% endif %}</p>
   <strong>Étapes</strong>
   {% if p.status == "pending" %}<textarea name="etapes_edit" form="decision-form" style="min-height:120px;background:#fbfdf4">{{ d.etapes }}</textarea>

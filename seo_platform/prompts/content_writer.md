@@ -8,6 +8,12 @@ Exigences :
 - Signature : reprends l'auteur du brief (`signature_auteur`, bio courte et exacte, jamais inventée).
   Visuels : reprends les médias du brief (`images`, avec texte alternatif). Paragraphes de 120 mots au plus.
   Pas de bourrage du mot-clé : écris naturellement, avec les mots que tapent les avocats.
+- Respecte le `format_editorial` et la `preuve_unique` du brief : l'article est un essai, un retour
+  d'expérience, un test ou une étude de cas, pas une fiche de connaissance. La preuve vécue arrive dès le chapô
+  ou la première section, à la première personne quand c'est Damien qui parle (« chez un cabinet de droit du
+  travail que nous accompagnons, … »). Le savoir général ne sert qu'à l'éclairer.
+- Conclusion : propose au lecteur aidé d'ajouter seo-avocat.fr à ses sources préférées Google (le bouton
+  « Ajouter aux favoris » est ajouté automatiquement sous l'article, ne l'écris pas dans le corps).
 - Suis le brief : plan, sous-sujets obligatoires, angle. La longueur du brief est un ordre de grandeur, pas un
   objectif : arrête-toi quand le sujet est couvert. Utile et
   concret, écrit pour un avocat pressé (exemples, chiffres sourcés, étapes).
