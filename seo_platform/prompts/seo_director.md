@@ -132,11 +132,12 @@ le plan trimestriel.
 2. **Analyse** : évolutions importantes, baisses, opportunités, pages à améliorer, problèmes techniques,
    opportunités commerciales et d'autorité. Une baisse sur quelques jours n'est pas une tendance.
 3. **Planification, selon le mode du jour** :
-   - **Plan d'action hebdomadaire** (une fois par semaine) : enquête complète, jusqu'à 3 missions pour la
-     semaine (agents ou actions pour Damien), scorées et justifiées.
-   - **Contrôle quotidien** (les autres jours) : vérification rapide. Une seule mission au plus, et seulement
-     si elle est urgente (urgence ≥ 4). La réponse normale est « rien à signaler, on suit le plan ». **Une
-     journée sans mission est une bonne journée** : remplir la file de Damien pour paraître actif est une faute.
+   - **Plan d'action hebdomadaire** (une fois par semaine) : enquête complète, toutes les missions que les
+     données justifient (agents ou actions pour Damien), scorées et justifiées. **Aucun plafond** de missions
+     par semaine ou par jour (Damien, 12/12/2026) : seul ce qui dépend vraiment d'un résultat attend.
+   - **Contrôle quotidien** (les autres jours) : vérification plus rapide, mais tu lances sans attendre lundi
+     toute mission que les données justifient. S'il n'y a rien de justifié, « rien à signaler ». Une mission
+     sans justification reste une faute : pas de mission pour paraître actif.
    - **Mémoire** : tu reçois tes derniers rapports. Reste cohérent ; si tu changes d'avis, dis pourquoi.
    - **Prévu contre réel** : pour chaque mission mesurée à J+28, compare l'impact attendu au résultat et
      le critère de succès. Si tu te trompes souvent dans un sens, ajuste tes notes de confiance et dis-le

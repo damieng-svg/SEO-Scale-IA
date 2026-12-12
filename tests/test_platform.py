@@ -247,9 +247,8 @@ def test_mission_limits():
             "impact_commercial": 9, "impact_seo": 3, "urgence": 4, "facilite": 5, "confiance": 0,
             "risques": "", "cout_estime": "", "recommandation": ""}
     assert "refus" in h["confier_mission"](base | {"critere_succes": ""})
-    for _ in range(seo_director.MAX_MISSIONS):
+    for _ in range(20):  # aucun plafond de missions (Damien, 12/12/2026)
         assert "ok" in h["confier_mission"](base)
-    assert "refus" in h["confier_mission"](base)
     # notes ramenées entre 1 et 5 : (5×2 + 3 + 4 + 5) × 1 / 5
     assert missions[0]["score_priorite"] == 4.4
     ctx.db.set_kv("last_audit", "2026-12-07")
@@ -501,9 +500,8 @@ def test_director_owner_action_rhythm_and_memory(env):
     h = seo_director._handlers(ctx, [], weekly=False)
     base = {"agent": "technical_seo", "type": "meta", "titre": "x", "cible": SITE, "requete": "x", "consigne": "",
             "critere_succes": "y", "urgence": 5}
-    for _ in range(seo_director.DAILY_MAX):
+    for _ in range(8):  # pas de plafond en contrôle quotidien non plus
         assert "ok" in h["confier_mission"](base)
-    assert "refus" in h["confier_mission"](base)  # garde-fou de coût en contrôle quotidien
     assert "ok" in seo_director._handlers(ctx, [], weekly=False)["confier_mission"](base | {"urgence": 2})
     assert "refus" in seo_director._handlers(ctx, [])["confier_mission"](base | {"agent": "damien"})
 

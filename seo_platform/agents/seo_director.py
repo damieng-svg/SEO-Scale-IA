@@ -17,9 +17,7 @@ from .base import Context
 from .tools import LIRE_PAGE, SEARCH_CONSOLE, lire_page_handler, search_console_handler, tool
 
 AGENT = "seo_director"
-MAX_MISSIONS = 15  # garde-fou de coût seulement : Damien ne veut pas de limite de rythme (2026-12-12)
-DAILY_MAX = 5
-DAILY_MIN_URGENCE = 1
+# Pas de plafond de missions (Damien, 2026-12-12) : seuls les budgets API (costs.py) protègent la dépense.
 FILTERED = "filtered"  # écarté par le Director avant d'arriver à Damien
 
 
@@ -70,7 +68,8 @@ TOOLS = [
         "Confie une mission à un agent (technical_seo : meta, audit, schema ou maillage ; content_strategist : brief) ou une action "
         "concrète à Damien (agent damien, type action) pour ce qu'aucun agent ne sait faire : apparaître sur un site "
         "cité par les IA, améliorer la conversion d'une page, corriger une annonce, maillage, données structurées… "
-        "Le nombre de missions autorisé dépend du mode du jour. Zéro mission est une bonne réponse si rien ne le justifie.",
+        "Aucun plafond : confie toutes les missions que les données justifient, en parallèle. Zéro mission est une bonne "
+        "réponse si rien ne le justifie.",
         {
             "agent": {"type": "string", "enum": ["technical_seo", "content_strategist", "damien"]},
             "type": {"type": "string", "enum": ["meta", "brief", "audit", "schema", "maillage", "action"]},
@@ -129,12 +128,6 @@ def _handlers(ctx: Context, missions: list[dict], weekly: bool = True) -> dict:
         }
 
     def confier_mission(args: dict):
-        limit = MAX_MISSIONS if weekly else DAILY_MAX
-        if len(missions) >= limit:
-            return {"refus": f"Maximum {limit} mission(s) dans ce mode. Garde la plus importante."}
-        if not weekly and int(args.get("urgence") or 0) < DAILY_MIN_URGENCE:
-            return {"refus": f"Contrôle quotidien : urgence d'au moins {DAILY_MIN_URGENCE} requise. "
-                             "Garde l'idée pour le plan d'action de la semaine."}
         valid = {"technical_seo": ("meta", "audit", "schema", "maillage"), "content_strategist": ("brief",), "damien": ("action",)}
         if args["type"] not in valid.get(args["agent"], ()):
             return {"refus": f"Le type {args['type']} ne correspond pas à l'agent {args['agent']}."}
